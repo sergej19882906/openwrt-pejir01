@@ -96,7 +96,7 @@ grep -q "'require uci'" "$PAGE" && ok "страница: подключён requ
 	|| fail "страница: нет require uci"
 
 for m in "Telegram bridge" "Bot token" "Chat ID" "Polling interval, s" \
-	 "Allow commands from the chat" "Protection code for /reboot"; do
+	 "Allow commands from the chat" "Protection code for dangerous commands"; do
 	grep -q "^msgid \"$m\"$" "$PO" && ok "перевод: есть msgid \"$m\"" \
 		|| fail "перевод: нет msgid \"$m\""
 done

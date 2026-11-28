@@ -1,0 +1,362 @@
+From deff6bea5229d1d8e71ec163f3730543348bee8a Mon Sep 17 00:00:00 2001
+From: sergej19882906 <sergej19882906@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 23:19:37 GMT
+Subject: =?utf-8?b?0KHRgtGA0LDQvdC40YbQsCBTTVM6INC/0LXRgNC10L/QuNGB0LrQsCDQstC40LTQ?=
+ =?utf-8?b?vdCwICjRgdGA0LDQstC90LXQvdC40LUg0LrQsNGC0LDQu9C+0LPQvtCyINC/0L4g?=
+ =?utf-8?b?0LjQvNC10L3QuCk7IFRlbGVncmFtLdC80L7RgdGCOiBzdGF0dXMg0LHQtdC3INC6?=
+ =?utf-8?b?0L7QtNCwLCB3aWZpL2x0ZSBzdGF0dXMg0L/QviDQtNC10LvRgywg0LHQtdC3INC0?=
+ =?utf-8?b?0YPQsdC70LXQuSDQvtGC0LLQtdGC0L7Qsg==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../luci-static/resources/view/perenio/sms.js | 21 +++--
+ .../po/ru/luci-app-perenio.po                 |  8 +-
+ .../pejir-sms/root/usr/libexec/pejir-sms-ctl  |  8 +-
+ .../pejir-telegram/root/usr/libexec/pejir-sys | 83 ++++++++++++++-----
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 72 +++++++++++++++-
+ 5 files changed, 157 insertions(+), 35 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index 1cd4f4ac..251f90f0 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -435,12 +435,21 @@ function setTabCounts(counts) {
+ }
+ 
+ /* Приём входящих SMS из /var/spool/sms/incoming */
++/* Имя каталога из пути. Helper отдаёт полный путь ("/var/spool/sms/
++ * incoming"), но сравнивать будем по имени каталога - тогда формат
++ * выгрузки не важен (и полный путь, и короткое имя сработают одинаково). */
++function dirName(p) {
++	var s = String(p || ''), i = s.lastIndexOf('/');
++
++	return (i >= 0) ? s.slice(i + 1) : s;
++}
++
+ /* Разложить выгрузку очереди по спискам страницы. */
+ function splitSpool(all) {
+-	MSGS.inbox = all.filter(function(m) { return m.dir === DIR; });
+-	MSGS.out = all.filter(function(m) { return m.dir === DIR_OUT; });
+-	MSGS.sent = all.filter(function(m) { return m.dir === DIR_SENT; });
+-	MSGS.failed = all.filter(function(m) { return m.dir === DIR_FAILED; });
++	MSGS.inbox = all.filter(function(m) { return dirName(m.dir) === dirName(DIR); });
++	MSGS.out = all.filter(function(m) { return dirName(m.dir) === dirName(DIR_OUT); });
++	MSGS.sent = all.filter(function(m) { return dirName(m.dir) === dirName(DIR_SENT); });
++	MSGS.failed = all.filter(function(m) { return dirName(m.dir) === dirName(DIR_FAILED); });
+ 	renderChat();
+ }
+ 
+@@ -742,7 +751,7 @@ return view.extend({
+ 			E('div', { 'class': 'pejir-sms-card', 'id': 'tg-card' }, [
+ 				E('h3', {}, _('Telegram bridge')),
+ 				E('div', { 'class': 'pejir-sms-note' },
+-					_('All incoming SMS are forwarded to the chat. Commands: /sms <number> <text>, /status, /reboot, /chatid, /help.')),
++					_('All incoming SMS are forwarded to the chat. Commands: /status, /signal, /uptime, /battery, /led, /wifi status, /lte status, /chatid, /help. Dangerous commands (/wifi, /lte, /file, /web, /sms, /reboot) need the protection code as the last word.')),
+ 				E('div', { 'class': 'pejir-sms-kv' }, [
+ 					E('div', { 'class': 'k' }, _('Enable forwarding of incoming SMS to Telegram')),
+ 					E('div', { 'class': 'v' }, [
+@@ -777,7 +786,7 @@ return view.extend({
+ 					])
+ 				]),
+ 				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('Protection code for /reboot')),
++					E('div', { 'class': 'k' }, _('Protection code for dangerous commands')),
+ 					E('div', { 'class': 'v' }, [
+ 						E('input', { 'type': 'text', 'id': 'tg-protect', 'class': 'pejir-sms-input' })
+ 					])
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 80b950b2..851e6b4d 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -520,8 +520,8 @@ msgid "Nothing found"
+ msgstr "Ничего не найдено"
+ msgid "Telegram bridge"
+ msgstr "Мост Telegram"
+-msgid "All incoming SMS are forwarded to the chat. Commands: /sms <number> <text>, /status, /reboot, /chatid, /help."
+-msgstr "Все входящие SMS пересылаются в чат. Команды: /sms <номер> <текст>, /status, /reboot, /chatid, /help."
++msgid "All incoming SMS are forwarded to the chat. Commands: /status, /signal, /uptime, /battery, /led, /wifi status, /lte status, /chatid, /help. Dangerous commands (/wifi, /lte, /file, /web, /sms, /reboot) need the protection code as the last word."
++msgstr "Все входящие SMS пересылаются в чат. Команды: /status, /signal, /uptime, /battery, /led, /wifi status, /lte status, /chatid, /help. Опасные команды (/wifi, /lte, /file, /web, /sms, /reboot) требуют защитный код последним словом."
+ msgid "Enable forwarding of incoming SMS to Telegram"
+ msgstr "Включить пересылку входящих SMS в Telegram"
+ msgid "Bot token"
+@@ -532,8 +532,8 @@ msgid "Polling interval, s"
+ msgstr "Интервал опроса, с"
+ msgid "Allow commands from the chat"
+ msgstr "Разрешить команды из чата"
+-msgid "Protection code for /reboot"
+-msgstr "Защитный код для /reboot"
++msgid "Protection code for dangerous commands"
++msgstr "Защитный код для опасных команд"
+ msgid "Send a test message"
+ msgstr "Отправить тестовое сообщение"
+ msgid "Show the chat ID"
+diff --git a/package/pejir-sms/root/usr/libexec/pejir-sms-ctl b/package/pejir-sms/root/usr/libexec/pejir-sms-ctl
+index fe47c1fb..03d67acc 100755
+--- a/package/pejir-sms/root/usr/libexec/pejir-sms-ctl
++++ b/package/pejir-sms/root/usr/libexec/pejir-sms-ctl
+@@ -187,6 +187,12 @@ cmd_log() {
+ # ФОРМАТ. Каждое сообщение начинается со строки
+ #   @@MSG<TAB>каталог<TAB>имя файла<TAB>mtime
+ # после неё идёт содержимое файла (как его записал smstools3).
++#
++# КАТАЛОГ - ПОЛНЫЙ ПУТЬ ("/var/spool/sms/incoming"), а не имя каталога.
++# Страница LuCI сравнивает этот каталог с DIR ('/var/spool/sms/incoming'),
++# и раньше helper отдавал только "incoming" - сравнение не сходилось, и
++# переписка выглядела пустой. Путь отдаём полным, а страница вдобавок
++# сравнивает по имени каталога (устойчива к обоим форматам).
+ cmd_dump() {
+ 	local d f m
+ 
+@@ -200,7 +206,7 @@ cmd_dump() {
+ 			[ -f "$POOL/$d/$f" ] || continue
+ 
+ 			m="$(stat -c %Y "$POOL/$d/$f" 2>/dev/null)"
+-			printf '@@MSG\t%s\t%s\t%s\n' "$d" "$f" "$m"
++			printf '@@MSG\t%s\t%s\t%s\n' "$POOL/$d" "$f" "$m"
+ 			cat "$POOL/$d/$f" 2>/dev/null
+ 		done
+ 	done
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-sys b/package/pejir-telegram/root/usr/libexec/pejir-sys
+index 44db0e23..3db8e9f3 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-sys
++++ b/package/pejir-telegram/root/usr/libexec/pejir-sys
+@@ -143,29 +143,43 @@ cmd_wifi_status() {
+ 	_out="$("$UCI_BIN" -q show wireless 2>/dev/null)"
+ 	[ -n "$_out" ] || { echo "Wi-Fi не настроен"; return 1; }
+ 
++	# Печатаем КАЖДЫЙ радиомодуль и каждую сеть - даже если опции
++	# "disabled" в конфиге нет (в стоковом конфиге её обычно нет, а
++	# раньше вывод появлялся только на этой опции - страница в
++	# Telegram получала пустоту вместо состояния).
+ 	printf '%s\n' "$_out" | awk '
+-		/^wireless\.[^.]+=wifi-device/ {
+-			section = $0; sub(/^wireless\./, "", section); sub(/=wifi-device.*$/, "", section)
+-			radio = section; next
+-		}
+-		/^wireless\.[^.]+\.disabled=/ && radio != "" {
+-			value = $0; sub(/^[^=]*=/, "", value); q = sprintf("%c", 39); gsub(q, "", value); gsub(/"/, "", value)
+-			printf "радио %s: %s\n", radio, (value == "1" ? "выключен" : "включён")
+-			radio = ""; next
+-		}
+-		/^wireless\.[^.]+=wifi-iface/ {
+-			section = $0; sub(/^wireless\./, "", section); sub(/=wifi-iface.*$/, "", section)
+-			iface = section; next
++	function strip(v) {
++		q = sprintf("%c", 39); gsub(q, "", v); gsub(/"/, "", v); return v
++	}
++	function flush(   st) {
++		if (type == "") return
++		if (type == "radio") {
++			st = (dis == "1") ? "выключен" : "включён"
++			printf "радио %s: %s\n", section, st
+ 		}
+-		/^wireless\.[^.]+\.ssid=/ {
+-			value = $0; sub(/^[^=]*=/, "", value); q = sprintf("%c", 39); gsub(q, "", value); gsub(/"/, "", value)
+-			ssid = value; next
++		else {
++			st = (dis == "1") ? "выключена" : "включена"
++			printf "сеть %s (%s): %s\n", (ssid != "" ? ssid : "без имени"), section, st
+ 		}
+-		/^wireless\.[^.]+\.disabled=/ && iface != "" {
+-			value = $0; sub(/^[^=]*=/, "", value); q = sprintf("%c", 39); gsub(q, "", value); gsub(/"/, "", value)
+-			printf "сеть %s (%s): %s\n", ssid, iface, (value == "1" ? "выключена" : "включена")
+-			iface = ""; next
+-		}'
++		type = ""; section = ""; ssid = ""; dis = ""
++	}
++	/^wireless\.[^.]+=wifi-device/ {
++		flush()
++		section = $0; sub(/^wireless\./, "", section); sub(/=wifi-device.*$/, "", section)
++		type = "radio"; next
++	}
++	/^wireless\.[^.]+=wifi-iface/ {
++		flush()
++		section = $0; sub(/^wireless\./, "", section); sub(/=wifi-iface.*$/, "", section)
++		type = "iface"; next
++	}
++	/^wireless\.[^.]+\.ssid=/ {
++		value = $0; sub(/^[^=]*=/, "", value); ssid = strip(value); next
++	}
++	/^wireless\.[^.]+\.disabled=/ {
++		value = $0; sub(/^[^=]*=/, "", value); dis = strip(value); next
++	}
++	END { flush() }'
+ }
+ 
+ cmd_wifi() {
+@@ -240,10 +254,37 @@ cmd_lte() {
+ 		_apn="$("$UCI_BIN" -q get network.lte.apn 2>/dev/null)"
+ 		_dev="$("$UCI_BIN" -q get network.lte.device 2>/dev/null)"
+ 		_if="$("$UCI_BIN" -q get network.lte.ifname 2>/dev/null)"
++
++		# Настоящий интерфейс и его состояние знает netifd: при DHCP
++		# имя интерфейса в uci не задано (network.lte.device = eth1),
++		# а интерфейс при этом поднят. Спрашиваем netifd через ubus
++		# и только потом падаем обратно на uci.
++		_st=""
++		if command -v ubus >/dev/null 2>&1; then
++			_json="$(ubus call network.interface.lte status 2>/dev/null)"
++			if [ -n "$_json" ]; then
++				_l3="$(printf '%s' "$_json" | sed -n \
++					's/.*"l3_device"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
++				[ -n "$_l3" ] && _if="$_l3"
++				_up="$(printf '%s' "$_json" | sed -n \
++					's/.*"up"[[:space:]]*:[[:space:]]*\(true\|false\).*/\1/p' | head -1)"
++				case "$_up" in
++				true) _st="поднят" ;;
++				false) _st="не поднят" ;;
++				esac
++			fi
++		fi
++
++		# Если netifd не ответил - устройство из uci всё равно годится:
++		# при мобильном LTE интерфейс это и есть eth1.
++		[ -n "$_if" ] || _if="$_dev"
++
+ 		echo "APN: ${_apn:-не задан}"
+ 		echo "интерфейс: ${_if:-не задан}"
+ 		echo "устройство: ${_dev:-не задано}"
+-		if [ -n "$_if" ] && [ -d "/sys/class/net/$_if" ]; then
++		if [ -n "$_st" ]; then
++			echo "состояние: $_st"
++		elif [ -n "$_if" ] && [ -d "/sys/class/net/$_if" ]; then
+ 			echo "состояние: поднят"
+ 		else
+ 			echo "состояние: не поднят"
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 09d36e50..fd5c19db 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -30,6 +30,10 @@ SEC=main
+ STATE_DIR="${PEJIR_TG_STATE:-/etc/pejir}"
+ SEEN_FILE="$STATE_DIR/tg-seen"
+ OFFSET_FILE="$STATE_DIR/tg-offset"
++# Обработанные команды (update_id). Страховка от повторного ответа:
++# если смещение не записалось (или мост запустился вторым экземпляром),
++# Telegram отдаёт ту же команду снова - а отвечать на неё дважды нельзя.
++CMD_SEEN_FILE="$STATE_DIR/tg-cmd-seen"
+ LAST_FILE="${PEJIR_TG_LAST:-/tmp/pejir-tg-last}"
+ SPOOL="${PEJIR_TG_SPOOL:-/var/spool/sms/incoming}"
+ SENDSMS="${PEJIR_TG_SENDSMS:-/usr/libexec/pejir-send-sms}"
+@@ -221,6 +225,42 @@ strip_protect() {
+ 	esac
+ }
+ 
++# Команда уже обработана?
++cmd_seen_has() {
++	[ -f "$CMD_SEEN_FILE" ] || return 1
++	grep -qx "$1" "$CMD_SEEN_FILE" 2>/dev/null
++}
++
++# Пометить команду обработанной (оставляем последние 200 записей).
++cmd_seen_add() {
++	printf '%s\n' "$1" >> "$CMD_SEEN_FILE" 2>/dev/null || return 0
++
++	_n="$(wc -l < "$CMD_SEEN_FILE" 2>/dev/null)"
++	case "$_n" in ''|*[!0-9]*) return 0 ;; esac
++	[ "$_n" -gt 200 ] || return 0
++
++	tail -200 "$CMD_SEEN_FILE" > "$CMD_SEEN_FILE.tmp" 2>/dev/null \
++		&& mv -f "$CMD_SEEN_FILE.tmp" "$CMD_SEEN_FILE" 2>/dev/null
++	return 0
++}
++
++# Команда только для чтения? $1 - вся команда, $2 - имя группы
++# ("wifi" или "lte"), $3 - подкоманда, которой разрешено читать без
++# защитного кода ("status"). ("/wifi status" - читает;
++# "/wifi radio radio0 off" - меняет, значит нужен код.)
++tg_readonly() {
++	_g="${1%% *}"
++	_g="${_g#/}"
++	[ "$_g" = "$2" ] || return 1
++
++	_rest="${1#* }"
++	[ "$_rest" != "$1" ] || return 1
++
++	_sub="${_rest%% *}"
++	[ "$_sub" = "$3" ] && return 0
++	return 1
++}
++
+ # Опасная операция под замком: два запроса не должны наложиться.
+ run_locked() {
+ 	exec 9>"$LOCK_FILE" || return 1
+@@ -363,7 +403,11 @@ exec_command() {
+ 			tg_send "Команды выключены - включите их на странице SMS."
+ 			return 0
+ 		fi
+-		protect_ok "$_cmd" || { tg_send "Нужен защитный код (последнее слово команды)."; return 0; }
++		# Код нужен только для изменяющих подкоманд. "status" ничего
++		# не меняет - его можно спрашивать без кода.
++		if ! tg_readonly "$_cmd" wifi status; then
++			protect_ok "$_cmd" || { tg_send "Нужен защитный код (последнее слово команды)."; return 0; }
++		fi
+ 		_cmd="$(strip_protect "$_cmd")"
+ 		_args="${_cmd#/wifi}"
+ 		_args="${_args# }"
+@@ -376,7 +420,10 @@ exec_command() {
+ 			tg_send "Команды выключены - включите их на странице SMS."
+ 			return 0
+ 		fi
+-		protect_ok "$_cmd" || { tg_send "Нужен защитный код (последнее слово команды)."; return 0; }
++		# Как и у /wifi: только "status" идёт без защитного кода.
++		if ! tg_readonly "$_cmd" lte status; then
++			protect_ok "$_cmd" || { tg_send "Нужен защитный код (последнее слово команды)."; return 0; }
++		fi
+ 		_cmd="$(strip_protect "$_cmd")"
+ 		_args="${_cmd#/lte}"
+ 		_args="${_args# }"
+@@ -492,6 +539,9 @@ cmd_commands() {
+ 		# только из разрешённого чата
+ 		[ "$_cid" = "$_chat_cfg" ] || continue
+ 
++		# уже отвечали на эту команду - повторно не отвечаем
++		cmd_seen_has "$_uid" && continue
++
+ 		# команды старше 10 минут не выполняем: после обесточивания
+ 		# Telegram отдаёт всю очередь сразу, иначе выполнились бы
+ 		# все накопившиеся /reboot разом.
+@@ -516,6 +566,7 @@ cmd_commands() {
+ 		fi
+ 
+ 		log "команда из чата: $_txt"
++		cmd_seen_add "$_uid"
+ 		exec_command "$_txt" "$_cid"
+ 	done
+ 
+@@ -524,7 +575,13 @@ cmd_commands() {
+ 	case "$_last" in ''|*[!0-9]*) _last="$_offset" ;; esac
+ 	_newoff=$((_last + 1))
+ 	mkdir -p "$STATE_DIR" 2>/dev/null
+-	printf '%s' "$_newoff" > "$OFFSET_FILE.tmp" 2>/dev/null && mv -f "$OFFSET_FILE.tmp" "$OFFSET_FILE" 2>/dev/null
++	if ! printf '%s' "$_newoff" > "$OFFSET_FILE.tmp" 2>/dev/null \
++		|| ! mv -f "$OFFSET_FILE.tmp" "$OFFSET_FILE" 2>/dev/null; then
++		# Смещение не записалось - Telegram отдаст те же команды
++		# ещё раз. Ответим на них повторно только если они не были
++		# обработаны (список tg-cmd-seen), но лучше сообщить в журнал.
++		log "не удалось сохранить смещение Telegram ($OFFSET_FILE)"
++	fi
+ 	return 0
+ }
+ 
+@@ -563,6 +620,15 @@ cmd_watch() {
+ 	_interval="$(cfg interval)"
+ 	case "$_interval" in ''|*[!0-9]*) _interval=60 ;; esac
+ 
++	# Мост должен работать в одном экземпляре. Второй процесс (например
++	# если init-скрипт запустили руками поверх procd) молча выходит:
++	# иначе оба опрашивают Telegram и отвечают на команду дважды.
++	exec 8>"${PEJIR_TG_WLOCK:-/tmp/pejir-tg-watch.lock}" 2>/dev/null || true
++	if ! flock -n 8 2>/dev/null; then
++		log "другой экземпляр моста уже работает - выхожу"
++		exit 0
++	fi
++
+ 	while :; do
+ 		cmd_forward >/dev/null 2>&1
+ 		cmd_commands >/dev/null 2>&1
+-- 
+2.39.5
+
