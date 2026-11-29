@@ -1,0 +1,98 @@
+From 001c945ce689d9002d9704dbbd9cd23d7ce1efb9 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 10:25:23 GMT
+Subject: =?utf-8?b?0JfQvdCw0YfQvtC6INCx0LDRgtCw0YDQtdC4INCyINGI0LDQv9C60LUg0L3QtSDQ?=
+ =?utf-8?b?v9GA0L7Qv9Cw0LTQsNC10YIg0L/RgNC4INC90LXRg9C00LDRh9C90L7QvCDRh9GC?=
+ =?utf-8?b?0LXQvdC40Lgg0YTQsNC50LvQsA==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Значок аккумулятора исчезал на полминуты - до следующего опроса - когда
+чтение файла состояния не удавалось: файл ещё не создан, демон
+pejir-signal не смог опросить STM32 или запрос к rpcd не успел
+уложиться в 5 секунд. Пользователь видел это как "значок батареи
+пропадает время от времени".
+
+Теперь при неудачном чтении значок остаётся на месте: если данные уже
+были - показывается последнее известное значение, если нет - прочерк.
+Время ожидания чтения увеличено с 5 до 10 секунд.
+---
+ .../resources/battery-indicator.js            | 35 +++++++++++++------
+ 1 file changed, 25 insertions(+), 10 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/battery-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/battery-indicator.js
+index 6178bb5e..0fd8fc04 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/battery-indicator.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/battery-indicator.js
+@@ -100,6 +100,24 @@ function render(el, mod, d) {
+  * тормозит интерфейс. */
+ var LAST = null;
+ 
++/* Получали ли мы хоть раз нормальные данные. Пока нет - вместо
++ * исчезновения значка показываем прочерк. */
++var SEEN = false;
++
++/* Данных нет (файл ещё не создан, демон не смог опросить STM32 или
++ * чтение не удалось). Значок в этом случае прятать нельзя: он
++ * исчезал на полминуты - до следующего опроса - и выглядело это как
++ * "значок батареи пропадает время от времени". Лучше оставить
++ * последнее известное значение, а если его ещё не было - показать
++ * прочерк. */
++function renderUnknown(el) {
++	if (el.style.display == 'none')
++		el.style.display = '';
++
++	el.textContent = '—';
++	el.setAttribute('title', _('Battery level') + ': —');
++}
++
+ /* Чтение с ограничением ожидания: зависший запрос к rpcd не должен
+  * подвешивать опрос значка (он общий для всех страниц LuCI). */
+ function readBatteryFile() {
+@@ -108,7 +126,7 @@ function readBatteryFile() {
+ 	return Promise.race([
+ 		fs.read(BATTERY_FILE).catch(function() { return ''; }),
+ 		new Promise(function(resolve) {
+-			timer = setTimeout(function() { resolve(''); }, 5000);
++			timer = setTimeout(function() { resolve(''); }, 10000);
+ 		})
+ 	]).then(function(v) {
+ 		clearTimeout(timer);
+@@ -125,12 +143,10 @@ function update() {
+ 
+ 		var d = perenio_battery.parseSys(text || '');
+ 
+-		/* mcud не ответил - значок прячем, чтобы не путать. */
++		/* mcud не ответил - значок оставляем на месте. */
+ 		if (!d) {
+-			if (LAST !== 'none') {
+-				el.style.display = 'none';
+-				LAST = 'none';
+-			}
++			if (!SEEN)
++				renderUnknown(el);
+ 
+ 			return;
+ 		}
+@@ -142,14 +158,13 @@ function update() {
+ 			return;
+ 
+ 		LAST = sig;
++		SEEN = true;
+ 		render(el, perenio_battery, d);
+ 	}).catch(function() {
+ 		var el = indicator();
+ 
+-		if (el && LAST !== 'none') {
+-			el.style.display = 'none';
+-			LAST = 'none';
+-		}
++		if (el && !SEEN)
++			renderUnknown(el);
+ 	});
+ }
+ 
+-- 
+2.39.5
+

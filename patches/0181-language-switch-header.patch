@@ -1,0 +1,251 @@
+From e88b9fe221613ccfcf0755c536c06ab4cd18e485 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 10:25:23 GMT
+Subject: =?utf-8?b?0J/QtdGA0LXQutC70Y7Rh9Cw0YLQtdC70Ywg0Y/Qt9GL0LrQsCDQsiDRiNCw0L/Q?=
+ =?utf-8?b?utC1IEx1Q0kg0YDRj9C00L7QvCDRgdC+INC30L3QsNGH0LrQvtC8INCx0LDRgtCw?=
+ =?utf-8?b?0YDQtdC4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Язык интерфейса LuCI 25.12 задаётся опцией luci.main.lang в
+/etc/config/luci, dispatcher читает её при каждом запросе. Раньше
+переключить язык можно было только правкой конфига вручную.
+
+Добавлен модуль language-indicator.js (с preload-обёрткой): значок
+глобуса с меткой целевого языка в блоке #indicators шапки, рядом со
+значком батареи и значком сети. Клик меняет luci.main.lang через
+uci set/apply/confirm и перезагружает страницу.
+---
+ package/luci-app-perenio/Makefile             |   4 +
+ .../resources/language-indicator.js           | 158 ++++++++++++++++++
+ .../resources/preload/language-indicator.js   |   6 +
+ .../po/ru/luci-app-perenio.po                 |   4 +
+ .../luci-static/perenio/images/lang/globe.svg |  10 ++
+ 5 files changed, 182 insertions(+)
+ create mode 100644 package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
+ create mode 100644 package/luci-app-perenio/htdocs/luci-static/resources/preload/language-indicator.js
+ create mode 100644 package/luci-app-perenio/root/www/luci-static/perenio/images/lang/globe.svg
+
+diff --git a/package/luci-app-perenio/Makefile b/package/luci-app-perenio/Makefile
+index 9f1bb0f2..071eb296 100644
+--- a/package/luci-app-perenio/Makefile
++++ b/package/luci-app-perenio/Makefile
+@@ -39,6 +39,10 @@ define Package/luci-app-perenio/install
+ 	$(INSTALL_DIR) $(1)/www/luci-static/perenio/images/battery
+ 	$(INSTALL_DATA) ./root/www/luci-static/perenio/images/battery/*.svg \
+ 		$(1)/www/luci-static/perenio/images/battery/
++	# Значок переключателя языка в шапке (рядом со значком батареи).
++	$(INSTALL_DIR) $(1)/www/luci-static/perenio/images/lang
++	$(INSTALL_DATA) ./root/www/luci-static/perenio/images/lang/*.svg \
++		$(1)/www/luci-static/perenio/images/lang/
+ 	$(INSTALL_DIR) $(1)/etc/config
+ 	$(INSTALL_DATA) ./root/etc/config/cron $(1)/etc/config/cron
+ 	$(INSTALL_DIR) $(1)/etc/uci-defaults
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
+new file mode 100644
+index 00000000..a6d56294
+--- /dev/null
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
+@@ -0,0 +1,158 @@
++'use strict';
++'require baseclass';
++'require uci';
++
++/*
++ * Переключатель языка интерфейса в шапке веб-интерфейса - рядом со
++ * значком батареи и значком сети.
++ *
++ * Язык интерфейса LuCI задаётся опцией luci.main.lang в
++ * /etc/config/luci. В LuCI 25.12 секция настроек называется "main"
++ * (в файле это "config core main"), и dispatcher читает опцию при
++ * каждом запросе: uci.get('luci', 'main', 'lang'). По умолчанию там
++ * "auto" - тогда язык берётся из заголовка Accept-Language браузера.
++ * Скрипт 52-perenio-ru-lang при первом запуске ставит "ru".
++ *
++ * Переключать будем только между "ru" и "en": английский есть всегда
++ * (это исходные строки интерфейса), русский ставится скриптом при
++ * первом запуске, а других переводов в образе нет.
++ *
++ * Текущий язык берём из класса <body class="lang_ru"> - его ставит
++ * тема по значению dispatcher.lang. Если класса нет (другая тема),
++ * берём опцию из конфига LuCI.
++ *
++ * Смена языка делается через ubus-вызовы uci: set -> apply -> confirm.
++ * Именно apply коммитит изменения в файл, а confirm отменяет откат,
++ * который иначе сработал бы через 90 секунд. После этого страницу
++ * надо перезагрузить: язык dispatcher выбирает при каждом запросе.
++ *
++ * Модуль лежит в resources/preload/, поэтому LuCI подключает его сам
++ * на каждой странице - отдельно подключать его в теме не нужно.
++ */
++
++var ICON = '/luci-static/perenio/images/lang/globe.svg';
++
++var LANGS = [
++	{ code: 'ru', label: 'RU', name: 'Русский' },
++	{ code: 'en', label: 'EN', name: 'English' }
++];
++
++/* Текущий язык интерфейса: 'ru', 'en'. */
++function currentLang() {
++	var m = (document.body && document.body.className || '').match(/(?:^|\s)lang_([A-Za-z0-9_-]+)/);
++
++	if (m)
++		return m[1].replace('_', '-').toLowerCase();
++
++	try {
++		var v = uci.get('luci', 'main', 'lang');
++
++		if (v && v != 'auto')
++			return String(v).replace('_', '-').toLowerCase();
++	} catch (e) { /* конфиг не загружен - считаем, что языка нет */ }
++
++	return null;
++}
++
++/* Язык, на который переключаем: если сейчас русский - на английский,
++ * иначе - на русский. */
++function targetLang() {
++	var cur = currentLang();
++
++	return (cur && cur.indexOf('ru') == 0) ? 'en' : 'ru';
++}
++
++function langInfo(code) {
++	for (var i = 0; i < LANGS.length; i++)
++		if (LANGS[i].code == code)
++			return LANGS[i];
++
++	return LANGS[1];
++}
++
++/* Найти (или создать) переключатель в шапке. */
++function indicator() {
++	var div = document.getElementById('indicators');
++
++	if (!div)
++		return null;
++
++	var el = div.querySelector('span[data-indicator="language-switch"]');
++
++	if (!el) {
++		el = document.createElement('span');
++		el.setAttribute('data-indicator', 'language-switch');
++		el.setAttribute('data-style', 'inactive');
++		el.style.cursor = 'pointer';
++		el.style.whiteSpace = 'nowrap';
++		el.addEventListener('click', function() {
++			switchLang();
++		});
++
++		div.appendChild(el);
++	}
++
++	return el;
++}
++
++function render(el) {
++	var target = langInfo(targetLang());
++
++	while (el.firstChild)
++		el.removeChild(el.firstChild);
++
++	var img = document.createElement('img');
++	img.src = ICON;
++	img.alt = target.label;
++	img.title = _('Language') + ': ' + target.name;
++	img.style.height = '18px';
++	img.style.width = 'auto';
++	img.style.verticalAlign = 'middle';
++	el.appendChild(img);
++
++	var txt = document.createElement('span');
++	txt.textContent = ' ' + target.label;
++	txt.style.marginLeft = '4px';
++	txt.style.fontSize = '90%';
++	txt.style.verticalAlign = 'middle';
++	el.appendChild(txt);
++
++	el.setAttribute('title', _('Language') + ': ' + target.name);
++	el.style.display = '';
++}
++
++/* Сменить язык интерфейса. */
++function switchLang() {
++	var target = targetLang();
++
++	return uci.callSet('luci', 'main', { lang: target })
++		.then(function() {
++			return uci.callApply(5, true);
++		})
++		.then(function() {
++			/* confirm отменяет откат, который иначе вернул бы
++			 * старый язык через 90 секунд. Если он не пройдёт -
++			 * перезагружаем страницу всё равно: язык к этому
++			 * моменту уже применён. */
++			return uci.callConfirm().catch(function() { return 0; });
++		})
++		.then(function() {
++			window.location.reload();
++		})
++		.catch(function(err) {
++			window.alert(_('Language') + ': ' + err);
++		});
++}
++
++function update() {
++	var el = indicator();
++
++	if (el)
++		render(el);
++}
++
++update();
++
++return baseclass.extend({
++	__name__: 'language-indicator'
++});
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/preload/language-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/preload/language-indicator.js
+new file mode 100644
+index 00000000..2f007c0f
+--- /dev/null
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/preload/language-indicator.js
+@@ -0,0 +1,6 @@
++'use strict';
++'require language-indicator';
++
++return baseclass.extend({
++	__name__: 'preload.language-indicator'
++});
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 851e6b4d..964ee7a8 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -679,3 +679,7 @@ msgid "The field has been changed, but not saved yet"
+ msgstr "Поле изменено, но изменения ещё не сохранены"
+ msgid "Each field shows the value that is really saved in network.lte. If you change the field and do not press \"Save\", the value next to it turns red - the change is not saved yet."
+ msgstr "Каждое поле показывает значение, которое действительно записано в network.lte. Если изменить поле и не нажать «Сохранить», значение рядом с ним станет красным - правка ещё не сохранена."
++msgid "Language"
++msgstr "Язык"
++msgid "Switch language"
++msgstr "Сменить язык"
+diff --git a/package/luci-app-perenio/root/www/luci-static/perenio/images/lang/globe.svg b/package/luci-app-perenio/root/www/luci-static/perenio/images/lang/globe.svg
+new file mode 100644
+index 00000000..bd806468
+--- /dev/null
++++ b/package/luci-app-perenio/root/www/luci-static/perenio/images/lang/globe.svg
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!-- Значок переключения языка в шапке LuCI. Рисуется цветом текста
++     (currentColor), поэтому подстраивается под тему. -->
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18"
++	fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
++	stroke-linejoin="round">
++	<circle cx="12" cy="12" r="9"/>
++	<path d="M3 12h18"/>
++	<path d="M12 3c2.4 2.5 3.7 5.5 3.7 9S14.4 18.5 12 21c-2.4-2.5-3.7-5.5-3.7-9S9.6 5.5 12 3z"/>
++</svg>
+-- 
+2.39.5
+
