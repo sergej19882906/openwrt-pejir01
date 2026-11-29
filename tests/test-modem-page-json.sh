@@ -53,6 +53,51 @@ grep -q '{"modem": \[\]}' "$MI" \
 	&& ok "modeminfo: есть запасной пустой список модемов" \
 	|| fail "modeminfo: нет запасного ответа - при неудаче получается '{}'"
 
+# jshn (json_load/json_dump) понимает формат "ключ=значение", а не JSON:
+# наш вывод он не разбирал вовсе, и наружу уходил "{}".
+if grep -q "jshn.sh" "$MI"; then
+	fail "modeminfo всё ещё гоняет JSON через jshn - на выходе будет '{}'"
+else
+	ok "modeminfo отдаёт JSON сборщика напрямую, без jshn"
+fi
+
+# Функциональная проверка: подставной сборщик.
+WORK2="${PEJIR_MODEMINFO_TEST:-/tmp/pejir-modeminfo-test}"
+rm -rf "$WORK2"
+mkdir -p "$WORK2"
+
+cat > "$WORK2/good" <<'EOF'
+#!/bin/sh
+printf '{ "modem" : [ { "device": "GM510", "cops": "MegaFon" } ] }\n'
+EOF
+cat > "$WORK2/bad" <<'EOF'
+#!/bin/sh
+printf '{}\n'
+EOF
+cat > "$WORK2/empty" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+chmod +x "$WORK2/good" "$WORK2/bad" "$WORK2/empty"
+
+out="$(PEJIR_MODEMINFO_SRC="$WORK2/good" sh "$MI" 2>/dev/null)"
+case "$out" in
+*'"cops"'*) ok "modeminfo: данные модема доходят без изменений" ;;
+*) fail "modeminfo потерял данные модема: $out" ;;
+esac
+
+out="$(PEJIR_MODEMINFO_SRC="$WORK2/bad" sh "$MI" 2>/dev/null)"
+case "$out" in
+*'"modem"'*) ok "modeminfo: вместо '{}' отдаётся корректный пустой список" ;;
+*) fail "modeminfo отдал '$out' вместо корректного JSON" ;;
+esac
+
+out="$(PEJIR_MODEMINFO_SRC="$WORK2/empty" sh "$MI" 2>/dev/null)"
+case "$out" in
+*'"modem"'*) ok "modeminfo: при пустом ответе отдаётся корректный JSON" ;;
+*) fail "modeminfo при пустом ответе отдал '$out'" ;;
+esac
+
 # --- 3) демон не записывает неполный JSON -----------------------------------
 grep -q "неполный JSON" "$CACHE" \
 	&& ok "pejir-modem-cache: неполный JSON отбраковывается" \

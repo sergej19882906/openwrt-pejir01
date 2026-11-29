@@ -1,4 +1,4 @@
-From f22221d41d2860058484babc7afc1a0f9652de62 Mon Sep 17 00:00:00 2001
+From 205b5a1070ddb2436da0dfbf739eaf3a18b33cff Mon Sep 17 00:00:00 2001
 From: test <test@localhost>
 Date: Sun, 29 Nov 2026 02:33:47 GMT
 Subject: =?utf-8?b?0KHRgtGA0LDQvdC40YbQsCDQnNC+0LTQtdC8OiDQvdC1INC/0LDQtNCw0LXRgiDQ?=
@@ -13,10 +13,10 @@ Content-Transfer-Encoding: 8bit
  .../luci-static/resources/view/modem/main.js  |   6 +
  .../luci-static/resources/view/perenio/sms.js | 493 +++++++++++++++++-
  .../root/etc/init.d/pejir-modem-cache         |  17 +-
- package/modeminfo/root/usr/bin/modeminfo      |  18 +-
+ package/modeminfo/root/usr/bin/modeminfo      |  29 +-
  .../root/usr/share/modeminfo/modeminfo        |  19 +-
  .../root/usr/libexec/pejir-signal             |   8 +
- 7 files changed, 551 insertions(+), 15 deletions(-)
+ 7 files changed, 560 insertions(+), 17 deletions(-)
 
 diff --git a/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/hw.js b/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/hw.js
 index 9558acab..b6479ac4 100644
@@ -600,32 +600,42 @@ index fc7e0d0e..7f9debed 100644
  		setsid sh -c "echo \$\$ > $PID_FILE; exec $SELF watch" >/dev/null 2>&1 &
  	else
 diff --git a/package/modeminfo/root/usr/bin/modeminfo b/package/modeminfo/root/usr/bin/modeminfo
-index cbc063b7..4f7dba6d 100755
+index cbc063b7..4be9ae8b 100755
 --- a/package/modeminfo/root/usr/bin/modeminfo
 +++ b/package/modeminfo/root/usr/bin/modeminfo
-@@ -2,5 +2,21 @@
+@@ -1,6 +1,29 @@
+ #!/bin/sh
  
- . /usr/share/libubox/jshn.sh
+-. /usr/share/libubox/jshn.sh
++# Данные модема для LuCI и фонового сборщика.
++#
++# /usr/share/modeminfo/modeminfo САМ выдаёт готовый JSON:
++#
++#     { "modem" : [ { "device": "...", "cops": "...", ... } ] }
++#
++# Раньше этот вывод прогонялся через jshn (json_load + json_dump), но
++# jshn понимает формат "ключ=значение", а НЕ JSON-документ: разбор
++# молча не срабатывал, дерево jshn оставалось пустым, и на выходе был
++# "{}" - объект без поля "modem". Страница LuCI "Модем" читала такой
++# файл и падала с TypeError (json.modem не существует), а /signal в
++# Telegram-мосте не находил данных.
++#
++# Теперь отдаём JSON как есть. Если модем не ответил и сборщик не
++# выдал ничего - отдаём корректный пустой список.
++# Путь к сборщику можно переопределить - так его проверяет тест.
++SRC="${PEJIR_MODEMINFO_SRC:-/usr/share/modeminfo/modeminfo}"
++_out="$("$SRC" 2>/dev/null)"
  
 -json_load "$(/usr/share/modeminfo/modeminfo)"
-+# Сборщик данных модема (/usr/share/modeminfo/modeminfo) при неудачном
-+# обмене с модемом может не вывести НИЧЕГО. Тогда json_load получал
-+# пустую строку, jshn отдавал "{}", и страница LuCI "Модем" падала с
-+# TypeError (json.modem не существует). Теперь на любой неудаче
-+# отдаётся корректный пустой список - страница просто покажет, что
-+# модем не ответил.
-+_out="$(/usr/share/modeminfo/modeminfo 2>/dev/null)"
-+
+-json_dump
 +case "$_out" in
-+'{'*)
-+	json_load "$_out"
++'{'*'"modem"'*)
++	printf '%s\n' "$_out"
 +	;;
 +*)
-+	json_load '{"modem": []}'
++	printf '%s\n' '{"modem": []}'
 +	;;
 +esac
-+
- json_dump
 diff --git a/package/modeminfo/root/usr/share/modeminfo/modeminfo b/package/modeminfo/root/usr/share/modeminfo/modeminfo
 index 774cf7be..4f142353 100755
 --- a/package/modeminfo/root/usr/share/modeminfo/modeminfo
