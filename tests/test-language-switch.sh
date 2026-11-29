@@ -113,8 +113,15 @@ const calls = [];
 global.uci = {
 	get: function() { return 'ru'; },
 	callSet: function(c, s, v) { calls.push('set:' + c + '.' + s + '=' + JSON.stringify(v)); return Promise.resolve(0); },
-	callApply: function(t, r) { calls.push('apply:' + t + ',' + r); return Promise.resolve(0); },
-	callConfirm: function() { calls.push('confirm'); return Promise.resolve(0); }
+	callApply: function(t, r) { calls.push('callApply:' + t + ',' + r); return Promise.resolve(0); },
+	callConfirm: function() { calls.push('confirm'); return Promise.resolve(0); },
+	apply: function(t) {
+		calls.push('apply:' + t);
+		/* Штатный uci.apply() сам коммитит и подтверждает изменение. */
+		calls.push('callApply:' + t + ',true');
+		calls.push('confirm');
+		return Promise.resolve(0);
+	}
 };
 
 global._ = function(s) { return s; };
@@ -189,7 +196,7 @@ case "$calls" in
 esac
 
 case "$calls" in
-*apply:*) ok "изменение применено (uci apply)" ;;
+*"apply:"*) ok "изменение применено (uci apply)" ;;
 *) fail "изменение не применено: $calls" ;;
 esac
 
@@ -197,6 +204,24 @@ case "$calls" in
 *confirm*) ok "откат отменён (uci confirm)" ;;
 *) fail "откат не отменён: $calls" ;;
 esac
+
+# Порядок важен: confirm ДО set снимает занятую apply-сессию rpcd,
+# иначе новый apply отклоняется с "доступ запрещён" (ubus code 6).
+order="$(printf '%s\n' "$calls" | tr ' ' '\n' | grep -n 'confirm\|set:\|apply:' | head -1 | cut -d: -f1)"
+order_set="$(printf '%s\n' "$calls" | tr ' ' '\n' | grep -n 'set:' | head -1 | cut -d: -f1)"
+if [ -n "$order" ] && [ -n "$order_set" ] && [ "$order" -lt "$order_set" ]; then
+	ok "confirm вызывается до set (снимает занятую apply-сессию rpcd)"
+else
+	fail "confirm должен вызываться до set: $calls"
+fi
+
+# Ручной callApply с rollback=true больше не используется: он конфликтует
+# с apply-сессией rpcd (ubus code 6) и не успевает подтвердить откат.
+if grep -q "callApply(5" "$RES/language-indicator.js"; then
+	fail "в переключателе остался ручной callApply(5, true) - откат языка не отменяется"
+else
+	ok "ручного callApply(5, true) больше нет - используется штатный uci.apply()"
+fi
 
 case "$calls" in
 *reload*) ok "страница перезагружена (язык выбирается заново)" ;;

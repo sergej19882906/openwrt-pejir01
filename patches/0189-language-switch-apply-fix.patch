@@ -1,0 +1,122 @@
+From 1f344eb57ce4f86e1b280921737b2a68f2dc5c51 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 20:15:46 GMT
+Subject: =?utf-8?b?0J/QtdGA0LXQutC70Y7Rh9Cw0YLQtdC70Ywg0Y/Qt9GL0LrQsDog0L/RgNCw0LLQ?=
+ =?utf-8?b?uNC70YzQvdGL0LkgYXBwbHkg0Lgg0L/QvtC00YLQstC10YDQttC00LXQvdC40LUg?=
+ =?utf-8?b?0L7RgtC60LDRgtCw?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+В шапке LuCI переключение языка падало с ошибками RPC:
+  Failed to save: RPC call to uci/apply failed with ubus code 5
+  Failed to save: RPC call to uci/apply failed with ubus code 6
+
+Причина в порядке вызовов rpcd (rpcd-mod-uci):
+
+* "данные не получены" (NO_DATA) - apply не нашёл изменений: ручной
+  вызов apply с таймаутом 5 секунд успевал откатить изменение раньше,
+  чем сработал confirm, и следующая попытка упиралась в занятую
+  apply-сессию;
+* "доступ запрещён" (PERMISSION_DENIED) - rpcd отклоняет новый apply
+  с rollback, пока предыдущая apply-сессия не подтверждена.
+
+Делаем как в штатных страницах LuCI:
+
+* сначала confirm - он снимает занятую apply-сессию rpcd;
+* затем set с новым значением;
+* затем штатный uci.apply(10) - он сам коммитит изменение и повторяет
+  confirm, пока не истекло время отката (10 секунд). Раньше таймаут
+  был 5 секунд, а confirm вызывался один раз: язык успевал вернуться
+  обратно.
+
+Ошибку "данные не получены" больше не показываем: это значит, что
+менять нечего (язык уже такой же) - просто перезагружаем страницу.
+---
+ .../resources/language-indicator.js           | 54 ++++++++++++++-----
+ 1 file changed, 42 insertions(+), 12 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
+index 15f8aa56..c12c9a54 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
+@@ -21,10 +21,11 @@
+  * тема по значению dispatcher.lang. Если класса нет (другая тема),
+  * берём опцию из конфига LuCI.
+  *
+- * Смена языка делается через ubus-вызовы uci: set -> apply -> confirm.
+- * Именно apply коммитит изменения в файл, а confirm отменяет откат,
+- * который иначе сработал бы через 90 секунд. После этого страницу
+- * надо перезагрузить: язык dispatcher выбирает при каждом запросе.
++ * Смена языка делается через ubus-вызовы uci: confirm -> set ->
++ * apply. Именно apply коммитит изменения в файл, а подтверждение
++ * отменяет откат, который иначе сработал бы через несколько секунд.
++ * После этого страницу надо перезагрузить: язык dispatcher выбирает
++ * при каждом запросе.
+  *
+  * Модуль лежит в resources/preload/, поэтому LuCI подключает его сам
+  * на каждой странице - отдельно подключать его в теме не нужно.
+@@ -193,23 +194,52 @@ document.addEventListener('click', function() {
+ 		menu.style.display = 'none';
+ });
+ 
+-/* Сменить язык интерфейса. */
++/* Код ошибки ubus из сообщения RPC.
++ *
++ * LuCI отдаёт ошибку как "RPC call to uci/apply failed with ubus code 5:
++ * Данные не получены". 5 - менять нечего (изменений нет), 6 - rpcd
++ * держит предыдущую apply-сессию и не даёт начать новую.
++ */
++function ubusCode(err) {
++	var m = String((err && err.message) || err || '').match(/ubus code (\d+)/);
++
++	return m ? parseInt(m[1], 10) : 0;
++}
++
++/* Сменить язык интерфейса.
++ *
++ * Порядок вызовов важен:
++ *   1) confirm снимает "залипшую" apply-сессию rpcd: пока она не
++ *      подтверждена, любой новый apply с rollback отклоняется с
++ *      "доступ запрещён" (ubus code 6). Подтверждение без начатого
++ *      apply - безобидная операция, просто сбрасывает таймер отката.
++ *   2) callSet записывает новое значение в конфиг luci.
++ *   3) apply коммитит изменение и подтверждает его. Штатный uci.apply()
++ *      повторяет confirm, пока не вышло время отката (по умолчанию 10 с):
++ *      без подтверждения rpcd вернул бы старый язык через несколько
++ *      секунд. Раньше здесь стоял ручной вызов apply с таймаутом
++ *      5 секунд и одним confirm - язык успевал откатиться, а следующая
++ *      попытка упиралась в занятую apply-сессию.
++ */
+ function setLang(code) {
+-	return uci.callSet('luci', 'main', { lang: code })
++	return uci.callConfirm().catch(function() { return 0; })
+ 		.then(function() {
+-			return uci.callApply(5, true);
++			return uci.callSet('luci', 'main', { lang: code });
+ 		})
+ 		.then(function() {
+-			/* confirm отменяет откат, который иначе вернул бы
+-			 * старый язык через 90 секунд. Если он не пройдёт -
+-			 * перезагружаем страницу всё равно: язык к этому
+-			 * моменту уже применён. */
+-			return uci.callConfirm().catch(function() { return 0; });
++			return uci.apply(10);
+ 		})
+ 		.then(function() {
+ 			window.location.reload();
+ 		})
+ 		.catch(function(err) {
++			if (ubusCode(err) == 5) {
++				/* Менять нечего: язык уже такой же. Перезагружаем
++				 * страницу - интерфейс покажет текущий язык. */
++				window.location.reload();
++				return;
++			}
++
+ 			window.alert(_('Language') + ': ' + err);
+ 		});
+ }
+-- 
+2.39.5
+

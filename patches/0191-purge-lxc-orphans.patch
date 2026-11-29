@@ -1,0 +1,72 @@
+From c83563e4f7b01e3c7b9a4fb16bc64e4407eebf3a Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 20:15:46 GMT
+Subject: =?utf-8?b?0KfQuNGB0YLQutCwINC+0YHRgtCw0YLQutC+0LIgTFhDLCDRgyDQutC+0YLQvtGA?=
+ =?utf-8?b?0YvRhSDQvdC1INC+0YHRgtCw0LvQvtGB0Ywg0YHQv9C40YHQutCwINGE0LDQudC7?=
+ =?utf-8?b?0L7Qsg==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+В разделе "Службы" появился пункт "LXC Containers mgr", хотя LXC в
+образе нет (его удаляет патч 0049) и запустить контейнеры нечем.
+
+Причина: обычная чистка верхнего слоя идёт по спискам файлов пакетов
+(/usr/lib/opkg/info/<pkg>.list и списки apk). Если список удалён, а
+копия файла осталась, чистка её не видит - файл становится "сиротой".
+Именно так и остался /usr/share/luci/menu.d/luci-app-lxc.json: он
+попал в верхний слой в те времена, когда порт ещё собирал LXC.
+
+Чистим такие остатки явно: файл меню LuCI, контроллер и вид LuCI,
+rpcd-плагин, утилиты lxc-*, библиотека liblxc и init-скрипты
+/etc/init.d/lxc-*.
+---
+ package/pejir-ota/files/pejir-ovl-purge | 34 ++++++++++++++++++++++++-
+ 1 file changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/package/pejir-ota/files/pejir-ovl-purge b/package/pejir-ota/files/pejir-ovl-purge
+index 432d8349..5b8556d4 100755
+--- a/package/pejir-ota/files/pejir-ovl-purge
++++ b/package/pejir-ota/files/pejir-ovl-purge
+@@ -273,5 +273,37 @@ for f in usr/share/rpcd/acl.d/luci-app-modeminfo.json \
+ 	fi
+ done
+ 
+-echo "pejir-ovl-purge: удалено протухших копий из верхнего слоя: $REMOVED, защищено: $SKIPPED, остатков стоковых пакетов: $STOCK_REMOVED, лишних тем: $THEME_REMOVED, старых ACL: $ACL_REMOVED"
++# --- остатки LXC, у которых не осталось списка файлов --------------------
++#
++# Обычная чистка идёт по спискам файлов пакетов
++# (/usr/lib/opkg/info/<pkg>.list или списки apk). Если список удалён,
++# а копия файла в верхнем слое осталась, чистка её не видит: файл
++# становится "сиротой".
++#
++# Самое заметное - /usr/share/luci/menu.d/luci-app-lxc.json: из-за
++# него в меню LuCI появляется пункт "LXC Containers mgr", хотя LXC в
++# образе нет (патч 0049 его удалил) и запустить контейнеры нечем.
++# LXC попал в верхний слой в те времена, когда порт ещё его собирал.
++LXC_REMOVED=0
++for f in usr/share/luci/menu.d/luci-app-lxc.json \
++	 usr/lib/lua/luci/controller/lxc.lua \
++	 usr/lib/lua/luci/view/lxc.htm \
++	 usr/lib/rpcd/lxc.so \
++	 usr/bin/lxc-start usr/bin/lxc-create usr/bin/lxc-config \
++	 usr/bin/lxc-info usr/bin/lxc-ls usr/bin/lxc-attach \
++	 usr/bin/lxc-console usr/bin/lxc-destroy usr/bin/lxc-stop \
++	 usr/bin/lxc-checkconfig usr/bin/lxc-autostart \
++	 usr/lib/liblxc.so.1 usr/lib/liblxc.so.1.9.0; do
++	if [ -e "$UPPER/$f" ] || [ -L "$UPPER/$f" ]; then
++		rm -f "$UPPER/$f" 2>/dev/null && LXC_REMOVED=$((LXC_REMOVED + 1))
++	fi
++done
++
++# init-скрипты LXC - их мог запустить сток.
++for f in "$UPPER"/etc/init.d/lxc-*; do
++	[ -e "$f" ] || continue
++	rm -f "$f" 2>/dev/null && LXC_REMOVED=$((LXC_REMOVED + 1))
++done
++
++echo "pejir-ovl-purge: удалено протухших копий из верхнего слоя: $REMOVED, защищено: $SKIPPED, остатков стоковых пакетов: $STOCK_REMOVED, лишних тем: $THEME_REMOVED, старых ACL: $ACL_REMOVED, остатков LXC: $LXC_REMOVED"
+ exit 0
+-- 
+2.39.5
+

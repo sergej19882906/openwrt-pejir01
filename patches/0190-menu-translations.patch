@@ -1,0 +1,204 @@
+From 7286792cb3fd1e6c0e6ef56cf7928eaa4254f946 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 20:15:46 GMT
+Subject: =?utf-8?b?0J/Rg9C90LrRgtGLINC80LXQvdGOINC/0L7RgNGC0LAg0L/QtdGA0LXQstC+0LTR?=
+ =?utf-8?b?j9GC0YHRjzog0YDRg9GB0YHQutC40LksINCx0LXQu9C+0YDRg9GB0YHQutC40Lks?=
+ =?utf-8?b?INCw0L3Qs9C70LjQudGB0LrQuNC5?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Названия подразделов в разделе "Статус" были зашиты по-русски прямо в
+/usr/share/luci/menu.d/luci-app-perenio.json ("Батарея (Perenio)",
+"Заводские данные (Perenio)", "Диагностика USB, LTE и батареи" и
+другие). Поэтому в белорусском и английском интерфейсе они оставались
+на русском.
+
+Как это работает в LuCI 25.12: тема Argon грузит с сервера словарь
+переводов текущего языка (window.TR, контроллер admin/translations),
+и клиент переводит подписи меню по нему. Значит, чтобы пункт меню
+переводился, его title должен совпадать с msgid из каталога.
+
+Поэтому:
+
+* title в JSON задаём по-английски - это msgid;
+* в po/ru кладём русский перевод (русский интерфейс не меняется);
+* в po/be кладём белорусский перевод;
+* английский интерфейс показывает сам msgid.
+
+То же для пункта меню страницы обновления прошивки: он и раньше был
+английским ("Firmware update (PEJIR01)") - теперь переводится в обоих
+языках.
+---
+ .../po/be/luci-app-perenio.po                 | 26 +++++++++++++++++
+ .../po/ru/luci-app-perenio.po                 | 28 +++++++++++++++++++
+ .../share/luci/menu.d/luci-app-perenio.json   | 14 +++++-----
+ package/pejir-ota/po/be/luci-app-pejir-ota.po |  5 ++++
+ package/pejir-ota/po/ru/luci-app-pejir-ota.po |  5 ++++
+ 5 files changed, 71 insertions(+), 7 deletions(-)
+
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index 6b935ac1..39693d4f 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -993,3 +993,29 @@ msgstr "Змяніць мову"
+ msgid "Unread messages"
+ msgstr "Непрачытаныя паведамленні"
+ 
++
++# Назвы пунктаў меню ў раздзеле "Статус".
++msgid "Battery and power (Perenio)"
++msgstr "Батарея (Perenio)"
++
++msgid "SMS (Perenio)"
++msgstr "SMS (Perenio)"
++
++msgid "Factory data (Perenio)"
++msgstr "Заводскія даныя (Perenio)"
++
++msgid "USB, LTE and battery diagnostics (Perenio)"
++msgstr "Дыягнастыка USB, LTE і батарэі (Perenio)"
++
++msgid "LED indicators (Perenio)"
++msgstr "Светвая індыкацыя (Perenio)"
++
++msgid "Zigbee module (PEJIR01)"
++msgstr "Модуль Zigbee (PEJIR01)"
++
++msgid "LTE settings (PEJIR01)"
++msgstr "Налады LTE (PEJIR01)"
++
++msgid "Multi-WAN: WAN and LTE (PEJIR01)"
++msgstr "Multi-WAN: WAN і LTE (PEJIR01)"
++
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index d12ee0de..87f39b0e 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -685,3 +685,31 @@ msgid "Switch language"
+ msgstr "Сменить язык"
+ msgid "Unread messages"
+ msgstr "Непрочитанные сообщения"
++
++# Названия пунктов меню в разделе "Статус".
++# В JSON меню title задан по-английски (это msgid), поэтому перевод
++# берётся из каталога, как и остальные строки интерфейса.
++msgid "Battery and power (Perenio)"
++msgstr "Батарея (Perenio)"
++
++msgid "SMS (Perenio)"
++msgstr "SMS (Perenio)"
++
++msgid "Factory data (Perenio)"
++msgstr "Заводские данные (Perenio)"
++
++msgid "USB, LTE and battery diagnostics (Perenio)"
++msgstr "Диагностика USB, LTE и батареи (Perenio)"
++
++msgid "LED indicators (Perenio)"
++msgstr "Световая индикация (Perenio)"
++
++msgid "Zigbee module (PEJIR01)"
++msgstr "Zigbee-модуль (PEJIR01)"
++
++msgid "LTE settings (PEJIR01)"
++msgstr "Настройки LTE (PEJIR01)"
++
++msgid "Multi-WAN: WAN and LTE (PEJIR01)"
++msgstr "Multi-WAN: WAN и LTE (PEJIR01)"
++
+diff --git a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+index dcaf0045..1413f2ca 100644
+--- a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+@@ -1,6 +1,6 @@
+ {
+ 	"admin/status/perenio-battery": {
+-		"title": "Батарея (Perenio)",
++		"title": "Battery and power (Perenio)",
+ 		"order": 65,
+ 		"action": {
+ 			"type": "view",
+@@ -26,7 +26,7 @@
+ 		}
+ 	},
+ 	"admin/status/perenio-idata": {
+-		"title": "Заводские данные (Perenio)",
++		"title": "Factory data (Perenio)",
+ 		"order": 67,
+ 		"action": {
+ 			"type": "view",
+@@ -39,7 +39,7 @@
+ 		}
+ 	},
+ 	"admin/status/perenio-diag": {
+-		"title": "Диагностика USB, LTE и батареи (Perenio)",
++		"title": "USB, LTE and battery diagnostics (Perenio)",
+ 		"order": 68,
+ 		"action": {
+ 			"type": "view",
+@@ -47,7 +47,7 @@
+ 		}
+ 	},
+ 	"admin/status/perenio-led": {
+-		"title": "Световая индикация (Perenio)",
++		"title": "LED indicators (Perenio)",
+ 		"order": 69,
+ 		"action": {
+ 			"type": "view",
+@@ -60,7 +60,7 @@
+ 		}
+ 	},
+ 	"admin/status/perenio-zigbee": {
+-		"title": "Zigbee-модуль (PEJIR01)",
++		"title": "Zigbee module (PEJIR01)",
+ 		"order": 70,
+ 		"action": {
+ 			"type": "view",
+@@ -76,7 +76,7 @@
+ 		}
+ 	},
+ 	"admin/status/perenio-lte": {
+-		"title": "Настройки LTE (PEJIR01)",
++		"title": "LTE settings (PEJIR01)",
+ 		"order": 71,
+ 		"action": {
+ 			"type": "view",
+@@ -89,7 +89,7 @@
+ 		}
+ 	},
+ 	"admin/status/perenio-mwan": {
+-		"title": "Multi-WAN: WAN и LTE (PEJIR01)",
++		"title": "Multi-WAN: WAN and LTE (PEJIR01)",
+ 		"order": 72,
+ 		"action": {
+ 			"type": "view",
+diff --git a/package/pejir-ota/po/be/luci-app-pejir-ota.po b/package/pejir-ota/po/be/luci-app-pejir-ota.po
+index 77fdd0e9..8b0e0855 100644
+--- a/package/pejir-ota/po/be/luci-app-pejir-ota.po
++++ b/package/pejir-ota/po/be/luci-app-pejir-ota.po
+@@ -129,3 +129,8 @@ msgstr "Загружаны файл не з'яўляецца рэзервова
+ msgid "Could not restore the settings"
+ msgstr "Не ўдалося аднавіць наладкі"
+ 
++
++# Назва пункта меню старонкі абнаўлення прашыўкі.
++msgid "Firmware update (PEJIR01)"
++msgstr "Абнаўленне прашыўкі (PEJIR01)"
++
+diff --git a/package/pejir-ota/po/ru/luci-app-pejir-ota.po b/package/pejir-ota/po/ru/luci-app-pejir-ota.po
+index 04c35e58..78a38f1a 100644
+--- a/package/pejir-ota/po/ru/luci-app-pejir-ota.po
++++ b/package/pejir-ota/po/ru/luci-app-pejir-ota.po
+@@ -122,3 +122,8 @@ msgstr "Загруженный файл не является резервной
+ 
+ msgid "Could not restore the settings"
+ msgstr "Не удалось восстановить настройки"
++
++# Название пункта меню страницы обновления прошивки.
++msgid "Firmware update (PEJIR01)"
++msgstr "Обновление прошивки (PEJIR01)"
++
+-- 
+2.39.5
+

@@ -291,6 +291,32 @@ else
 	ok "служебные файлы стоковых пакетов удалены (пакеты не выглядят установленными)"
 fi
 
+# "Сироты" LXC: файлы, у которых не осталось списка в opkg/info, обычная
+# чистка по спискам их не видит. Из-за usr/share/luci/menu.d/luci-app-lxc.json
+# в меню LuCI появляется пункт "LXC Containers mgr", хотя LXC в образе нет.
+mkdir -p "$UPPER/usr/share/luci/menu.d" "$UPPER/usr/lib/lua/luci/controller" \
+	 "$UPPER/usr/lib/rpcd" "$UPPER/usr/bin"
+echo '{}' > "$UPPER/usr/share/luci/menu.d/luci-app-lxc.json"
+echo 'x' > "$UPPER/usr/lib/lua/luci/controller/lxc.lua"
+echo 'x' > "$UPPER/usr/lib/rpcd/lxc.so"
+echo 'x' > "$UPPER/usr/bin/lxc-start"
+
+PEJIR_PURGE_UPPER_DIR="$UPPER" \
+PEJIR_PURGE_PKG_DIR="$PKG" \
+PEJIR_PURGE_PKGS="pejir-sms luci-app-perenio pejir-ota" \
+PEJIR_PURGE_STOCK_INFO_DIR="$UPPER/usr/lib/opkg/info" \
+	sh "$PURGE" >/dev/null 2>&1
+
+for f in usr/share/luci/menu.d/luci-app-lxc.json \
+	 usr/lib/lua/luci/controller/lxc.lua \
+	 usr/lib/rpcd/lxc.so usr/bin/lxc-start; do
+	if [ ! -e "$UPPER/$f" ]; then
+		ok "остаток LXC удалён: $f"
+	else
+		fail "остаток LXC остался: $f (в меню LuCI будет пункт LXC Containers)"
+	fi
+done
+
 if [ -f "$UPPER/etc/config/network" ] && [ -f "$UPPER/etc/config/system" ]; then
 	ok "пользовательские настройки (/etc/config/*) пережили чистку стока"
 else
