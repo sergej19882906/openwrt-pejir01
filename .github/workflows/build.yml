@@ -171,6 +171,7 @@ jobs:
           sh tests/test-modem-page-json.sh
           sh tests/test-sms-css-inline.sh
           sh tests/test-uartmuxd-cpu.sh
+          sh tests/test-sms-dump-split.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый
@@ -296,6 +297,9 @@ jobs:
           check_file "usr/libexec/pejir-tg"
           check_file "usr/libexec/pejir-tg-send"
           check_file "usr/libexec/pejir-sys"
+          # Апплет stat нужен нашим helper'ам: без него не работают
+          # время сообщений SMS, чистка очереди и проверка размера файла.
+          check_file "bin/stat"
           # разбор MAC из idata: кавычки должны сниматься со всей строки
           if unsquashfs -cat "$ROOTFS" etc/board.d/02_network 2>/dev/null \
                | grep -q 'tr -d' ; then

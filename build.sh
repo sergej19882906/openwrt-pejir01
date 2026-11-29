@@ -342,6 +342,12 @@ CONFIG_PACKAGE_pejir-autosetup=y
 # последовательного порта, на который модем не отвечает, висит вечно
 # и не даёт init-скриптам дойти до конца.
 CONFIG_PACKAGE_coreutils-timeout=y
+# Апплет stat из busybox. Без него в образе нет команды stat, и все
+# наши "stat -c %Y" молча возвращали пустоту: время сообщений SMS было
+# нулевым (переписка в мессенджере показывала 1970 год), чистка
+# зависших файлов сборки SMS ничего не удаляла, старые замки не
+# снимались, а проверка размера файла в Telegram-мосте не работала.
+CONFIG_BUSYBOX_CONFIG_STAT=y
 CONFIG_PACKAGE_kmod-fs-ext4=y
 CONFIG_PACKAGE_kmod-usb-storage=y
 CONFIG_PACKAGE_kmod-usb-storage-uas=y

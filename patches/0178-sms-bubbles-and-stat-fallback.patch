@@ -1,0 +1,305 @@
+From 40243aae308c746d521d097a1ba38f409b45a111 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 05:10:27 GMT
+Subject: =?utf-8?b?0J/QtdGA0LXQv9C40YHQutCwIFNNUzog0LrQsNC20LTQvtC1INGB0L7QvtCx0YnQ?=
+ =?utf-8?b?tdC90LjQtSAtINC+0YLQtNC10LvRjNC90YvQuSDQv9GD0LfRi9GA0Yw7INC00LDR?=
+ =?utf-8?b?gtGLINC90LUg0LfQsNCy0LjRgdGP0YIg0L7RgiDRg9GC0LjQu9C40YLRiyBzdGF0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../luci-static/resources/view/perenio/sms.js | 25 ++++++++++++++-
+ .../root/etc/init.d/pejir-modem-cache         | 23 +++++++++++--
+ .../root/usr/libexec/pejir-signal             | 23 +++++++++++--
+ .../root/etc/init.d/43-pejir-spool-clean      | 21 +++++++++++-
+ .../pejir-sms/root/usr/libexec/pejir-sms-ctl  | 32 ++++++++++++++++++-
+ .../pejir-sync/root/etc/init.d/41-pejir-sync  | 16 +++++++++-
+ .../root/usr/libexec/pejir-tg-send            |  6 ++++
+ 7 files changed, 138 insertions(+), 8 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index 8e558146..9761da6a 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -675,6 +675,28 @@ function parseMessage(txt) {
+ 	return { from: from, date: date, text: body.join('\n').trim() };
+ }
+ 
++/* Дата из заголовка сообщения в epoch.
++ *
++ * Зачем. Время файла (mtime) - основной источник, но если утилиты stat
++ * в образе нет, оно равно нулю, и все сообщения показывают 01.01.1970.
++ * Тогда берём дату из самого сообщения: "26-11-26 01:24:27" (smstools3)
++ * или "2026-11-26 01:24:27". */
++function dateToEpoch(s) {
++	var m = String(s || '').match(/(\d{2,4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
++
++	if (!m)
++		return 0;
++
++	var y = parseInt(m[1], 10);
++
++	/* Двузначный год: 26 -> 2026, 99 -> 1999. */
++	if (m[1].length == 2)
++		y += (y < 70 ? 2000 : 1900);
++
++	return Math.floor(new Date(y, parseInt(m[2], 10) - 1, parseInt(m[3], 10),
++		parseInt(m[4], 10), parseInt(m[5], 10), parseInt(m[6] || '0', 10)).getTime() / 1000);
++}
++
+ /* Чтение ВСЕЙ переписки одним запросом.
+  *
+  * Зачем. Раньше страница читала файлы очереди сама: fs.list каталога плюс
+@@ -707,12 +729,13 @@ function parseSpoolDump(text) {
+ 
+ 	return blocks.map(function(c) {
+ 		var m = parseMessage(c.body.join('\n'));
++		var mt = c.mtime || dateToEpoch(m.date);
+ 
+ 		/* Файл без номера, без даты и без текста - не сообщение. */
+ 		if (!m.from && !m.date && !m.text)
+ 			return null;
+ 
+-		return { dir: c.dir, name: c.name, mtime: c.mtime,
++		return { dir: c.dir, name: c.name, mtime: mt,
+ 			from: m.from, date: m.date, text: m.text };
+ 	}).filter(function(m) { return m != null; });
+ }
+diff --git a/package/modeminfo/root/etc/init.d/pejir-modem-cache b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+index 7f9debed..25ce1ae2 100644
+--- a/package/modeminfo/root/etc/init.d/pejir-modem-cache
++++ b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+@@ -50,11 +50,30 @@ log() {
+ 
+ # Один опрос за раз: демон и кнопка "Обновить" не должны лезть в порт
+ # одновременно. Если процесс убили - замок снимаем через 2 минуты.
++# Время изменения файла (epoch). Апплета stat в образе может не быть
++# (busybox собран без него) - тогда stat молча отдаёт пустоту, и время
++# сообщения получается нулевым. Запасной путь: "date -r" (musl умеет %s).
++file_mtime() {
++	_t="$(stat -c %Y "$1" 2>/dev/null)"
++
++	case "$_t" in
++	''|*[!0-9]*)
++		_t="$(date -r "$1" +%s 2>/dev/null)"
++		;;
++	esac
++
++	case "$_t" in
++	''|*[!0-9]*) _t=0 ;;
++	esac
++
++	printf '%s' "$_t"
++}
++
+ lock_stale() {
+ 	local t now
+ 
+ 	[ -d "$LOCK_DIR" ] || return 0
+-	t="$(stat -c %Y "$LOCK_DIR" 2>/dev/null)"
++	t="$(file_mtime "$LOCK_DIR")"
+ 	case "$t" in
+ 	''|*[!0-9]*) rm -rf "$LOCK_DIR" 2>/dev/null; return 0 ;;
+ 	esac
+@@ -127,7 +146,7 @@ do_watch() {
+ 
+ do_status() {
+ 	if [ -f "$STATE_FILE" ]; then
+-		echo "ts=$(stat -c %Y "$STATE_FILE" 2>/dev/null)"
++		echo "ts=$(file_mtime "$STATE_FILE")"
+ 		echo "size=$(wc -c < "$STATE_FILE" 2>/dev/null)"
+ 	else
+ 		echo "нет данных"
+diff --git a/package/pejir-lte-base/root/usr/libexec/pejir-signal b/package/pejir-lte-base/root/usr/libexec/pejir-signal
+index c11469ab..cbfd78be 100755
+--- a/package/pejir-lte-base/root/usr/libexec/pejir-signal
++++ b/package/pejir-lte-base/root/usr/libexec/pejir-signal
+@@ -92,12 +92,31 @@ net_from_act() {
+ 	esac
+ }
+ 
++# Время изменения файла (epoch). Апплета stat в образе может не быть
++# (busybox собран без него) - тогда stat молча отдаёт пустоту. Запасной
++# путь: "date -r" (musl умеет %s).
++file_mtime() {
++	_t="$(stat -c %Y "$1" 2>/dev/null)"
++
++	case "$_t" in
++	''|*[!0-9]*)
++		_t="$(date -r "$1" +%s 2>/dev/null)"
++		;;
++	esac
++
++	case "$_t" in
++	''|*[!0-9]*) _t=0 ;;
++	esac
++
++	printf '%s' "$_t"
++}
++
+ # Замок считается протухшим, если он старше двух минут (процесс убили).
+ lock_stale() {
+ 	local t now
+ 
+ 	[ -d "$LOCK_FILE" ] || return 0
+-	t="$(stat -c %Y "$LOCK_FILE" 2>/dev/null)"
++	t="$(file_mtime "$LOCK_FILE")"
+ 	case "$t" in
+ 	''|*[!0-9]*) rm -rf "$LOCK_FILE" 2>/dev/null; return 0 ;;
+ 	esac
+@@ -160,7 +179,7 @@ lock_stale_battery() {
+ 	local t now
+ 
+ 	[ -d "$BATTERY_LOCK" ] || return 0
+-	t="$(stat -c %Y "$BATTERY_LOCK" 2>/dev/null)"
++	t="$(file_mtime "$BATTERY_LOCK")"
+ 	case "$t" in
+ 	''|*[!0-9]*) rm -rf "$BATTERY_LOCK" 2>/dev/null; return 0 ;;
+ 	esac
+diff --git a/package/pejir-sms/root/etc/init.d/43-pejir-spool-clean b/package/pejir-sms/root/etc/init.d/43-pejir-spool-clean
+index 1f6ebebf..7ffab7cf 100644
+--- a/package/pejir-sms/root/etc/init.d/43-pejir-spool-clean
++++ b/package/pejir-sms/root/etc/init.d/43-pejir-spool-clean
+@@ -32,6 +32,25 @@ log() {
+ 	logger -t pejir-spool "$*" 2>/dev/null
+ }
+ 
++# Время изменения файла (epoch). Апплета stat в образе может не быть
++# (busybox собран без него) - тогда stat молча отдаёт пустоту, и время
++# сообщения получается нулевым. Запасной путь: "date -r" (musl умеет %s).
++file_mtime() {
++	_t="$(stat -c %Y "$1" 2>/dev/null)"
++
++	case "$_t" in
++	''|*[!0-9]*)
++		_t="$(date -r "$1" +%s 2>/dev/null)"
++		;;
++	esac
++
++	case "$_t" in
++	''|*[!0-9]*) _t=0 ;;
++	esac
++
++	printf '%s' "$_t"
++}
++
+ cleanup() {
+ 	local d f now t
+ 
+@@ -43,7 +62,7 @@ cleanup() {
+ 		for f in "$POOL/$d"/*-concatenated; do
+ 			[ -f "$f" ] || continue
+ 
+-			t="$(stat -c %Y "$f" 2>/dev/null)"
++			t="$(file_mtime "$f")"
+ 			case "$t" in
+ 			''|*[!0-9]*) continue ;;
+ 			esac
+diff --git a/package/pejir-sms/root/usr/libexec/pejir-sms-ctl b/package/pejir-sms/root/usr/libexec/pejir-sms-ctl
+index 03d67acc..63d09131 100755
+--- a/package/pejir-sms/root/usr/libexec/pejir-sms-ctl
++++ b/package/pejir-sms/root/usr/libexec/pejir-sms-ctl
+@@ -193,6 +193,25 @@ cmd_log() {
+ # и раньше helper отдавал только "incoming" - сравнение не сходилось, и
+ # переписка выглядела пустой. Путь отдаём полным, а страница вдобавок
+ # сравнивает по имени каталога (устойчива к обоим форматам).
++# Время изменения файла (epoch). Апплета stat в образе может не быть
++# (busybox собран без него) - тогда stat молча отдаёт пустоту, и время
++# сообщения получается нулевым. Запасной путь: "date -r" (musl умеет %s).
++file_mtime() {
++	_t="$(stat -c %Y "$1" 2>/dev/null)"
++
++	case "$_t" in
++	''|*[!0-9]*)
++		_t="$(date -r "$1" +%s 2>/dev/null)"
++		;;
++	esac
++
++	case "$_t" in
++	''|*[!0-9]*) _t=0 ;;
++	esac
++
++	printf '%s' "$_t"
++}
++
+ cmd_dump() {
+ 	local d f m
+ 
+@@ -205,9 +224,20 @@ cmd_dump() {
+ 			esac
+ 			[ -f "$POOL/$d/$f" ] || continue
+ 
+-			m="$(stat -c %Y "$POOL/$d/$f" 2>/dev/null)"
++			m="$(file_mtime "$POOL/$d/$f")"
+ 			printf '@@MSG\t%s\t%s\t%s\n' "$POOL/$d" "$f" "$m"
+ 			cat "$POOL/$d/$f" 2>/dev/null
++
++			# Файл сообщения не заканчивается переводом строки, иначе
++			# заголовок следующего сообщения ("@@MSG...") приклеивается
++			# к тексту предыдущего - страница видит всю переписку одним
++			# пузырём. Дописываем перевод строки, если его нет.
++			# Проверка через wc -l: он считает байты, а не символы
++			# (текст сообщения часто в UTF-8, и grep на нём спотыкается).
++			if [ -s "$POOL/$d/$f" ] &&
++			   [ "$(tail -c 1 "$POOL/$d/$f" 2>/dev/null | wc -l)" -eq 0 ]; then
++				printf '\n'
++			fi
+ 		done
+ 	done
+ }
+diff --git a/package/pejir-sync/root/etc/init.d/41-pejir-sync b/package/pejir-sync/root/etc/init.d/41-pejir-sync
+index 7c3d68bf..570f0875 100755
+--- a/package/pejir-sync/root/etc/init.d/41-pejir-sync
++++ b/package/pejir-sync/root/etc/init.d/41-pejir-sync
+@@ -103,7 +103,13 @@ rom_mode() {
+ 	local f="$1" mode
+ 
+ 	mode="$(stat -c %a "$ROM_DIR$f" 2>/dev/null)"
+-	[ -n "$mode" ] || mode=644
++	case "$mode" in
++	''|*[!0-7]*)
++		# stat может быть не собран - тогда смотрим только на бит +x
++		if [ -x "$ROM_DIR$f" ]; then mode=755; else mode=644; fi
++		;;
++	esac
++
+ 	echo "$mode"
+ }
+ 
+@@ -124,6 +130,14 @@ restore_file() {
+ 	# init-скриптов и helper'ов это означает, что они просто не
+ 	# запустятся.
+ 	cur="$(stat -c %a "$ROOT_DIR$rel" 2>/dev/null)"
++	case "$cur" in
++	''|*[!0-7]*)
++		# Без stat права сравнить нечем - но исполняемость файла
++		# знать надо: helper без бита +x не запускается (код 127).
++		if [ -x "$ROOT_DIR$rel" ]; then cur=755; else cur=644; fi
++		;;
++	esac
++
+ 	if [ -n "$cur" ] && [ "$cur" != "$mode" ]; then
+ 		chmod "$mode" "$ROOT_DIR$rel" 2>/dev/null
+ 	fi
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg-send b/package/pejir-telegram/root/usr/libexec/pejir-tg-send
+index f47d07a2..7a11dfdc 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg-send
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg-send
+@@ -118,7 +118,13 @@ cmd_file() {
+ 		return 1
+ 	}
+ 
++	# Размер файла: сначала stat, при его отсутствии - wc -c
++	# (апплет stat может быть не собран в busybox).
+ 	_size="$(stat -c %s "$_path" 2>/dev/null)"
++	case "$_size" in
++	''|*[!0-9]*) _size="$(wc -c < "$_path" 2>/dev/null | tr -d ' \t')" ;;
++	esac
++
+ 	case "$_size" in
+ 	''|*[!0-9]*) echo "не удалось узнать размер файла"; return 1 ;;
+ 	esac
+-- 
+2.39.5
+
