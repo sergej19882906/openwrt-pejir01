@@ -172,6 +172,8 @@ jobs:
           sh tests/test-sms-css-inline.sh
           sh tests/test-uartmuxd-cpu.sh
           sh tests/test-sms-dump-split.sh
+          sh tests/test-pages-first-refresh.sh
+          sh tests/test-battery-first-read.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

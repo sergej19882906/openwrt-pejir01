@@ -1,0 +1,363 @@
+From 1e88295ec8b865c221280f49b2ae1b9757b25c60 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 05:49:35 GMT
+Subject: =?utf-8?b?0KHRgtGA0LDQvdC40YbRiyBMdUNJINC/0L7QutCw0LfRi9Cy0LDRjtGCINC00LDQ?=
+ =?utf-8?b?vdC90YvQtSDRgdGA0LDQt9GDLCDQsCDQvdC1INC/0L4g0LHQu9C40LbQsNC50YjQ?=
+ =?utf-8?b?tdC80YMg0YLQuNC60YMg0L7Qv9GA0L7RgdCw?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/battery.js         | 229 +++++++++++-------
+ .../resources/view/perenio/idata.js           |  28 ++-
+ .../luci-static/resources/view/perenio/sms.js |  36 ++-
+ 3 files changed, 195 insertions(+), 98 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/battery.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/battery.js
+index 74ba5ee4..176abb33 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/battery.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/battery.js
+@@ -86,6 +86,31 @@ function chargeText(status) {
+ 	}
+ }
+ 
++/* Первый опрос - сразу, не дожидаясь тика общего опроса LuCI.
++ *
++ * Зачем. poll.add() в LuCI выполняет новую запись только на ближайшем
++ * общем тике (кратные 30 секунд), поэтому данные о батарее появлялись
++ * на странице через полминуты-минуту после её открытия, хотя файлы с
++ * данными уже давно лежали на диске. Здесь читаем файлы сразу, а
++ * дальше обновляемся по расписанию.
++ *
++ * render() только готовит дерево - в документ LuCI вставляет его
++ * после этого, поэтому первый запуск делаем с небольшой задержкой и
++ * повторяем, пока элемент не появится. */
++var attempt = 0;
++
++function startUpdate() {
++	if (!document.getElementById('batt-widget')) {
++		if (attempt++ < 20)
++			window.setTimeout(startUpdate, 100);
++
++		return;
++	}
++
++	attempt = 0;
++	update();
++}
++
+ return view.extend({
+ 	/* Экспортируем разбор наружу - на нём построен регрессионный тест
+ 	 * tests/test-battery.sh (запускается в node). */
+@@ -157,100 +182,10 @@ return view.extend({
+ 			])
+ 		]);
+ 
+-		poll.add(L.bind(function() {
+-			return Promise.all([
+-				readWithTimeout(BAT_FILE),
+-				readWithTimeout(VER_FILE),
+-				readWithTimeout(VOLT_FILE)
+-			]).then(L.bind(function(res) {
+-				var out = res[0] || '';
+-				var d = parseSys(out);
+-				var ver = (res[1] || '').trim();
+-				var voltOut = (res[2] || '').trim();
+-
+-				var widget = document.getElementById('batt-widget');
+-				var tdV = document.getElementById('batt-volt');
+-				var tdL = document.getElementById('batt-level');
+-				var tdC = document.getElementById('batt-chg');
+-				var tdS = document.getElementById('batt-sys');
+-				var tdVer = document.getElementById('batt-ver');
+-
+-				if (tdVer) tdVer.textContent = ver || '—';
+-
+-				if (!d) {
+-					/* mcud не ответил - говорим честно и показываем,
+-					 * что именно он вернул, чтобы было видно причину. */
+-					if (tdV) tdV.textContent = 'n/a';
+-					if (tdL) tdL.textContent = 'n/a';
+-					if (tdC) tdC.textContent = 'n/a';
+-					if (tdS) tdS.textContent = out.trim() || '—';
+-
+-					if (widget)
+-						widget.innerHTML = '<em>' + _('mcud is not running') + '</em>';
+-
+-					return;
+-				}
+-
+-				if (tdV) {
+-					if (!isNaN(d.vbat))
+-						tdV.textContent = (d.vbat / 1000).toFixed(2) + ' V (' + d.vbat + ' mV)';
+-					else
+-						tdV.textContent = voltOut || 'n/a';
+-				}
+-
+-				if (tdL)
+-					tdL.textContent = isNaN(d.batLev) ? 'n/a' : d.batLev + ' %';
+-
+-				if (tdC)
+-					tdC.textContent = chargeText(chargeStatus(d));
+-
+-				if (tdS)
+-					tdS.textContent = d.raw;
+-
+-				/* Остальные поля STM32 - показываем все, что он отдаёт. */
+-				var tdI = document.getElementById('batt-ichrg');
+-				var tdVbus = document.getElementById('batt-vbus');
+-				var tdVsys = document.getElementById('batt-vsys');
+-				var tdT = document.getElementById('batt-temp');
+-				var tdChg = document.getElementById('batt-chg-info');
+-				var tdPres = document.getElementById('batt-present');
+-
+-				if (tdI)
+-					tdI.textContent = isNaN(d.iChrgBat) ? 'n/a' : d.iChrgBat + ' mA';
+-				if (tdVbus)
+-					tdVbus.textContent = isNaN(d.vbus) ? 'n/a' : (d.vbus / 1000).toFixed(2) + ' V';
+-				if (tdVsys)
+-					tdVsys.textContent = isNaN(d.vsys) ? 'n/a' : (d.vsys / 1000).toFixed(2) + ' V';
+-				if (tdT) {
+-					var temps = [];
+-					if (!isNaN(d.tBat)) temps.push(_('battery') + ' ' + d.tBat + ' °C');
+-					if (!isNaN(d.tCpu)) temps.push('CPU ' + d.tCpu + ' °C');
+-					if (!isNaN(d.tMcu)) temps.push('MCU ' + d.tMcu + ' °C');
+-					tdT.textContent = temps.length ? temps.join(', ') : 'n/a';
+-				}
+-				if (tdChg)
+-					tdChg.textContent = paConnText(d.chrgConn) + ' / ' + paTypeText(d.chrgType);
+-				if (tdPres)
+-					tdPres.textContent = (d.batPr == 'No') ? _('no') : _('yes');
+-
+-				if (widget) {
+-					var status = iconStatus(d);
+-					var file = iconFile(status);
+-
+-					widget.innerHTML =
+-						'<img src="' + ICON_BASE + file + '" alt="' + status +
+-						'" width="96" height="48" style="max-width:96px">' +
+-						'<div><b>' + status + '</b><br>' +
+-						_('Charge status') + ': ' + chargeText(chargeStatus(d)) + '<br>' +
+-						_('Battery level') + ': ' + (isNaN(d.batLev) ? 'n/a' : d.batLev + ' %') +
+-						'</div>';
+-
+-					/* Сток кладёт статус в cookie - так иконка видна в
+-					 * шапке тем, которые её умеют читать. */
+-					document.cookie = 'battery=' + status + ';path=/cgi-bin/luci/';
+-				}
+-			}, this));
+-		}, this), 30);
++		poll.add(update, 30);
++
++		/* Первый опрос - сразу (см. комментарий у startUpdate). */
++		window.setTimeout(startUpdate, 50);
+ 
+ 		return body;
+ 	},
+@@ -259,3 +194,109 @@ return view.extend({
+ 	handleSave: null,
+ 	handleReset: null
+ });
++
++/* Обновление данных на странице.
++ *
++ * Читаем файлы, которые пишет демон pejir-signal (STM32 опрашивает
++ * он, а не браузер: процессы из страницы запускать нельзя - это
++ * тормозило весь интерфейс). */
++function update() {
++	return Promise.all([
++		readWithTimeout(BAT_FILE),
++		readWithTimeout(VER_FILE),
++		readWithTimeout(VOLT_FILE)
++	]).then(function(res) {
++		var out = (res[0] || '').trim();
++		var ver = (res[1] || '').trim();
++		var voltOut = (res[2] || '').trim();
++
++		return [ out, ver, voltOut ];
++	}).then(L.bind(function(vals) {
++		var out = vals[0] || '';
++		var d = parseSys(out);
++		var ver = vals[1] || '';
++		var voltOut = vals[2] || '';
++
++	var widget = document.getElementById('batt-widget');
++	var tdV = document.getElementById('batt-volt');
++	var tdL = document.getElementById('batt-level');
++	var tdC = document.getElementById('batt-chg');
++	var tdS = document.getElementById('batt-sys');
++	var tdVer = document.getElementById('batt-ver');
++
++	if (tdVer) tdVer.textContent = ver || '—';
++
++	if (!d) {
++		/* mcud не ответил - говорим честно и показываем,
++		 * что именно он вернул, чтобы было видно причину. */
++		if (tdV) tdV.textContent = 'n/a';
++		if (tdL) tdL.textContent = 'n/a';
++		if (tdC) tdC.textContent = 'n/a';
++		if (tdS) tdS.textContent = out.trim() || '—';
++
++		if (widget)
++			widget.innerHTML = '<em>' + _('mcud is not running') + '</em>';
++
++		return;
++	}
++
++	if (tdV) {
++		if (!isNaN(d.vbat))
++			tdV.textContent = (d.vbat / 1000).toFixed(2) + ' V (' + d.vbat + ' mV)';
++		else
++			tdV.textContent = voltOut || 'n/a';
++	}
++
++	if (tdL)
++		tdL.textContent = isNaN(d.batLev) ? 'n/a' : d.batLev + ' %';
++
++	if (tdC)
++		tdC.textContent = chargeText(chargeStatus(d));
++
++	if (tdS)
++		tdS.textContent = d.raw;
++
++	/* Остальные поля STM32 - показываем все, что он отдаёт. */
++	var tdI = document.getElementById('batt-ichrg');
++	var tdVbus = document.getElementById('batt-vbus');
++	var tdVsys = document.getElementById('batt-vsys');
++	var tdT = document.getElementById('batt-temp');
++	var tdChg = document.getElementById('batt-chg-info');
++	var tdPres = document.getElementById('batt-present');
++
++	if (tdI)
++		tdI.textContent = isNaN(d.iChrgBat) ? 'n/a' : d.iChrgBat + ' mA';
++	if (tdVbus)
++		tdVbus.textContent = isNaN(d.vbus) ? 'n/a' : (d.vbus / 1000).toFixed(2) + ' V';
++	if (tdVsys)
++		tdVsys.textContent = isNaN(d.vsys) ? 'n/a' : (d.vsys / 1000).toFixed(2) + ' V';
++	if (tdT) {
++		var temps = [];
++		if (!isNaN(d.tBat)) temps.push(_('battery') + ' ' + d.tBat + ' °C');
++		if (!isNaN(d.tCpu)) temps.push('CPU ' + d.tCpu + ' °C');
++		if (!isNaN(d.tMcu)) temps.push('MCU ' + d.tMcu + ' °C');
++		tdT.textContent = temps.length ? temps.join(', ') : 'n/a';
++	}
++	if (tdChg)
++		tdChg.textContent = paConnText(d.chrgConn) + ' / ' + paTypeText(d.chrgType);
++	if (tdPres)
++		tdPres.textContent = (d.batPr == 'No') ? _('no') : _('yes');
++
++	if (widget) {
++		var status = iconStatus(d);
++		var file = iconFile(status);
++
++		widget.innerHTML =
++			'<img src="' + ICON_BASE + file + '" alt="' + status +
++			'" width="96" height="48" style="max-width:96px">' +
++			'<div><b>' + status + '</b><br>' +
++			_('Charge status') + ': ' + chargeText(chargeStatus(d)) + '<br>' +
++			_('Battery level') + ': ' + (isNaN(d.batLev) ? 'n/a' : d.batLev + ' %') +
++			'</div>';
++
++		/* Сток кладёт статус в cookie - так иконка видна в
++		 * шапке тем, которые её умеют читать. */
++		document.cookie = 'battery=' + status + ';path=/cgi-bin/luci/';
++	}
++		}));
++}
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/idata.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/idata.js
+index 86018b64..b418223b 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/idata.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/idata.js
+@@ -86,7 +86,33 @@ return view.extend({
+ 			])
+ 		]);
+ 
+-		poll.add(L.bind(this.refresh, this), 20);
++		var self = this;
++		var attempt = 0;
++
++		/* Первое обновление - сразу после вставки страницы в документ.
++		 *
++		 * Зачем. poll.add() в LuCI выполняет новую запись только на
++		 * ближайшем общем тике (кратные 20 секунд), поэтому заводские
++		 * данные появлялись на странице через десятки секунд.
++		 *
++		 * render() только готовит дерево - в документ LuCI вставляет
++		 * его после этого, поэтому первый запуск делаем с небольшой
++		 * задержкой и повторяем, пока элемент страницы не появится. */
++		function startRefresh() {
++			if (!document.getElementById('idata-list')) {
++				if (attempt++ < 20)
++					window.setTimeout(startRefresh, 100);
++
++				return;
++			}
++
++			attempt = 0;
++			self.refresh();
++		}
++
++		poll.add(L.bind(self.refresh, self), 20);
++
++		window.setTimeout(startRefresh, 50);
+ 
+ 		return body;
+ 	},
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index 9761da6a..a6663b61 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -996,6 +996,35 @@ function readOutbox() {
+ 	return readSpoolAll();
+ }
+ 
++/* Обновление страницы: состояние очереди и переписка. */
++function refreshAll() {
++	return Promise.all([ readStatus(), readSpoolAll() ]);
++}
++
++/* Первое обновление - сразу после вставки страницы в документ.
++ *
++ * Зачем. poll.add() в LuCI выполняет новую запись только на ближайшем
++ * общем тике (кратные 20 секунд), поэтому переписка появлялась на
++ * странице через десятки секунд после её открытия. Здесь читаем
++ * очередь сразу, а дальше обновляемся по расписанию.
++ *
++ * render() только готовит дерево - в документ LuCI вставляет его
++ * после этого, поэтому первый запуск делаем с небольшой задержкой и
++ * повторяем, пока элемент страницы не появится. */
++var refreshAttempt = 0;
++
++function startRefresh() {
++	if (!document.getElementById('sms-chat')) {
++		if (refreshAttempt++ < 20)
++			window.setTimeout(startRefresh, 100);
++
++		return;
++	}
++
++	refreshAttempt = 0;
++	refreshAll();
++}
++
+ return view.extend({
+ 	handleUssd: function() {
+ 		return this.ussdRun(false);
+@@ -1358,9 +1387,10 @@ return view.extend({
+ 			])
+ 		]);
+ 
+-		poll.add(L.bind(function() {
+-			return Promise.all([ readStatus(), readSpoolAll() ]);
+-		}, this), 20);
++		poll.add(refreshAll, 20);
++
++		/* Первое обновление - сразу (см. комментарий у startRefresh). */
++		window.setTimeout(startRefresh, 50);
+ 
+ 		return body;
+ 	},
+-- 
+2.39.5
+
