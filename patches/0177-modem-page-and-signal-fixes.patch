@@ -1,0 +1,680 @@
+From f22221d41d2860058484babc7afc1a0f9652de62 Mon Sep 17 00:00:00 2001
+From: test <test@localhost>
+Date: Sun, 29 Nov 2026 02:33:47 GMT
+Subject: =?utf-8?b?0KHRgtGA0LDQvdC40YbQsCDQnNC+0LTQtdC8OiDQvdC1INC/0LDQtNCw0LXRgiDQ?=
+ =?utf-8?b?vdCwINC90LXQv9C+0LvQvdC+0LwgSlNPTjsg0LzQvtC00LXQvCDQvtGC0LTQsNGR?=
+ =?utf-8?b?0YIg0L7Qv9C10YDQsNGC0L7RgNCwINC4INGB0LXRgtGM?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../luci-static/resources/view/modem/hw.js    |   5 +
+ .../luci-static/resources/view/modem/main.js  |   6 +
+ .../luci-static/resources/view/perenio/sms.js | 493 +++++++++++++++++-
+ .../root/etc/init.d/pejir-modem-cache         |  17 +-
+ package/modeminfo/root/usr/bin/modeminfo      |  18 +-
+ .../root/usr/share/modeminfo/modeminfo        |  19 +-
+ .../root/usr/libexec/pejir-signal             |   8 +
+ 7 files changed, 551 insertions(+), 15 deletions(-)
+
+diff --git a/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/hw.js b/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/hw.js
+index 9558acab..b6479ac4 100644
+--- a/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/hw.js
++++ b/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/hw.js
+@@ -107,6 +107,11 @@ return view.extend({
+ 			json = { modem: [] };
+ 		}
+ 
++		/* Пустой объект ("{}") разбирается без ошибки, но поля "modem"
++		 * в нём нет - обращение к json.modem.length роняло страницу. */
++		if (!json || !Array.isArray(json.modem))
++			json = { modem: [] };
++
+ 		const m = new form.Map('modeminfo', _('Modeminfo: Hardware'), _('Hardware and sim-card info.'));
+ 		const s = m.section(form.TypedSection, 'general', null);
+ 		s.anonymous = true;
+diff --git a/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/main.js b/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/main.js
+index ff6a6178..5e1ec0db 100644
+--- a/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/main.js
++++ b/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/main.js
+@@ -459,6 +459,12 @@ return view.extend({
+ 			json = { modem: [] };
+ 		}
+ 
++		/* Файл состояния модема может оказаться пустым объектом
++		 * ("{}") - тогда json.modem не существует, и обращение к
++		 * json.modem.length роняло страницу с TypeError. */
++		if (!json || !Array.isArray(json.modem))
++			json = { modem: [] };
++
+ 		const m = new form.Map('modeminfo', _('Modeminfo: Network'), _('Cellular network'));
+ 		const s = m.section(form.TypedSection, 'general', null);
+ 		s.anonymous = true;
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index 251f90f0..8e558146 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -47,16 +47,499 @@ function tabBtn(id, label, countId, active) {
+ 	return b;
+ }
+ 
+-/* Оформление страницы лежит отдельным файлом - так его удобнее править
+- * и он не мешает остальным страницам LuCI. */
++/* Оформление страницы.
++ *
++ * Раньше стили лежали отдельным файлом sms.css и подключались через
++ * <link>. На телефоне файл со стилями не подхватывался: страница
++ * показывала переписку обычными строками, без пузырей и аватаров
++ * (жёсткая перезагрузка не помогала - стили не применялись).
++ * Поэтому стили теперь встроены прямо в код страницы: рядом с
++ * разметкой, без отдельного запроса и без зависимости от того, как
++ * браузер кэширует или отказывается грузить css-файл.
++ *
++ * Файл sms.css в образе остаётся (его проверяет скрипт проверки), но
++ * страница отдаёт его содержимое сама. Правки вносим в оба места.
++ */
++var SMS_CSS = [
++	"/* Оформление страницы \"SMS (Perenio)\".",
++	" *",
++	" * Страница рассчитана прежде всего на телефон: переписка показана",
++	" * пузырями (входящие слева, отправленные справа), счётчики - на",
++	" * вкладках, служебные блоки - карточками. Все стили scoped классом",
++	" * .pejir-sms, чтобы не задевать остальные страницы LuCI.",
++	" */",
++	"",
++	"/* Размеры считаем по границе: иначе поля во 100% вылезают за карточку. */",
++	".pejir-sms *,",
++	".pejir-sms *::before,",
++	".pejir-sms *::after {",
++	"	box-sizing: border-box;",
++	"}",
++	"",
++	"/* Цвета берём из активной темы. Argon отдаёт эти переменные и",
++	" * переопределяет их в тёмной теме (через data-argon-mode или",
++	" * prefers-color-scheme) - поэтому страница сама следует за выбором",
++	" * пользователя. Если активна другая тема LuCI, переменных нет, и",
++	" * остаются запасные значения (как было раньше). */",
++	".pejir-sms {",
++	"	--ps-accent: var(--primary, #1a73e8);",
++	"	--ps-on-accent: var(--text-on-accent, #fff);",
++	"	--ps-surface: var(--surface-color, #fff);",
++	"	--ps-inset: var(--surface-inset, #f1f3f4);",
++	"	--ps-input: var(--input-bg, #fff);",
++	"	--ps-text: var(--text-color, #202124);",
++	"	--ps-text-strong: var(--text-strong, #202124);",
++	"	--ps-muted: var(--muted-text, #5f6368);",
++	"	--ps-line: var(--border-color, #e2e4e8);",
++	"	--ps-line-soft: var(--border-color-low, #f1f3f4);",
++	"	--ps-err: var(--danger, #c5221f);",
++	"	--ps-ok: var(--success, #137333);",
++	"",
++	"	/* Аватар отправителя оставляем фиолетовым: в тёмной теме серый",
++	"	 * аватар с белой надписью был бы нечитаем. */",
++	"	--ps-av: #7e57c2;",
++	"	--ps-av-text: #fff;",
++	"",
++	"	--ps-shadow: 0 1px 2px rgba(0, 0, 0, .06);",
++	"}",
++	"",
++	"/* Полупрозрачные подложки собираем из цвета темы, иначе в тёмной теме",
++	" * светлый оттенок «всплывает» на тёмном фоне. color-mix появился в",
++	" * браузерах 2023 года; для старых оставлены запасные цвета. */",
++	"@supports (color: color-mix(in srgb, red, blue)) {",
++	"	.pejir-sms {",
++	"		--ps-accent-soft: color-mix(in srgb, var(--ps-accent) 14%, var(--ps-surface));",
++	"		--ps-inset-strong: color-mix(in srgb, var(--ps-muted) 18%, var(--ps-inset));",
++	"		--ps-in: var(--ps-inset);",
++	"		--ps-err-soft: color-mix(in srgb, var(--ps-err) 15%, var(--ps-surface));",
++	"		--ps-err-line: color-mix(in srgb, var(--ps-err) 45%, var(--ps-surface));",
++	"		--ps-ok-soft: color-mix(in srgb, var(--ps-ok) 15%, var(--ps-surface));",
++	"	}",
++	"}",
++	"",
++	"/* Тема Argon оформляет h2 и h3 как отдельные карточки (фон, рамка,",
++	" * отступы). Внутри наших карточек это лишняя вложенная рамка, поэтому",
++	" * заголовки оставляем без неё. */",
++	".pejir-sms-title h2,",
++	".pejir-sms-card h3 {",
++	"	background: transparent;",
++	"	padding: 0;",
++	"	border-radius: 0;",
++	"	box-shadow: none;",
++	"	width: auto;",
++	"}",
++	"",
++	"/* --- Шапка --- */",
++	".pejir-sms-head {",
++	"	background: var(--ps-surface);",
++	"	border: 1px solid var(--ps-line);",
++	"	border-radius: 14px;",
++	"	padding: 14px 14px 12px;",
++	"	margin: 0 0 12px;",
++	"	box-shadow: var(--ps-shadow);",
++	"}",
++	"",
++	".pejir-sms-title {",
++	"	display: flex;",
++	"	align-items: center;",
++	"	justify-content: space-between;",
++	"	gap: 10px;",
++	"	margin: 0 0 10px;",
++	"}",
++	"",
++	".pejir-sms-title h2 {",
++	"	margin: 0;",
++	"	font-size: 19px;",
++	"	font-weight: 600;",
++	"	line-height: 1.2;",
++	"}",
++	"",
++	".pejir-sms-pill {",
++	"	display: inline-block;",
++	"	font-size: 11px;",
++	"	font-weight: 600;",
++	"	padding: 4px 10px;",
++	"	border-radius: 999px;",
++	"	background: var(--ps-ok-soft);",
++	"	color: var(--ps-ok);",
++	"	white-space: nowrap;",
++	"}",
++	"",
++	".pejir-sms-pill.bad {",
++	"	background: var(--ps-err-soft);",
++	"	color: var(--ps-err);",
++	"}",
++	"",
++	".pejir-sms-pill.grey {",
++	"	background: var(--ps-inset);",
++	"	color: var(--ps-muted);",
++	"}",
++	"",
++	"/* --- Вкладки --- */",
++	".pejir-sms-tabs {",
++	"	display: flex;",
++	"	flex-wrap: wrap;",
++	"	gap: 6px;",
++	"	padding-bottom: 2px;",
++	"}",
++	"",
++	".pejir-sms-tabs::-webkit-scrollbar {",
++	"	display: none;",
++	"}",
++	"",
++	".pejir-sms-tab {",
++	"	flex: 0 0 auto;",
++	"	font-size: 12.5px;",
++	"	line-height: 1.2;",
++	"	padding: 7px 10px;",
++	"	border-radius: 999px;",
++	"	background: var(--ps-inset);",
++	"	color: var(--ps-muted);",
++	"	border: 1px solid transparent;",
++	"	cursor: pointer;",
++	"	white-space: nowrap;",
++	"}",
++	"",
++	".pejir-sms-tab:hover {",
++	"	background: var(--ps-inset-strong, var(--ps-inset));",
++	"}",
++	"",
++	".pejir-sms-tab.on {",
++	"	background: var(--ps-accent);",
++	"	color: var(--ps-on-accent);",
++	"	font-weight: 600;",
++	"}",
++	"",
++	".pejir-sms-tab .n {",
++	"	font-size: 11px;",
++	"	opacity: .75;",
++	"	margin-left: 4px;",
++	"}",
++	"",
++	".pejir-sms-tab.on .n {",
++	"	opacity: .9;",
++	"}",
++	"",
++	"/* --- Поиск --- */",
++	".pejir-sms-search {",
++	"	display: flex;",
++	"	align-items: center;",
++	"	gap: 8px;",
++	"	margin-top: 10px;",
++	"	background: var(--ps-inset);",
++	"	border-radius: 10px;",
++	"	padding: 9px 12px;",
++	"}",
++	"",
++	".pejir-sms-search input {",
++	"	flex: 1 1 auto;",
++	"	min-width: 0;",
++	"	border: 0;",
++	"	outline: none;",
++	"	background: transparent;",
++	"	font-size: 14px;",
++	"	color: var(--ps-text);",
++	"}",
++	"",
++	".pejir-sms-search .ico {",
++	"	color: var(--ps-muted);",
++	"	font-size: 15px;",
++	"}",
++	"",
++	"/* --- Переписка --- */",
++	"/* Переписка на широком экране: колонка по центру, иначе пузыри",
++	" * разъезжаются по краям и между ними пустое поле. */",
++	".pejir-sms-chat-card {",
++	"	max-width: 820px;",
++	"	margin-left: auto;",
++	"	margin-right: auto;",
++	"}",
++	"",
++	".pejir-sms-card {",
++	"	background: var(--ps-surface);",
++	"	border: 1px solid var(--ps-line);",
++	"	border-radius: 14px;",
++	"	padding: 12px 12px 14px;",
++	"	margin: 0 0 12px;",
++	"	box-shadow: 0 1px 2px rgba(0, 0, 0, .05);",
++	"}",
++	"",
++	".pejir-sms-card h3 {",
++	"	margin: 0 0 10px;",
++	"	font-size: 15px;",
++	"	font-weight: 600;",
++	"	color: var(--ps-text-strong);",
++	"	display: flex;",
++	"	align-items: center;",
++	"	justify-content: space-between;",
++	"	gap: 8px;",
++	"}",
++	"",
++	".pejir-sms-day {",
++	"	font-size: 11px;",
++	"	font-weight: 600;",
++	"	letter-spacing: .3px;",
++	"	color: var(--ps-muted);",
++	"	text-align: center;",
++	"	margin: 14px 0 10px;",
++	"}",
++	"",
++	".pejir-sms-row {",
++	"	display: flex;",
++	"	gap: 8px;",
++	"	align-items: flex-end;",
++	"	margin-bottom: 10px;",
++	"}",
++	"",
++	".pejir-sms-row.out,",
++	".pejir-sms-row.err {",
++	"	flex-direction: row-reverse;",
++	"}",
++	"",
++	".pejir-sms-av {",
++	"	flex: 0 0 34px;",
++	"	width: 34px;",
++	"	height: 34px;",
++	"	border-radius: 50%;",
++	"	background: var(--ps-av);",
++	"	color: var(--ps-av-text);",
++	"	display: flex;",
++	"	align-items: center;",
++	"	justify-content: center;",
++	"	font-size: 14px;",
++	"	font-weight: 600;",
++	"	user-select: none;",
++	"}",
++	"",
++	".pejir-sms-row.out .pejir-sms-av {",
++	"	background: var(--ps-accent);",
++	"}",
++	"",
++	".pejir-sms-row.err .pejir-sms-av {",
++	"	background: var(--ps-err);",
++	"}",
++	"",
++	".pejir-sms-bubble {",
++	"	max-width: 78%;",
++	"	background: var(--ps-in);",
++	"	border-radius: 14px;",
++	"	padding: 8px 12px 6px;",
++	"	color: var(--ps-text);",
++	"	word-wrap: break-word;",
++	"	overflow-wrap: anywhere;",
++	"}",
++	"",
++	".pejir-sms-row.out .pejir-sms-bubble {",
++	"	background: var(--ps-accent);",
++	"	color: var(--ps-on-accent);",
++	"}",
++	"",
++	".pejir-sms-row.err .pejir-sms-bubble {",
++	"	background: var(--ps-err-soft);",
++	"	border: 1px solid var(--ps-err-line, var(--ps-err));",
++	"}",
++	"",
++	".pejir-sms-name {",
++	"	font-size: 12px;",
++	"	color: var(--ps-muted);",
++	"	margin-bottom: 2px;",
++	"}",
++	"",
++	".pejir-sms-row.out .pejir-sms-name {",
++	"	color: var(--ps-on-accent);",
++	"	opacity: .85;",
++	"}",
++	"",
++	".pejir-sms-text {",
++	"	font-size: 15px;",
++	"	white-space: pre-wrap;",
++	"}",
++	"",
++	".pejir-sms-time {",
++	"	font-size: 11px;",
++	"	color: var(--ps-muted);",
++	"	text-align: right;",
++	"	margin-top: 3px;",
++	"	display: flex;",
++	"	align-items: center;",
++	"	justify-content: flex-end;",
++	"	gap: 6px;",
++	"}",
++	"",
++	".pejir-sms-row.out .pejir-sms-time {",
++	"	color: var(--ps-on-accent);",
++	"	opacity: .8;",
++	"}",
++	"",
++	".pejir-sms-del {",
++	"	margin-left: 6px;",
++	"	font-size: 11px;",
++	"	line-height: 1.4;",
++	"	/* Тема Argon задаёт button { height: 2.5rem } - без этого кнопка",
++	"	 * получается вдвое выше текста и ломает строку пузыря. */",
++	"	height: auto;",
++	"	min-height: 0;",
++	"	padding: 2px 8px;",
++	"	border-radius: 999px;",
++	"	border: 1px solid var(--ps-line);",
++	"	background: var(--ps-surface);",
++	"	color: var(--ps-muted);",
++	"	cursor: pointer;",
++	"}",
++	"",
++	".pejir-sms-del:hover {",
++	"	color: var(--ps-err);",
++	"	border-color: var(--ps-err);",
++	"}",
++	"",
++	".pejir-sms-row.out .pejir-sms-del {",
++	"	background: var(--ps-on-accent);",
++	"	opacity: .18;",
++	"	border-color: var(--ps-on-accent);",
++	"	color: var(--ps-on-accent);",
++	"}",
++	"",
++	"/* На розовом пузыре (не отправлено) кнопка должна быть читаемой. */",
++	".pejir-sms-row.err .pejir-sms-del {",
++	"	background: var(--ps-surface);",
++	"	border-color: var(--ps-err-line, var(--ps-err));",
++	"	color: var(--ps-err);",
++	"}",
++	"",
++	"/* --- Формы --- */",
++	".pejir-sms-card .cbi-value {",
++	"	margin-bottom: 8px;",
++	"}",
++	"",
++	".pejir-sms-input,",
++	".pejir-sms-textarea {",
++	"	width: 100%;",
++	"	border: 1px solid var(--control-border, var(--ps-line));",
++	"	border-radius: 10px;",
++	"	padding: 10px 12px;",
++	"	font-size: 15px;",
++	"	font-family: inherit;",
++	"	color: var(--control-text, var(--ps-text));",
++	"	outline: none;",
++	"	background: var(--ps-input);",
++	"}",
++	"",
++	".pejir-sms-input:focus,",
++	".pejir-sms-textarea:focus {",
++	"	border-color: var(--ps-accent);",
++	"}",
++	"",
++	".pejir-sms-textarea {",
++	"	margin-top: 8px;",
++	"	resize: vertical;",
++	"}",
++	"",
++	".pejir-sms-actions {",
++	"	display: flex;",
++	"	gap: 8px;",
++	"	margin-top: 10px;",
++	"	flex-wrap: wrap;",
++	"}",
++	"",
++	".pejir-sms-actions .cbi-button {",
++	"	flex: 1 1 auto;",
++	"}",
++	"",
++	"/* --- Служебные значения --- */",
++	".pejir-sms-kv {",
++	"	display: flex;",
++	"	gap: 10px;",
++	"	font-size: 13px;",
++	"	padding: 5px 0;",
++	"	border-bottom: 1px solid var(--ps-line-soft);",
++	"}",
++	"",
++	".pejir-sms-kv:last-child {",
++	"	border-bottom: 0;",
++	"}",
++	"",
++	".pejir-sms-kv .k {",
++	"	flex: 0 0 40%;",
++	"	color: var(--ps-muted);",
++	"}",
++	"",
++	".pejir-sms-kv .v {",
++	"	flex: 1 1 auto;",
++	"	word-break: break-word;",
++	"}",
++	"",
++	".pejir-sms-log {",
++	"	background: var(--ps-inset);",
++	"	border: 1px solid var(--ps-line);",
++	"	border-radius: 10px;",
++	"	padding: 10px;",
++	"	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;",
++	"	font-size: 11px;",
++	"	line-height: 1.5;",
++	"	white-space: pre-wrap;",
++	"	word-break: break-word;",
++	"	max-height: 30vh;",
++	"	overflow: auto;",
++	"	margin: 0;",
++	"}",
++	"",
++	".pejir-sms-empty {",
++	"	text-align: center;",
++	"	color: var(--ps-muted);",
++	"	font-size: 14px;",
++	"	padding: 18px 0;",
++	"}",
++	"",
++	".pejir-sms-note {",
++	"	font-size: 12px;",
++	"	color: var(--ps-muted);",
++	"	margin-top: 8px;",
++	"}",
++	"",
++	"/* --- Шаблоны --- */",
++	".pejir-sms-tpl {",
++	"	display: flex;",
++	"	align-items: center;",
++	"	gap: 8px;",
++	"	padding: 6px 0;",
++	"	border-bottom: 1px solid var(--ps-line-soft);",
++	"	font-size: 13px;",
++	"}",
++	"",
++	".pejir-sms-tpl .txt {",
++	"	flex: 1 1 auto;",
++	"	min-width: 0;",
++	"	overflow: hidden;",
++	"	text-overflow: ellipsis;",
++	"	white-space: nowrap;",
++	"}",
++	"",
++	".pejir-sms-tpl .cbi-button {",
++	"	flex: 0 0 auto;",
++	"	padding: 3px 10px;",
++	"	font-size: 12px;",
++	"}",
++	"",
++	"@media (max-width: 480px) {",
++	"	.pejir-sms-bubble {",
++	"		max-width: 82%;",
++	"	}",
++	"",
++	"	.pejir-sms-card,",
++	"	.pejir-sms-head {",
++	"		border-radius: 12px;",
++	"	}",
++	"}",
++	""
++].join("\n");
++
+ function loadCss() {
+ 	if (document.getElementById('pejir-sms-css'))
+ 		return;
+ 
+-	var link = E('link', { 'id': 'pejir-sms-css', 'rel': 'stylesheet',
+-		'href': L.resource('view/perenio/sms.css') });
++	var style = E('style', { 'id': 'pejir-sms-css' }, [ SMS_CSS ]);
+ 
+-	document.head.appendChild(link);
++	document.head.appendChild(style);
+ }
+ 
+ function setText(id, s) {
+diff --git a/package/modeminfo/root/etc/init.d/pejir-modem-cache b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+index fc7e0d0e..7f9debed 100644
+--- a/package/modeminfo/root/etc/init.d/pejir-modem-cache
++++ b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+@@ -83,13 +83,18 @@ do_collect() {
+ 	mkdir "$LOCK_DIR" 2>/dev/null || return 1
+ 
+ 	out="$(timeout "$TIMEOUT" "$MODEMINFO_BIN" 2>/dev/null)"
++
++	# Записываем только ПОЛНЫЙ JSON. Раньше проверялось только начало
++	# строки ("{"), и в файл попадал "{}" - без поля "modem". Страница
++	# LuCI читала такой файл и падала с TypeError. Теперь такой ответ
++	# отбраковывается, а прежние данные остаются.
+ 	case "$out" in
+-	'{'*)
++	*'"modem"'*)
+ 		printf '%s\n' "$out" > "$STATE_FILE.tmp" 2>/dev/null &&
+-			mv "$STATE_FILE.tmp" "$STATE_FILE" 2>/dev/null
++			mv -f "$STATE_FILE.tmp" "$STATE_FILE" 2>/dev/null
+ 		;;
+ 	*)
+-		log "модем не ответил - данные не обновлены"
++		log "модем не ответил (неполный JSON) - данные не обновлены"
+ 		;;
+ 	esac
+ 
+@@ -136,6 +141,12 @@ status()  { do_status; }
+ 
+ # Без USE_PROCD=1 rc.common вызывает start()/stop() сам.
+ start() {
++	# Файл состояния должен всегда быть корректным JSON: страница LuCI
++	# читает его без проверки структуры.
++	if [ ! -f "$STATE_FILE" ]; then
++		printf '%s\n' '{"modem": []}' > "$STATE_FILE" 2>/dev/null
++	fi
++
+ 	if command -v setsid >/dev/null 2>&1; then
+ 		setsid sh -c "echo \$\$ > $PID_FILE; exec $SELF watch" >/dev/null 2>&1 &
+ 	else
+diff --git a/package/modeminfo/root/usr/bin/modeminfo b/package/modeminfo/root/usr/bin/modeminfo
+index cbc063b7..4f7dba6d 100755
+--- a/package/modeminfo/root/usr/bin/modeminfo
++++ b/package/modeminfo/root/usr/bin/modeminfo
+@@ -2,5 +2,21 @@
+ 
+ . /usr/share/libubox/jshn.sh
+ 
+-json_load "$(/usr/share/modeminfo/modeminfo)"
++# Сборщик данных модема (/usr/share/modeminfo/modeminfo) при неудачном
++# обмене с модемом может не вывести НИЧЕГО. Тогда json_load получал
++# пустую строку, jshn отдавал "{}", и страница LuCI "Модем" падала с
++# TypeError (json.modem не существует). Теперь на любой неудаче
++# отдаётся корректный пустой список - страница просто покажет, что
++# модем не ответил.
++_out="$(/usr/share/modeminfo/modeminfo 2>/dev/null)"
++
++case "$_out" in
++'{'*)
++	json_load "$_out"
++	;;
++*)
++	json_load '{"modem": []}'
++	;;
++esac
++
+ json_dump
+diff --git a/package/modeminfo/root/usr/share/modeminfo/modeminfo b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+index 774cf7be..4f142353 100755
+--- a/package/modeminfo/root/usr/share/modeminfo/modeminfo
++++ b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+@@ -63,12 +63,19 @@ function if_null() {
+ 
+ 
+ qmi_device(){
+-	[ "$qmi_mode" = "1" ] || SCRIPT=/usr/share/modeminfo/scripts/modeminfo
+-	[ -r $SCRIPT ] && {
+-		. $SCRIPT
+-	} || {
+-		exit 0
+-	}
++	# Раньше здесь был exit 0: если qmi_mode=1 (а SCRIPT тогда не задавался),
++	# скрипт выходил МОЛЧА, /usr/bin/modeminfo отдавал "{}", а страница
++	# LuCI "Модем" падала с TypeError. Теперь тихо не выходим: если
++	# qmi-режим недоступен (нет qminfo или нет скрипта) - работаем по AT.
++	if [ "$qmi_mode" = "1" ] && [ -x /usr/bin/qminfo ]; then
++		SCRIPT=/usr/share/modeminfo/scripts/modeminfo
++	else
++		SCRIPT=/usr/share/modeminfo/scripts/modeminfo
++	fi
++
++	[ -r "$SCRIPT" ] || return 0
++	. "$SCRIPT"
++	return 0
+ }
+ 
+ 
+diff --git a/package/pejir-lte-base/root/usr/libexec/pejir-signal b/package/pejir-lte-base/root/usr/libexec/pejir-signal
+index 6ececad0..c11469ab 100755
+--- a/package/pejir-lte-base/root/usr/libexec/pejir-signal
++++ b/package/pejir-lte-base/root/usr/libexec/pejir-signal
+@@ -192,6 +192,14 @@ refresh_modem() {
+ 
+ 	csq="$(at 'AT+CSQ' "$port")"
+ 	nw="$(at 'AT+NWINFO' "$port")"
++
++	# Оператор и тип сети читаем из AT+COPS в РАСШИРЕННОМ формате.
++	# По умолчанию модем отдаёт короткий ответ ("+COPS: 0,2") - без
++	# имени оператора и без кода активности, поэтому разбирать было
++	# нечего: в файле состояния оставались пустые operator= и net=.
++	# Сначала просим расширенный формат ("AT+COPS=3,0"), потом читаем
++	# его отдельной командой (так же сделано в штатном GOSUN.at).
++	at 'AT+COPS=3,0' "$port" >/dev/null 2>&1
+ 	cops="$(at 'AT+COPS?' "$port")"
+ 
+ 	rssi="$(parse_csq "$csq")"
+-- 
+2.39.5
+

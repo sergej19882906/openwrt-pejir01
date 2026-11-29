@@ -168,6 +168,8 @@ jobs:
           sh tests/test-sms-page-dump.sh
           sh tests/test-sms-dirs.sh
           sh tests/test-telegram-readonly.sh
+          sh tests/test-modem-page-json.sh
+          sh tests/test-sms-css-inline.sh
           sh tests/test-uartmuxd-cpu.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
