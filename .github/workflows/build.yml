@@ -174,6 +174,7 @@ jobs:
           sh tests/test-sms-dump-split.sh
           sh tests/test-pages-first-refresh.sh
           sh tests/test-battery-first-read.sh
+          sh tests/test-busybox-stat.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый
@@ -273,6 +274,22 @@ jobs:
               fail=1
             fi
           }
+          # Проверка, что файл есть по одному из путей: апплеты busybox
+          # раскиданы по /bin, /sbin, /usr/bin и /usr/sbin (stat, например,
+          # ставится в /usr/bin).
+          check_file_any() {
+            _hit=""
+            for _p in "$@"; do
+              if [ -s "$LIST" ] && grep -q "$_p" "$LIST"; then _hit="$_p"; break; fi
+            done
+            if [ -n "$_hit" ]; then
+              echo "  ok   rootfs: есть $_hit"
+            else
+              echo "  FAIL rootfs: нет ни одного из: $*"
+              ann "в rootfs нет ни одного из: $*"
+              fail=1
+            fi
+          }
           check_pkg() {
             if find "$PKGDIR" -name "$1*.apk" 2>/dev/null | grep -q .; then
               echo "  ok   package: $1"
@@ -301,7 +318,8 @@ jobs:
           check_file "usr/libexec/pejir-sys"
           # Апплет stat нужен нашим helper'ам: без него не работают
           # время сообщений SMS, чистка очереди и проверка размера файла.
-          check_file "bin/stat"
+          # busybox ставит его в /usr/bin (в /bin его нет).
+          check_file_any "usr/bin/stat" "bin/stat"
           # разбор MAC из idata: кавычки должны сниматься со всей строки
           if unsquashfs -cat "$ROOTFS" etc/board.d/02_network 2>/dev/null \
                | grep -q 'tr -d' ; then

@@ -347,7 +347,17 @@ CONFIG_PACKAGE_coreutils-timeout=y
 # нулевым (переписка в мессенджере показывала 1970 год), чистка
 # зависших файлов сборки SMS ничего не удаляла, старые замки не
 # снимались, а проверка размера файла в Telegram-мосте не работала.
-CONFIG_BUSYBOX_CONFIG_STAT=y
+#
+# ВАЖНО, почему именно BUSYBOX_DEFAULT_*, а не BUSYBOX_CONFIG_*.
+# Опции вида CONFIG_BUSYBOX_CONFIG_* существуют только при
+# CONFIG_BUSYBOX_CUSTOM=y ("Customize busybox options"); без кастомизации
+# kconfig их отбрасывает, и апплет в образ не попадает (проверено: образ
+# .80 собрался без stat, несмотря на CONFIG_BUSYBOX_CONFIG_STAT=y).
+# Обычный busybox собирается по умолчаниям, и апплеты включаются опциями
+# BUSYBOX_DEFAULT_* - как здесь.
+CONFIG_BUSYBOX_DEFAULT_STAT=y
+# Без этой опции stat не понимает "-c формат" (нам нужен "stat -c %Y").
+CONFIG_BUSYBOX_DEFAULT_FEATURE_STAT_FORMAT=y
 CONFIG_PACKAGE_kmod-fs-ext4=y
 CONFIG_PACKAGE_kmod-usb-storage=y
 CONFIG_PACKAGE_kmod-usb-storage-uas=y
