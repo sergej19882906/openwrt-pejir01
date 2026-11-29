@@ -174,7 +174,7 @@ jobs:
           sh tests/test-sms-dump-split.sh
           sh tests/test-pages-first-refresh.sh
           sh tests/test-battery-first-read.sh
-          sh tests/test-busybox-stat.sh
+          sh tests/test-stat-in-image.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

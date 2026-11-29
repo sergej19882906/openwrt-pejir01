@@ -342,22 +342,20 @@ CONFIG_PACKAGE_pejir-autosetup=y
 # последовательного порта, на который модем не отвечает, висит вечно
 # и не даёт init-скриптам дойти до конца.
 CONFIG_PACKAGE_coreutils-timeout=y
-# Апплет stat из busybox. Без него в образе нет команды stat, и все
-# наши "stat -c %Y" молча возвращали пустоту: время сообщений SMS было
-# нулевым (переписка в мессенджере показывала 1970 год), чистка
-# зависших файлов сборки SMS ничего не удаляла, старые замки не
-# снимались, а проверка размера файла в Telegram-мосте не работала.
+# Команда stat. Без неё в образе нет "stat -c %Y", и все наши обращения
+# к времени файла молча возвращали пустоту: время сообщений SMS было
+# нулевым (переписка в мессенджере показывала 1970 год), чистка зависших
+# файлов сборки SMS ничего не удаляла, старые замки не снимались, а
+# проверка размера файла в Telegram-мосте не работала.
 #
-# ВАЖНО, почему именно BUSYBOX_DEFAULT_*, а не BUSYBOX_CONFIG_*.
-# Опции вида CONFIG_BUSYBOX_CONFIG_* существуют только при
-# CONFIG_BUSYBOX_CUSTOM=y ("Customize busybox options"); без кастомизации
-# kconfig их отбрасывает, и апплет в образ не попадает (проверено: образ
-# .80 собрался без stat, несмотря на CONFIG_BUSYBOX_CONFIG_STAT=y).
-# Обычный busybox собирается по умолчаниям, и апплеты включаются опциями
-# BUSYBOX_DEFAULT_* - как здесь.
-CONFIG_BUSYBOX_DEFAULT_STAT=y
-# Без этой опции stat не понимает "-c формат" (нам нужен "stat -c %Y").
-CONFIG_BUSYBOX_DEFAULT_FEATURE_STAT_FORMAT=y
+# Почему coreutils-stat, а не апплет busybox. В OpenWrt опции выбора
+# апплетов busybox (CONFIG_BUSYBOX_CONFIG_*) действуют ТОЛЬКО при
+# CONFIG_BUSYBOX_CUSTOM=y; без кастомизации kconfig их отбрасывает.
+# Обычный busybox собирается по умолчаниям, и включить апплет оттуда
+# нельзя (проверено: образ собирался без stat). Поэтому берём GNU stat
+# отдельным пакетом coreutils-stat - он умеет "-c %Y", "%s" и "%a",
+# а в образ ставится в /bin/stat (мы это проверяем при сборке).
+CONFIG_PACKAGE_coreutils-stat=y
 CONFIG_PACKAGE_kmod-fs-ext4=y
 CONFIG_PACKAGE_kmod-usb-storage=y
 CONFIG_PACKAGE_kmod-usb-storage-uas=y
