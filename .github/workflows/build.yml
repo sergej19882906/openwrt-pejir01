@@ -178,6 +178,8 @@ jobs:
           sh tests/test-language-switch.sh
           sh tests/test-battery-indicator-stable.sh
           sh tests/test-sms-indicator.sh
+          sh tests/test-header-preload.sh
+          sh tests/test-settings-persist.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

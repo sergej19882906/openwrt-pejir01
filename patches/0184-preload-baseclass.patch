@@ -1,0 +1,45 @@
+From b735b61b7ad040d5402fe8441fce9d832638f0eb Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 14:42:26 GMT
+Subject: =?utf-8?b?UHJlbG9hZC3QvtCx0ZHRgNGC0LrQuCDQt9C90LDRh9C60L7Qsjog0LTQvtCx0LDQ?=
+ =?utf-8?b?stC40YLRjCAncmVxdWlyZSBiYXNlY2xhc3Mn?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LuCI подключает файлы из resources/preload/ на каждой странице сам, и
+каждый такой файл - отдельный модуль. В preload/language-indicator.js
+и preload/sms-indicator.js не был объявлен 'require baseclass', поэтому
+при загрузке любой страницы в консоли браузера появлялась ошибка
+ReferenceError: baseclass is not defined, а сами значки не поднимались.
+
+Заодно добавлен тест tests/test-header-preload.sh: он проверяет, что в
+каждой preload-обёртке объявлены и baseclass, и её модуль.
+---
+ .../htdocs/luci-static/resources/preload/language-indicator.js   | 1 +
+ .../htdocs/luci-static/resources/preload/sms-indicator.js        | 1 +
+ 2 files changed, 2 insertions(+)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/preload/language-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/preload/language-indicator.js
+index 2f007c0f..17fe14ee 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/preload/language-indicator.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/preload/language-indicator.js
+@@ -1,4 +1,5 @@
+ 'use strict';
++'require baseclass';
+ 'require language-indicator';
+ 
+ return baseclass.extend({
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/preload/sms-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/preload/sms-indicator.js
+index 67771feb..68c26b68 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/preload/sms-indicator.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/preload/sms-indicator.js
+@@ -1,4 +1,5 @@
+ 'use strict';
++'require baseclass';
+ 'require sms-indicator';
+ 
+ return baseclass.extend({
+-- 
+2.39.5
+

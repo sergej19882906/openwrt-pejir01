@@ -1,0 +1,391 @@
+From f5a5bc0671d7b5ae50c702d7955d55b7d7bb256b Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 14:48:46 GMT
+Subject: =?utf-8?b?0J3QsNGB0YLRgNC+0LnQutC4INCx0L7Qu9GM0YjQtSDQvdC1INGC0LXRgNGP0Y7R?=
+ =?utf-8?b?gtGB0Y86INC60L7QvNC80LjRgiDQsiDRhNCw0LnQu9C1INC4INGB0YLRgNCw0YXQ?=
+ =?utf-8?b?vtCy0LrQsCDQvdCwINGE0LvQtdGI0LrQtQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+После прошивки .81 слетели настройки multi-WAN (модуль снова выключен)
+и токен Telegram. Причин было две.
+
+1) Страницы LuCI сохраняли часть настроек только в памяти rpcd:
+   uci.save() пересылает значения в rpcd, но в файле /etc/config их ещё
+   нет - нужен uci.apply(). Страницы multi-WAN и LTE теперь применяют
+   изменения, так что настройка действительно записана на диск и
+   переживает перезагрузку. (Страница SMS так уже делала.)
+
+2) При прошивке без сохранения файлы /etc/config заменяются дефолтами
+   из образа. Добавлена страховка: демон pejir-signal раз в пять минут
+   копирует наши конфиги в /overlay/pejir/settings (при extroot это
+   USB-флешка, она переживает прошивку), init-скрипт
+   11-pejir-settings-restore возвращает их на место, если текущий
+   файл из образа старее копии. Настройки, изменённые после копии, не
+   трогаются. Плюс /etc/sysupgrade.conf с нашими конфигами - они
+   сохраняются при любой прошивке.
+---
+ .../resources/language-indicator.js           | 21 ++++++-
+ .../luci-static/resources/view/perenio/lte.js |  9 +++
+ .../resources/view/perenio/mwan.js            |  7 +++
+ .../root/usr/libexec/pejir-signal             | 19 +++++-
+ package/pejir-ota/Makefile                    | 10 +++
+ .../pejir-ota/files/pejir-restore-settings    | 62 +++++++++++++++++++
+ package/pejir-ota/files/pejir-save-settings   | 38 ++++++++++++
+ .../root/etc/init.d/11-pejir-settings-restore | 39 ++++++++++++
+ package/pejir-ota/root/etc/sysupgrade.conf    | 13 ++++
+ 9 files changed, 215 insertions(+), 3 deletions(-)
+ create mode 100644 package/pejir-ota/files/pejir-restore-settings
+ create mode 100644 package/pejir-ota/files/pejir-save-settings
+ create mode 100644 package/pejir-ota/root/etc/init.d/11-pejir-settings-restore
+ create mode 100644 package/pejir-ota/root/etc/sysupgrade.conf
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
+index a6d56294..778e3aa2 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
+@@ -70,7 +70,11 @@ function langInfo(code) {
+ 	return LANGS[1];
+ }
+ 
+-/* Найти (или создать) переключатель в шапке. */
++/* Найти (или создать) переключатель в шапке.
++ *
++ * Значок ставим СРАЗУ справа от значка батареи: в шапке важен порядок
++ * "батарея → язык → сеть", а порядок подключения preload-модулей
++ * алфавитный и меняется от версии к версии. */
+ function indicator() {
+ 	var div = document.getElementById('indicators');
+ 
+@@ -89,9 +93,22 @@ function indicator() {
+ 			switchLang();
+ 		});
+ 
+-		div.appendChild(el);
++		var batt = div.querySelector('span[data-indicator="battery-status"]');
++
++		if (batt && batt.nextSibling)
++			div.insertBefore(el, batt.nextSibling);
++		else
++			div.appendChild(el);
+ 	}
+ 
++	/* Значок батареи мог появиться позже (порядок подключения
++	 * preload-модулей алфавитный). Тогда возвращаем язык сразу за
++	 * батареей. */
++	var batt = div.querySelector('span[data-indicator="battery-status"]');
++
++	if (batt && batt.nextSibling !== el)
++		div.insertBefore(el, batt.nextSibling);
++
+ 	return el;
+ }
+ 
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/lte.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/lte.js
+index 3568276a..78de69fc 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/lte.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/lte.js
+@@ -283,6 +283,11 @@ return view.extend({
+ 			uci.unset('network', 'lte', 'dns');
+ 
+ 		return uci.save().then(function() {
++			/* uci.save() только пересылает значения в rpcd - в файле
++			 * /etc/config/network их ещё нет. Без apply() настройка
++			 * жила в памяти rpcd и исчезала при перезагрузке. */
++			return uci.apply();
++		}).then(function() {
+ 			btn.disabled = false;
+ 			/* Поле должно показывать то, что реально записано. */
+ 			readSaved();
+@@ -375,6 +380,8 @@ return view.extend({
+ 		uci.set('network', 'lte', 'perenio_band', val);
+ 
+ 		return uci.save().then(function() {
++			return uci.apply();
++		}).then(function() {
+ 			markSaved();
+ 			ui.addNotification(null, E('p', {}, _('Saved. Press "Apply now" to send the setting to the modem.')), 'info');
+ 		}).catch(function(e) {
+@@ -424,6 +431,8 @@ return view.extend({
+ 		uci.set('network', 'lte', 'modes', document.getElementById('pejir-mode').value);
+ 
+ 		return uci.save().then(function() {
++			return uci.apply();
++		}).then(function() {
+ 			readSaved();
+ 			fillFromSaved();
+ 			refreshSaved();
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js
+index 64fc4879..cdf61077 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js
+@@ -271,6 +271,13 @@ return view.extend({
+ 		uci.set('pejir_mwan', 'main', 'pbr_list', pbr ? pbr.value : '');
+ 
+ 		return uci.save().then(function() {
++			/* uci.save() только пересылает значения в rpcd - в файле
++			 * /etc/config/pejir_mwan их ещё нет. Без apply() настройка
++			 * жила в памяти rpcd и исчезала при перезагрузке (а значит
++			 * и после прошивки): модуль снова выключался, режим и веса
++			 * возвращались к заводским. */
++			return uci.apply();
++		}).then(function() {
+ 			btn.disabled = false;
+ 			ui.addNotification(null, E('p', {}, _('Saved. Press "Apply" to restart the module.')), 'info');
+ 		}).catch(function(e) {
+diff --git a/package/pejir-lte-base/root/usr/libexec/pejir-signal b/package/pejir-lte-base/root/usr/libexec/pejir-signal
+index c658c0b0..ba7a174b 100755
+--- a/package/pejir-lte-base/root/usr/libexec/pejir-signal
++++ b/package/pejir-lte-base/root/usr/libexec/pejir-signal
+@@ -39,6 +39,14 @@ SMS_SEEN="${PEJIR_SMS_SEEN:-/tmp/pejir-sms-seen}"
+ SMS_BADGE="${PEJIR_SMS_BADGE:-/tmp/pejir-sms-badge}"
+ SMS_INTERVAL="${PEJIR_SMS_INTERVAL:-15}"
+ 
++# Сохранение настроек пользователя в /overlay/pejir/settings (при extroot
++# это USB-флешка, она переживает прошивку). Нужно как страховка: если
++# прошивка идёт без сохранения настроек, после обновления multi-WAN и
++# токен Telegram возвращаются к дефолтам, и вернуть их можно только из
++# этой копии.
++SETTINGS_SAVE="${PEJIR_SETTINGS_SAVE:-/usr/bin/pejir-save-settings}"
++SETTINGS_INTERVAL="${PEJIR_SETTINGS_INTERVAL:-300}"
++
+ # Как часто опрашивать STM32 (батарея) и как часто - модем (AT-команды).
+ #
+ # Раньше оба опроса шли в одном цикле раз в минуту. Но STM32 и модем -
+@@ -311,11 +319,12 @@ cmd_refresh() {
+ # Фоновый цикл: батарея - чаще (STM32, модем не занимаем), модем - как
+ # раньше, раз в минуту (AT-порт нельзя дёргать часто).
+ cmd_watch() {
+-	local next_modem next_batt next_sms now
++	local next_modem next_batt next_sms next_settings now
+ 
+ 	next_modem=0
+ 	next_batt=0
+ 	next_sms=0
++	next_settings=0
+ 
+ 	while :; do
+ 		sleep 5
+@@ -337,6 +346,14 @@ cmd_watch() {
+ 			next_sms="$now"
+ 			refresh_sms >/dev/null 2>&1
+ 		fi
++
++		# Копия настроек пользователя на флешку - страховка на случай
++		# прошивки без сохранения настроек.
++		if [ -x "$SETTINGS_SAVE" ] &&
++		   [ "$((now - next_settings))" -ge "$SETTINGS_INTERVAL" ]; then
++			next_settings="$now"
++			"$SETTINGS_SAVE" >/dev/null 2>&1
++		fi
+ 	done
+ }
+ 
+diff --git a/package/pejir-ota/Makefile b/package/pejir-ota/Makefile
+index 1cc6537a..2bc4483d 100644
+--- a/package/pejir-ota/Makefile
++++ b/package/pejir-ota/Makefile
+@@ -39,13 +39,23 @@ define Package/pejir-ota/install
+ 	$(INSTALL_BIN) ./files/pejir-ota $(1)/usr/bin/pejir-ota
+ 	$(INSTALL_BIN) ./files/pejir-ovl-purge $(1)/usr/bin/pejir-ovl-purge
+ 	$(INSTALL_BIN) ./files/pejir-upgrade-purge $(1)/usr/bin/pejir-upgrade-purge
++	$(INSTALL_BIN) ./files/pejir-save-settings $(1)/usr/bin/pejir-save-settings
++	$(INSTALL_BIN) ./files/pejir-restore-settings $(1)/usr/bin/pejir-restore-settings
+ 	$(INSTALL_DIR) $(1)/usr/lib/pejir
+ 	$(INSTALL_DATA) ./files/version $(1)/usr/lib/pejir/version
+ 	$(INSTALL_DIR) $(1)/etc/init.d
+ 	$(INSTALL_BIN) ./root/etc/init.d/42-pejir-upgrade-purge $(1)/etc/init.d/42-pejir-upgrade-purge
+ 	$(INSTALL_BIN) ./root/etc/init.d/12-pejir-config-guard $(1)/etc/init.d/12-pejir-config-guard
++	$(INSTALL_BIN) ./root/etc/init.d/11-pejir-settings-restore $(1)/etc/init.d/11-pejir-settings-restore
+ 	$(INSTALL_DIR) $(1)/etc/config
+ 	$(INSTALL_CONF) ./root/etc/config/pejir_ota $(1)/etc/config/pejir_ota
++	# Настройки, которые должны пережить прошивку. Файлы пакетов в
++	# /etc/config при sysupgrade восстанавливаются через conffiles, но
++	# полагаться на это в apk-системе нельзя: если файл не отличался
++	# от дефолта, он не попадает в бэкап, а если прошивка идёт без
++	# сохранения - слетает вообще. Явный список надёжнее.
++	$(INSTALL_DIR) $(1)/etc
++	$(INSTALL_CONF) ./root/etc/sysupgrade.conf $(1)/etc/sysupgrade.conf
+ 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/perenio
+ 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/perenio/ota.js \
+ 		$(1)/www/luci-static/resources/view/perenio/ota.js
+diff --git a/package/pejir-ota/files/pejir-restore-settings b/package/pejir-ota/files/pejir-restore-settings
+new file mode 100644
+index 00000000..733967e7
+--- /dev/null
++++ b/package/pejir-ota/files/pejir-restore-settings
+@@ -0,0 +1,62 @@
++#!/bin/sh
++# Восстановление настроек из резервной копии (если они слетели).
++#
++# Копию настроек держит pejir-save-settings: он раз в несколько минут
++# копирует наши конфиги в /overlay/pejir/settings. Если включён extroot,
++# этот каталог лежит на USB-флешке и переживает прошивку.
++#
++# Когда восстанавливать. Сравниваем текущий файл с копией:
++#   * если совпадают - ничего не делаем;
++#   * если текущий файл СТАРШЕ копии (по времени изменения) - значит,
++#     это свежий файл из нового образа, а настройки владельца слетели:
++#     восстанавливаем;
++#   * если текущий файл НОВЕЕ копии - владельец менял настройки позже
++#     бэкапа, ничего не трогаем.
++#
++# Пути переопределяются переменными окружения (нужно тестам).
++
++set -u
++
++BACKUP_DIR="${PEJIR_SETTINGS_BACKUP_DIR:-/overlay/pejir/settings}"
++CONFIG_DIR="${PEJIR_CONFIG_DIR:-/etc/config}"
++CONFIGS="${PEJIR_SETTINGS_CONFIGS:-pejir_mwan pejir_telegram pejir_ota}"
++
++[ -d "$BACKUP_DIR" ] || exit 0
++
++mtime_of() {
++	date -r "$1" +%s 2>/dev/null || echo 0
++}
++
++for c in $CONFIGS; do
++	src="$CONFIG_DIR/$c"
++	bak="$BACKUP_DIR/$c"
++
++	[ -f "$bak" ] || continue
++
++	# Файла нет вообще (пакет не поставился) - восстанавливаем.
++	if [ ! -f "$src" ]; then
++		cp -f "$bak" "$src.new" 2>/dev/null &&
++			mv -f "$src.new" "$src" 2>/dev/null || continue
++		uci -q commit "$c" 2>/dev/null
++		echo "восстановлен $c (файла не было)"
++		continue
++	fi
++
++	cmp -s "$src" "$bak" && continue
++
++	src_m="$(mtime_of "$src")"
++	bak_m="$(mtime_of "$bak")"
++
++	case "$src_m:$bak_m" in
++	*:0) continue ;;
++	esac
++
++	[ "$src_m" -lt "$bak_m" ] || continue
++
++	cp -f "$bak" "$src.new" 2>/dev/null &&
++		mv -f "$src.new" "$src" 2>/dev/null || continue
++	uci -q commit "$c" 2>/dev/null
++	echo "восстановлен $c (настройки слетели при прошивке)"
++done
++
++exit 0
+diff --git a/package/pejir-ota/files/pejir-save-settings b/package/pejir-ota/files/pejir-save-settings
+new file mode 100644
+index 00000000..fc6acd03
+--- /dev/null
++++ b/package/pejir-ota/files/pejir-save-settings
+@@ -0,0 +1,38 @@
++#!/bin/sh
++# Сохранение настроек пользователя на флешку (extroot).
++#
++# Зачем. Настройки в /etc/config (multi-WAN, токен Telegram) при
++# прошивке БЕЗ сохранения ("sysupgrade -n" или прошивка из LuCI без
++# галочки "сохранить настройки") исчезают: новый образ кладёт на диск
++# дефолтные значения (multi-WAN выключен, токен пуст).
++#
++# Что делаем. Раз в несколько минут копируем наши конфиги в
++# /overlay/pejir/settings. Если включён extroot, этот каталог лежит на
++# USB-флешке (ext4) и переживает прошивку - тогда после обновления
++# скрипт pejir-restore-settings вернёт настройки на место.
++#
++# Пути можно переопределить переменными окружения - это нужно тестам.
++
++set -u
++
++BACKUP_DIR="${PEJIR_SETTINGS_BACKUP_DIR:-/overlay/pejir/settings}"
++CONFIG_DIR="${PEJIR_CONFIG_DIR:-/etc/config}"
++CONFIGS="${PEJIR_SETTINGS_CONFIGS:-pejir_mwan pejir_telegram pejir_ota}"
++
++[ -d "$CONFIG_DIR" ] || exit 0
++mkdir -p "$BACKUP_DIR" 2>/dev/null || exit 0
++
++saved=0
++
++for c in $CONFIGS; do
++	src="$CONFIG_DIR/$c"
++
++	[ -f "$src" ] || continue
++
++	cp -f "$src" "$BACKUP_DIR/$c.new" 2>/dev/null || continue
++	mv -f "$BACKUP_DIR/$c.new" "$BACKUP_DIR/$c" 2>/dev/null || continue
++
++	saved=$((saved + 1))
++done
++
++echo "$saved"
+diff --git a/package/pejir-ota/root/etc/init.d/11-pejir-settings-restore b/package/pejir-ota/root/etc/init.d/11-pejir-settings-restore
+new file mode 100644
+index 00000000..a80a8f4e
+--- /dev/null
++++ b/package/pejir-ota/root/etc/init.d/11-pejir-settings-restore
+@@ -0,0 +1,39 @@
++#!/bin/sh /etc/rc.common
++# Восстановление настроек после прошивки.
++#
++# Что случилось с релизом .81: после обновления слетели настройки
++# multi-WAN (модуль снова выключен) и токен Telegram. Причина в том, что
++# часть настроек LuCI сохраняла только в памяти rpcd (uci.save() без
++# apply()), а часть - в файлах /etc/config, которые при прошивке без
++# сохранения заменяются дефолтами из образа.
++#
++# Что делаем. pejir-save-settings кладёт копию наших конфигов в
++# /overlay/pejir/settings (при extroot это USB-флешка - она переживает
++# прошивку). Этот скрипт запускается ДО сети (START=11) и возвращает
++# настройки на место, если они действительно потерялись (файл из нового
++# образа старее копии).
++#
++# Настройки, которые владелец менял ПОСЛЕ последнего копирования, не
++# трогаются: восстановление идёт только когда файл из образа.
++
++START=11
++STOP=0
++
++log() {
++	logger -t pejir-settings "$*" 2>/dev/null
++	echo "pejir-settings: $*"
++}
++
++start() {
++	[ -x /usr/bin/pejir-restore-settings ] || return 0
++
++	out="$(/usr/bin/pejir-restore-settings 2>/dev/null)"
++
++	[ -n "$out" ] && log "$out"
++
++	return 0
++}
++
++stop() {
++	return 0
++}
+diff --git a/package/pejir-ota/root/etc/sysupgrade.conf b/package/pejir-ota/root/etc/sysupgrade.conf
+new file mode 100644
+index 00000000..b626dae7
+--- /dev/null
++++ b/package/pejir-ota/root/etc/sysupgrade.conf
+@@ -0,0 +1,13 @@
++# Настройки, которые должны пережить обновление прошивки.
++#
++# Файлы пакетов в /etc/config при sysupgrade восстанавливаются через
++# conffiles, но полагаться на это в apk-системе нельзя: в бэкап
++# попадают только те файлы, которые отличаются от дефолта, а при
++# прошивке без сохранения (sysupgrade -n) не попадает вообще ничего.
++#
++# Перечисленные здесь файлы сохраняются всегда, независимо от того,
++# менял их владелец или нет.
++
++/etc/config/pejir_mwan
++/etc/config/pejir_telegram
++/etc/config/pejir_ota
+-- 
+2.39.5
+
