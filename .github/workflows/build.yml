@@ -182,6 +182,7 @@ jobs:
           sh tests/test-settings-persist.sh
           sh tests/test-be-i18n.sh
           sh tests/test-menu-i18n.sh
+          sh tests/test-mwan-counters.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

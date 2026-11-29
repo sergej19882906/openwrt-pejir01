@@ -1,0 +1,125 @@
+From 57786a5e546489dc6db31a68e581f86f3ef61bbc Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 20:27:06 GMT
+Subject: =?utf-8?b?bXVsdGktV0FOOiDRgdGH0ZHRgtGH0LjQutC4INC/0LDQutC10YLQvtCyINGB0YfQ?=
+ =?utf-8?b?uNGC0LDQtdC8INC/0L4g0LjQvdGC0LXRgNGE0LXQudGB0LDQvCwg0LAg0L3QtSDQ?=
+ =?utf-8?b?v9C+INGG0LXQv9C+0YfQutCw0LwgbmZ0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+В странице multi-WAN рядом с состоянием каналов показываются
+"Пакетов через WAN" и "Пакетов через LTE", но в режиме failover они
+всегда были нулевыми.
+
+Счётчики брались из цепочек nft to_wan/to_lte таблицы pejir_mwan, а
+эти цепочки создаются только в режиме balance и считают не пакеты, а
+новые соединения. В режимах failover и pbr их не было вовсе.
+
+Теперь пакеты считаются по интерфейсам канала из /proc/net/dev
+(принятые + отправленные): логическое имя netifd "wan" в счётчиках
+не числится, поэтому берётся физический интерфейс (eth0/eth1).
+Счётчики nft (новые соединения по каналам) оставляем отдельно - в
+режиме balance они полезны.
+
+В файле состояния дополнительно пишутся интерфейсы, по которым
+считали пакеты (wan_if, lte_if), и числа соединений (wan_conns,
+lte_conns).
+---
+ .../pejir-mwan/root/usr/libexec/pejir-mwan    | 65 ++++++++++++++++++-
+ 1 file changed, 62 insertions(+), 3 deletions(-)
+
+diff --git a/package/pejir-mwan/root/usr/libexec/pejir-mwan b/package/pejir-mwan/root/usr/libexec/pejir-mwan
+index 13a1d480..328338ac 100755
+--- a/package/pejir-mwan/root/usr/libexec/pejir-mwan
++++ b/package/pejir-mwan/root/usr/libexec/pejir-mwan
+@@ -398,17 +398,72 @@ remove_nft() {
+ 	nft delete table inet "$NFT_TABLE" >/dev/null 2>&1
+ }
+ 
+-# Счётчики пакетов по каналам из таблицы nft.
++# Первый существующий системный интерфейс из списка.
++# Логическое имя netifd ("wan") в /sys/class/net не бывает, поэтому
++# для канала WAN берётся физический интерфейс (eth0).
++pick_iface() {
++	for d in "$@"; do
++		[ -n "$d" ] || continue
++		if [ -e "/sys/class/net/$d" ]; then
++			echo "$d"
++			return 0
++		fi
++	done
++	return 1
++}
++
++# Пакеты, прошедшие через интерфейс (принятые + отправленные).
++# Формат /proc/net/dev: имя, затем 8 полей приёма и 8 полей передачи;
++# счётчики пакетов - это 3-е и 11-е поля.
++iface_packets() {
++	dev="$1"
++	[ -n "$dev" ] || return 0
++	dev_file="${PEJIR_PROC_NET_DEV:-/proc/net/dev}"
++	[ -r "$dev_file" ] || return 0
++	awk -v want="$dev" '
++		{
++			if ($1 !~ /:$/) next
++			name = $1
++			sub(/:$/, "", name)
++			if (name != want) next
++			print $3 + $11
++			exit
++		}' "$dev_file" 2>/dev/null
++}
++
++# Счётчики пакетов по каналам.
++#
++# Раньше они брались из цепочек nft (to_wan/to_lte), но эти цепочки
++# создаются только в режиме balance и считают не пакеты, а новые
++# соединения. В режиме failover (и pbr) их не было вовсе, поэтому в
++# странице всегда стояли нули - хотя трафик через каналы шёл.
++#
++# Теперь считаем настоящие пакеты по интерфейсам канала из
++# /proc/net/dev: сумма принятых и отправленных. Счётчики nft (число
++# новых соединений по каналам) оставляем отдельно - они полезны в
++# режиме balance.
+ read_counters() {
+ 	WAN_PKTS=0
+ 	LTE_PKTS=0
++	WAN_CONNS=0
++	LTE_CONNS=0
++
++	wan_if="$(pick_iface "$WAN_LDEV" "$WAN_DEV" 2>/dev/null)"
++	lte_if="$(pick_iface "$LTE_LDEV" "$LTE_DEV" 2>/dev/null)"
++
++	WAN_PKTS="$(iface_packets "$wan_if")"
++	[ -n "$WAN_PKTS" ] || WAN_PKTS=0
++
++	LTE_PKTS="$(iface_packets "$lte_if")"
++	[ -n "$LTE_PKTS" ] || LTE_PKTS=0
++
+ 	out="$(nft list table inet "$NFT_TABLE" 2>/dev/null)"
+ 	printf '%s' "$out" | awk '
+ 		/chain to_wan \{/ { w = 1; l = 0; next }
+ 		/chain to_lte \{/ { l = 1; w = 0; next }
+ 		/^\t*\}/ { w = 0; l = 0 }
+-		w && /counter packets/ { print "wan_packets=" $3 }
+-		l && /counter packets/ { print "lte_packets=" $3 }
++		w && /counter packets/ { print "WAN_CONNS=" $3 }
++		l && /counter packets/ { print "LTE_CONNS=" $3 }
+ 	' > "${NFT_FILE}.ctr" 2>/dev/null
+ 	if [ -f "${NFT_FILE}.ctr" ]; then
+ 		. "${NFT_FILE}.ctr"
+@@ -514,6 +569,10 @@ write_state() {
+ 		echo "active=$active"
+ 		echo "wan_packets=$WAN_PKTS"
+ 		echo "lte_packets=$LTE_PKTS"
++		echo "wan_if=$wan_if"
++		echo "lte_if=$lte_if"
++		echo "wan_conns=$WAN_CONNS"
++		echo "lte_conns=$LTE_CONNS"
+ 		echo "updated=$(date '+%F %T')"
+ 	} > "$STATE"
+ }
+-- 
+2.39.5
+
