@@ -1,0 +1,101 @@
+From 0ab43ed064eaf1cdc54cd717a1e3ccc5cf20bc95 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 16:21:22 GMT
+Subject: =?utf-8?b?0KHQv9C40YHQvtC6INGB0L7RhdGA0LDQvdGP0LXQvNGL0YUg0YTQsNC50LvQvtCy?=
+ =?utf-8?b?INC/0LXRgNC10L3QvtGB0LjQvCDQsiAvbGliL3VwZ3JhZGUva2VlcC5k?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Сборка образа падала на шаге установки пакетов:
+  ERROR: pejir-ota-1.0.0-r3: trying to overwrite
+  etc/sysupgrade.conf owned by base-files
+
+Файл /etc/sysupgrade.conf принадлежит пакету base-files, и apk
+отказывается перезаписывать чужой файл. Штатный способ добавить свои
+файлы в список сохраняемых - положить файл со списком путей в
+/lib/upgrade/keep.d/<имя>: sysupgrade читает /etc/sysupgrade.conf и все
+файлы из этого каталога.
+
+Свой /etc/sysupgrade.conf убираем, список переносим в
+/lib/upgrade/keep.d/pejir-ota.
+---
+ package/pejir-ota/Makefile                     | 15 +++++++++++++--
+ package/pejir-ota/root/etc/sysupgrade.conf     | 13 -------------
+ .../root/lib/upgrade/keep.d/pejir-ota          | 18 ++++++++++++++++++
+ 3 files changed, 31 insertions(+), 15 deletions(-)
+ delete mode 100644 package/pejir-ota/root/etc/sysupgrade.conf
+ create mode 100644 package/pejir-ota/root/lib/upgrade/keep.d/pejir-ota
+
+diff --git a/package/pejir-ota/Makefile b/package/pejir-ota/Makefile
+index 9bb85cca..b5ebb517 100644
+--- a/package/pejir-ota/Makefile
++++ b/package/pejir-ota/Makefile
+@@ -54,8 +54,19 @@ define Package/pejir-ota/install
+ 	# полагаться на это в apk-системе нельзя: если файл не отличался
+ 	# от дефолта, он не попадает в бэкап, а если прошивка идёт без
+ 	# сохранения - слетает вообще. Явный список надёжнее.
+-	$(INSTALL_DIR) $(1)/etc
+-	$(INSTALL_CONF) ./root/etc/sysupgrade.conf $(1)/etc/sysupgrade.conf
++	#
++	# Список лежит в /lib/upgrade/keep.d/pejir-ota - это штатный
++	# механизм OpenWrt: sysupgrade читает ВСЕ файлы в этом каталоге и
++	# сохраняет перечисленные в них пути при прошивке, независимо от
++	# того, менялись они или нет.
++	#
++	# Раньше здесь был свой /etc/sysupgrade.conf, но этот файл
++	# принадлежит пакету base-files, и apk отказывается перезаписывать
++	# чужой файл: "trying to overwrite etc/sysupgrade.conf owned by
++	# base-files" - сборка образа падала на установке пакетов.
++	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
++	$(INSTALL_DATA) ./root/lib/upgrade/keep.d/pejir-ota \
++		$(1)/lib/upgrade/keep.d/pejir-ota
+ 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/perenio
+ 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/perenio/ota.js \
+ 		$(1)/www/luci-static/resources/view/perenio/ota.js
+diff --git a/package/pejir-ota/root/etc/sysupgrade.conf b/package/pejir-ota/root/etc/sysupgrade.conf
+deleted file mode 100644
+index b626dae7..00000000
+--- a/package/pejir-ota/root/etc/sysupgrade.conf
++++ /dev/null
+@@ -1,13 +0,0 @@
+-# Настройки, которые должны пережить обновление прошивки.
+-#
+-# Файлы пакетов в /etc/config при sysupgrade восстанавливаются через
+-# conffiles, но полагаться на это в apk-системе нельзя: в бэкап
+-# попадают только те файлы, которые отличаются от дефолта, а при
+-# прошивке без сохранения (sysupgrade -n) не попадает вообще ничего.
+-#
+-# Перечисленные здесь файлы сохраняются всегда, независимо от того,
+-# менял их владелец или нет.
+-
+-/etc/config/pejir_mwan
+-/etc/config/pejir_telegram
+-/etc/config/pejir_ota
+diff --git a/package/pejir-ota/root/lib/upgrade/keep.d/pejir-ota b/package/pejir-ota/root/lib/upgrade/keep.d/pejir-ota
+new file mode 100644
+index 00000000..b7e9dd2f
+--- /dev/null
++++ b/package/pejir-ota/root/lib/upgrade/keep.d/pejir-ota
+@@ -0,0 +1,18 @@
++# Настройки, которые должны пережить обновление прошивки.
++#
++# Файлы пакетов в /etc/config при sysupgrade восстанавливаются через
++# conffiles, но полагаться на это в apk-системе нельзя: если файл не
++# отличался от дефолта, он не попадает в бэкап, а если прошивка идёт без
++# сохранения - слетает вообще. Явный список надёжнее.
++#
++# Файл лежит в /lib/upgrade/keep.d - это штатный механизм OpenWrt:
++# sysupgrade читает все файлы этого каталога и сохраняет перечисленные
++# в них пути при прошивке, независимо от того, менялись они или нет.
++#
++# Отдельный /etc/sysupgrade.conf для этого не годится: он принадлежит
++# пакету base-files, и apk отказывается перезаписывать чужой файл
++# ("trying to overwrite etc/sysupgrade.conf owned by base-files").
++
++/etc/config/pejir_mwan
++/etc/config/pejir_telegram
++/etc/config/pejir_ota
+-- 
+2.39.5
+

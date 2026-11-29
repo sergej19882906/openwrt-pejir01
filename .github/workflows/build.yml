@@ -180,6 +180,7 @@ jobs:
           sh tests/test-sms-indicator.sh
           sh tests/test-header-preload.sh
           sh tests/test-settings-persist.sh
+          sh tests/test-be-i18n.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

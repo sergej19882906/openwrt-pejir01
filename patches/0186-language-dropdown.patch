@@ -1,0 +1,244 @@
+From 3e08c30bc58c602812ffad0b2b6e084dd7f28a1a Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 15:38:54 GMT
+Subject: =?utf-8?b?0JLRi9C/0LDQtNCw0Y7RidC40Lkg0YHQv9C40YHQvtC6INGP0LfRi9C60L7QsiDQ?=
+ =?utf-8?b?siDRiNCw0L/QutC1INCy0LzQtdGB0YLQviDRhtC40LrQu9C40YfQtdGB0LrQvtCz?=
+ =?utf-8?b?0L4g0L/QtdGA0LXQutC70Y7Rh9C10L3QuNGP?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/language-indicator.js           | 159 +++++++++++++-----
+ 1 file changed, 118 insertions(+), 41 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
+index 778e3aa2..15f8aa56 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/language-indicator.js
+@@ -6,16 +6,16 @@
+  * Переключатель языка интерфейса в шапке веб-интерфейса - рядом со
+  * значком батареи и значком сети.
+  *
+- * Язык интерфейса LuCI задаётся опцией luci.main.lang в
++ * Язык интерфейса LuCI 25.12 задаётся опцией luci.main.lang в
+  * /etc/config/luci. В LuCI 25.12 секция настроек называется "main"
+  * (в файле это "config core main"), и dispatcher читает опцию при
+  * каждом запросе: uci.get('luci', 'main', 'lang'). По умолчанию там
+  * "auto" - тогда язык берётся из заголовка Accept-Language браузера.
+  * Скрипт 52-perenio-ru-lang при первом запуске ставит "ru".
+  *
+- * Переключать будем только между "ru" и "en": английский есть всегда
++ * Переключать будем между "ru", "en" и "be": английский есть всегда
+  * (это исходные строки интерфейса), русский ставится скриптом при
+- * первом запуске, а других переводов в образе нет.
++ * первом запуске, белорусский - нашим переводом страниц порта.
+  *
+  * Текущий язык берём из класса <body class="lang_ru"> - его ставит
+  * тема по значению dispatcher.lang. Если класса нет (другая тема),
+@@ -34,10 +34,11 @@ var ICON = '/luci-static/perenio/images/lang/globe.svg';
+ 
+ var LANGS = [
+ 	{ code: 'ru', label: 'RU', name: 'Русский' },
++	{ code: 'be', label: 'BE', name: 'Беларуская' },
+ 	{ code: 'en', label: 'EN', name: 'English' }
+ ];
+ 
+-/* Текущий язык интерфейса: 'ru', 'en'. */
++/* Текущий язык интерфейса: 'ru', 'be', 'en'. */
+ function currentLang() {
+ 	var m = (document.body && document.body.className || '').match(/(?:^|\s)lang_([A-Za-z0-9_-]+)/);
+ 
+@@ -54,20 +55,12 @@ function currentLang() {
+ 	return null;
+ }
+ 
+-/* Язык, на который переключаем: если сейчас русский - на английский,
+- * иначе - на русский. */
+-function targetLang() {
+-	var cur = currentLang();
+-
+-	return (cur && cur.indexOf('ru') == 0) ? 'en' : 'ru';
+-}
+-
+ function langInfo(code) {
+ 	for (var i = 0; i < LANGS.length; i++)
+ 		if (LANGS[i].code == code)
+ 			return LANGS[i];
+ 
+-	return LANGS[1];
++	return LANGS[LANGS.length - 1];
+ }
+ 
+ /* Найти (или создать) переключатель в шапке.
+@@ -89,8 +82,9 @@ function indicator() {
+ 		el.setAttribute('data-style', 'inactive');
+ 		el.style.cursor = 'pointer';
+ 		el.style.whiteSpace = 'nowrap';
+-		el.addEventListener('click', function() {
+-			switchLang();
++		el.style.position = 'relative';
++		el.addEventListener('click', function(ev) {
++			toggleMenu(el, ev);
+ 		});
+ 
+ 		var batt = div.querySelector('span[data-indicator="battery-status"]');
+@@ -112,37 +106,96 @@ function indicator() {
+ 	return el;
+ }
+ 
+-function render(el) {
+-	var target = langInfo(targetLang());
++/* Выпадающий список языков. */
++function menuOf(el) {
++	var menu = el.querySelector('ul[data-indicator="language-menu"]');
++
++	if (menu)
++		return menu;
++
++	menu = document.createElement('ul');
++	menu.setAttribute('data-indicator', 'language-menu');
++	menu.style.position = 'absolute';
++	menu.style.top = '100%';
++	menu.style.right = '0';
++	menu.style.margin = '0';
++	menu.style.padding = '0';
++	menu.style.listStyle = 'none';
++	menu.style.minWidth = '9em';
++	menu.style.zIndex = '1000';
++	menu.style.display = 'none';
++	menu.style.background = 'var(--surface-color, #fff)';
++	menu.style.color = 'var(--text-color, #000)';
++	menu.style.border = '1px solid var(--border-color, #ccc)';
++	menu.style.borderRadius = '4px';
++	menu.style.boxShadow = '0 2px 6px rgba(0, 0, 0, 0.2)';
++	menu.style.overflow = 'hidden';
++
++	LANGS.forEach(function(l) {
++		var li = document.createElement('li');
++
++		li.textContent = l.name;
++		li.setAttribute('data-lang', l.code);
++		li.style.padding = '0.4em 0.8em';
++		li.style.cursor = 'pointer';
++		li.style.whiteSpace = 'nowrap';
++		li.style.fontSize = '90%';
++		li.addEventListener('click', function(ev) {
++			ev.stopPropagation();
++			setLang(l.code);
++		});
+ 
+-	while (el.firstChild)
+-		el.removeChild(el.firstChild);
++		menu.appendChild(li);
++	});
+ 
+-	var img = document.createElement('img');
+-	img.src = ICON;
+-	img.alt = target.label;
+-	img.title = _('Language') + ': ' + target.name;
+-	img.style.height = '18px';
+-	img.style.width = 'auto';
+-	img.style.verticalAlign = 'middle';
+-	el.appendChild(img);
++	el.appendChild(menu);
+ 
+-	var txt = document.createElement('span');
+-	txt.textContent = ' ' + target.label;
+-	txt.style.marginLeft = '4px';
+-	txt.style.fontSize = '90%';
+-	txt.style.verticalAlign = 'middle';
+-	el.appendChild(txt);
++	return menu;
++}
+ 
+-	el.setAttribute('title', _('Language') + ': ' + target.name);
+-	el.style.display = '';
++function toggleMenu(el, ev) {
++	var menu = menuOf(el);
++
++	if (ev && ev.stopPropagation)
++		ev.stopPropagation();
++
++	var open = menu.style.display != 'none';
++
++	menu.style.display = open ? 'none' : 'block';
++
++	/* Отметка текущего языка. */
++	var cur = currentLang();
++
++	Array.prototype.forEach.call(menu.children, function(li) {
++		var on = li.getAttribute('data-lang') == cur;
++
++		li.style.background = on ? 'var(--primary-color, #009670)' : 'transparent';
++		li.style.color = on ? '#fff' : 'inherit';
++		li.style.fontWeight = on ? 'bold' : 'normal';
++	});
+ }
+ 
+-/* Сменить язык интерфейса. */
+-function switchLang() {
+-	var target = targetLang();
++/* Закрываем список по клику вне значка. */
++document.addEventListener('click', function() {
++	var div = document.getElementById('indicators');
+ 
+-	return uci.callSet('luci', 'main', { lang: target })
++	if (!div)
++		return;
++
++	var el = div.querySelector('span[data-indicator="language-switch"]');
++
++	if (!el)
++		return;
++
++	var menu = el.querySelector('ul[data-indicator="language-menu"]');
++
++	if (menu)
++		menu.style.display = 'none';
++});
++
++/* Сменить язык интерфейса. */
++function setLang(code) {
++	return uci.callSet('luci', 'main', { lang: code })
+ 		.then(function() {
+ 			return uci.callApply(5, true);
+ 		})
+@@ -164,8 +217,32 @@ function switchLang() {
+ function update() {
+ 	var el = indicator();
+ 
+-	if (el)
+-		render(el);
++	if (!el)
++		return;
++
++	var cur = langInfo(currentLang());
++
++	while (el.firstChild && el.firstChild.tagName != 'UL')
++		el.removeChild(el.firstChild);
++
++	var img = document.createElement('img');
++	img.src = ICON;
++	img.alt = cur.label;
++	img.title = _('Switch language');
++	img.style.height = '18px';
++	img.style.width = 'auto';
++	img.style.verticalAlign = 'middle';
++	el.appendChild(img);
++
++	var txt = document.createElement('span');
++	txt.textContent = ' ' + cur.label;
++	txt.style.marginLeft = '4px';
++	txt.style.fontSize = '90%';
++	txt.style.verticalAlign = 'middle';
++	el.appendChild(txt);
++
++	el.setAttribute('title', _('Switch language') + ': ' + cur.name);
++	el.style.display = '';
+ }
+ 
+ update();
+-- 
+2.39.5
+

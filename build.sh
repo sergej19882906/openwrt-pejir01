@@ -425,6 +425,14 @@ CONFIG_PACKAGE_luci-app-perenio=y
 # Переводы кладутся в /usr/lib/lua/luci/i18n/<домен>.ru.lmo — туда же,
 # откуда их читает LuCI 25.12 (load_catalog в dispatcher.uc).
 CONFIG_LUCI_LANG_ru=y
+# Белорусский интерфейс LuCI. Штатных каталогов be в LuCI 25.12 нет, поэтому
+# переводы везём своим пакетом: он кладёт файлы
+# /usr/lib/lua/luci/i18n/<домен>.be.lmo рядом с русскими - dispatcher LuCI
+# грузит все файлы "*.<lang>.lmo" из этого каталога (load_catalog в
+# dispatcher.uc), поэтому белорусским переводится весь штатный интерфейс.
+# Пакет luci-i18n-pejir-be - обычный (не HIDDEN), поэтому
+# CONFIG_PACKAGE_luci-i18n-pejir-be=y не сбрасывается в "make defconfig".
+CONFIG_PACKAGE_luci-i18n-pejir-be=y
 # LuCI: веб-интерфейс LXC
 # OTA: обновление прошивки кнопкой в LuCI (без автообновления)
 CONFIG_PACKAGE_pejir-ota=y
@@ -1014,6 +1022,19 @@ if [ -n "$SU" ]; then
           exit 1
         fi
         echo "  русских переводов LuCI (.ru.lmo): $I18N_COUNT"
+
+        # Белорусские переводы LuCI: /usr/lib/lua/luci/i18n/*.be.lmo.
+        # LuCI 25.12 грузит все файлы "*.<lang>.lmo" из этого каталога, поэтому
+        # появление .be.lmo рядом с .ru.lmo переводит весь штатный интерфейс
+        # на белорусский. Проверяем, что файлы действительно попали в образ
+        # и что их не один, а сколько-то.
+        BE_I18N_COUNT="$(echo "$ROOTFS_LIST" | grep -c 'squashfs-root/usr/lib/lua/luci/i18n/.*\.be\.lmo' || true)"
+        if [ "${BE_I18N_COUNT:-0}" -lt 1 ]; then
+          ann error "build.sh: LuCI i18n be" "В образе нет белорусских переводов LuCI (.be.lmo)"
+          echo "ОШИБКА: белорусские переводы LuCI не попали в образ (CONFIG_PACKAGE_luci-i18n-pejir-be не сработал?)"
+          exit 1
+        fi
+        echo "  белорусских переводов LuCI (.be.lmo): $BE_I18N_COUNT"
 
         # Переводы САМОЙ темы Argon. Домен = имя .po-файла, поэтому файл
         # называется argon-config.ru.lmo (не argon.ru.lmo). Проверяем

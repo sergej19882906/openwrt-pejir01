@@ -2,8 +2,8 @@
 # Тест: переключатель языка в шапке веб-интерфейса.
 #
 # Значок должен стоять в шапке рядом со значком батареи (блок
-# #indicators), показывать, на какой язык можно переключиться, и по
-# клику действительно менять язык интерфейса.
+# #indicators), по клику открывать выпадающий список языков, а выбор
+# языка - действительно менять язык интерфейса.
 #
 # Язык в LuCI 25.12 задаётся опцией luci.main.lang в /etc/config/luci
 # (секция настроек называется "main"), dispatcher читает её при каждом
@@ -12,11 +12,10 @@
 # Проверяется поведение на макете DOM (node):
 #   1) модуль и его preload-обёртка на месте;
 #   2) значок добавлен в #indicators со своим data-indicator;
-#   3) при русском интерфейсе показывается метка "EN" (переключаемся
-#      на английский), при английском - "RU";
-#   4) клик вызывает uci.set с языком, apply, confirm и перезагрузку
-#      страницы;
-#   5) перевод слова "Language" есть в .po.
+#   3) по клику открывается список языков (ru, be, en);
+#   4) выбор языка вызывает uci.set с языком, apply, confirm и
+#      перезагрузку страницы;
+#   5) переводы "Language" и "Switch language" есть в .po.
 
 set -u
 
@@ -30,7 +29,6 @@ fi
 LUCI_PKG="${PEJIR_LUCI_PKG:-$DEFAULT_PKG}"
 RES="$LUCI_PKG/htdocs/luci-static/resources"
 PO="$LUCI_PKG/po/ru/luci-app-perenio.po"
-ICON="$LUCI_PKG/root/www/luci-static/perenio/images/lang/globe.svg"
 
 FAILED=0
 ok()   { echo "OK: $1"; }
@@ -44,12 +42,6 @@ for f in "$RES/language-indicator.js" "$RES/preload/language-indicator.js"; do
 		fail "нет файла: $f"
 	fi
 done
-
-if [ -f "$ICON" ]; then
-	ok "значок языка есть: globe.svg"
-else
-	fail "нет значка языка: $ICON"
-fi
 
 if [ "$FAILED" -gt 0 ]; then
 	echo "Провалено тестов: $FAILED"
@@ -99,6 +91,9 @@ function El(tag) {
 					return c.querySelector(sel);
 			}
 			return null;
+		},
+		click: function() {
+			(this._listeners['click'] || []).forEach(fn => fn({ stopPropagation: function() {} }));
 		}
 	};
 }
@@ -109,7 +104,8 @@ indicators.setAttribute('id', 'indicators');
 global.document = {
 	body: { className: 'lang_ru' },
 	createElement: function(tag) { return El(tag); },
-	getElementById: function(id) { return id === 'indicators' ? indicators : null; }
+	getElementById: function(id) { return id === 'indicators' ? indicators : null; },
+	addEventListener: function() {}
 };
 
 /* Вызовы uci: запоминаем, что делал модуль. */
@@ -133,18 +129,29 @@ new Function(src)();
 
 const el = indicators.querySelector('span[data-indicator="language-switch"]');
 
-let label = '';
-if (el) {
-	label = el.textContent +
-		(el.children.map(c => c.textContent || c.alt || '').join(''));
+/* Клик по значку - открывается список языков. */
+if (el)
+	el.click();
+
+const menu = el ? el.querySelector('ul[data-indicator="language-menu"]') : null;
+
+let langs = '';
+if (menu) {
+	menu.children.forEach(li => { langs += li.getAttribute('data-lang') + ' '; });
 }
 
-if (el && el.children.length)
-	(el._listeners['click'] || []).forEach(fn => fn());
+console.log('badge=' + (el ? 'есть' : 'нет'));
+console.log('menu=' + (menu && menu.style.display != 'none' ? 'открыт' : 'закрыт'));
+console.log('langs=' + langs.trim());
+
+/* Выбор английского языка. */
+if (menu) {
+	const en = menu.querySelector('li[data-lang="en"]');
+	if (en)
+		en.click();
+}
 
 setImmediate(function() {
-	console.log('badge=' + (el ? 'есть' : 'нет'));
-	console.log('label=' + label.trim());
 	console.log('calls=' + calls.join(' '));
 	process.exit(0);
 });
@@ -153,7 +160,8 @@ JS
 out="$(node "$WORK/sim.js" "$RES/language-indicator.js" 2>&1)"
 
 badge="$(printf '%s\n' "$out" | sed -n 's/^badge=//p')"
-label="$(printf '%s\n' "$out" | sed -n 's/^label=//p')"
+menu="$(printf '%s\n' "$out" | sed -n 's/^menu=//p')"
+langs="$(printf '%s\n' "$out" | sed -n 's/^langs=//p')"
 calls="$(printf '%s\n' "$out" | sed -n 's/^calls=//p')"
 
 if [ "$badge" = "есть" ]; then
@@ -162,14 +170,22 @@ else
 	fail "переключатель языка не появился в шапке: $out"
 fi
 
-case "$label" in
-*EN*) ok "при русском интерфейсе показано EN (переключаемся на английский)" ;;
-*)     fail "при русском интерфейсе ожидалась метка EN, получено '$label'" ;;
-esac
+if [ "$menu" = "открыт" ]; then
+	ok "по клику открывается выпадающий список языков"
+else
+	fail "список языков не открылся: $out"
+fi
+
+for l in ru be en; do
+	case " $langs " in
+	*" $l "*) ok "в списке есть язык $l" ;;
+	*) fail "в списке нет языка $l (список: $langs)" ;;
+	esac
+done
 
 case "$calls" in
-*"set:luci.main={\"lang\":\"en\"}"*) ok "клик меняет luci.main.lang на en" ;;
-*) fail "клик не меняет luci.main.lang: $calls" ;;
+*"set:luci.main={\"lang\":\"en\"}"*) ok "выбор языка меняет luci.main.lang" ;;
+*) fail "выбор языка не меняет luci.main.lang: $calls" ;;
 esac
 
 case "$calls" in
@@ -187,15 +203,17 @@ case "$calls" in
 *) fail "страница не перезагружена: $calls" ;;
 esac
 
-# --- 3) перевод -------------------------------------------------------------
-if grep -q 'msgid "Language"' "$PO" &&
-   grep -A1 'msgid "Language"' "$PO" | grep -q 'msgstr "[^"]'; then
-	ok "перевод есть: Language"
-else
-	fail "нет перевода для: Language"
-fi
+# --- 3) переводы -------------------------------------------------------------
+for m in "Language" "Switch language"; do
+	if grep -qF "msgid \"$m\"" "$PO" &&
+	   grep -A1 -F "msgid \"$m\"" "$PO" | grep -q 'msgstr "[^"]'; then
+		ok "перевод есть: $m"
+	else
+		fail "нет перевода для: $m"
+	fi
+done
 
-# --- 4) синтаксис JS --------------------------------------------------------
+# --- 4) синтаксис JS ---------------------------------------------------------
 if node --check "$RES/language-indicator.js" >/dev/null 2>&1; then
 	ok "синтаксис OK: language-indicator.js"
 else

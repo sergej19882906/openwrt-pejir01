@@ -14,7 +14,7 @@
 #   1) страницы multi-WAN и LTE коммитят настройки (uci.apply после
 #      uci.save), страница SMS - тоже;
 #   2) есть скрипты сохранения и восстановления настроек, init-скрипт
-#      восстановления и список файлов в /etc/sysupgrade.conf;
+#      восстановления и список файлов в /lib/upgrade/keep.d/pejir-ota;
 #   3) сохранение копирует конфиги, а восстановление возвращает их
 #      только если текущий файл старее копии (то есть настройки
 #      слетели), и НЕ трогает более новый файл.
@@ -54,9 +54,10 @@ for p in "mwan.js:pejir_mwan" "lte.js:network" "sms.js:pejir_telegram"; do
 	fi
 done
 
-# --- 2) страховка: скрипты, init и sysupgrade.conf --------------------------
+# --- 2) страховка: скрипты, init и список сохраняемых файлов ----------------
 for f in "$OTA/files/pejir-save-settings" "$OTA/files/pejir-restore-settings" \
-         "$OTA/root/etc/init.d/11-pejir-settings-restore" "$OTA/root/etc/sysupgrade.conf"; do
+         "$OTA/root/etc/init.d/11-pejir-settings-restore" \
+         "$OTA/root/lib/upgrade/keep.d/pejir-ota"; do
 	if [ -f "$f" ]; then
 		ok "файл есть: ${f#$DEFAULT_TREE/}"
 	else
@@ -64,12 +65,28 @@ for f in "$OTA/files/pejir-save-settings" "$OTA/files/pejir-restore-settings" \
 	fi
 done
 
+# Свой /etc/sysupgrade.conf ставить нельзя: файл принадлежит пакету
+# base-files, и apk отказывается его перезаписывать ("trying to
+# overwrite etc/sysupgrade.conf owned by base-files") - сборка образа
+# на этом падает.
 if [ -f "$OTA/root/etc/sysupgrade.conf" ]; then
+	fail "пакет ставит свой /etc/sysupgrade.conf - конфликт с base-files, сборка упадёт"
+else
+	ok "своего /etc/sysupgrade.conf нет (список в keep.d)"
+fi
+
+if grep -q "keep.d/pejir-ota" "$OTA/Makefile"; then
+	ok "Makefile устанавливает список в /lib/upgrade/keep.d"
+else
+	fail "Makefile не устанавливает /lib/upgrade/keep.d/pejir-ota"
+fi
+
+if [ -f "$OTA/root/lib/upgrade/keep.d/pejir-ota" ]; then
 	for c in pejir_mwan pejir_telegram; do
-		if grep -q "/etc/config/$c" "$OTA/root/etc/sysupgrade.conf"; then
-			ok "sysupgrade.conf сохраняет /etc/config/$c"
+		if grep -q "/etc/config/$c" "$OTA/root/lib/upgrade/keep.d/pejir-ota"; then
+			ok "keep.d сохраняет /etc/config/$c"
 		else
-			fail "sysupgrade.conf не сохраняет /etc/config/$c"
+			fail "keep.d не сохраняет /etc/config/$c"
 		fi
 	done
 fi
