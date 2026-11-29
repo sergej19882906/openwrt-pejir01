@@ -1,0 +1,40 @@
+From 5247346e455565e40945a6e0f04efdd502e0fd75 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 10:14:28 GMT
+Subject: =?utf-8?b?0KfQuNGB0YLQutCwINCy0LXRgNGF0L3QtdCz0L4g0YHQu9C+0Y86INC+0YHRgtCw?=
+ =?utf-8?b?0YLQutC4INGC0LXQvCBMdUNJIChib290c3RyYXApINC40Lcg0YHRgtCw0YDRi9GF?=
+ =?utf-8?b?INC/0YDQvtGI0LjQstC+0Lo=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ package/pejir-ota/files/pejir-upgrade-purge | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/package/pejir-ota/files/pejir-upgrade-purge b/package/pejir-ota/files/pejir-upgrade-purge
+index 4152e751..f64ef028 100755
+--- a/package/pejir-ota/files/pejir-upgrade-purge
++++ b/package/pejir-ota/files/pejir-upgrade-purge
+@@ -138,6 +138,18 @@ for f in etc/config/mwan3 etc/mwan3.user etc/init.d/mwan3 etc/rc.d/S19mwan3 \
+ 	fi
+ done
+ 
++# Остатки тем LuCI от прежних версий. Темы bootstrap ставились вместе
++# с пакетом luci-theme-bootstrap, который мы убрали из образа (релиз .63).
++# Файлы тем остались в верхнем слое от старой прошивки, и в списке тем
++# LuCI они значились как доступные (активной была Argon, но список
++# пугал). В образе их нет - удаляем из верхнего слоя.
++for t in bootstrap bootstrap-dark bootstrap-light cyberpunk; do
++	if [ -e "$UPPER/www/luci-static/$t" ] || [ -L "$UPPER/www/luci-static/$t" ]; then
++		rm -rf "$UPPER/www/luci-static/$t" 2>/dev/null && \
++			echo "тема LuCI: удалён остаток $t из верхнего слоя"
++	fi
++done
++
+ # Сторож AT-порта: в прежних версиях его приходилось выключать руками
+ # (он рвал модем, занятый LTE-вызовом, и SMS переставали работать).
+ # Начиная с этой версии сторож исправлен и безопасен, поэтому включаем
+-- 
+2.39.5
+
