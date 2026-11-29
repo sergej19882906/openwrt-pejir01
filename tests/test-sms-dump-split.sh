@@ -192,9 +192,14 @@ else
 fi
 
 # --- 3. stat в образе и запасные пути -------------------------------------
-grep -q "CONFIG_BUSYBOX_CONFIG_STAT=y" "$BUILD_SH" \
-	&& ok "утилита stat включена в образ (build.sh)" \
-	|| fail "утилита stat не включена в образ - даты и размеры файлов не читаются"
+# stat берём пакетом coreutils-stat: опции выбора апплетов busybox
+# (CONFIG_BUSYBOX_CONFIG_*) без CONFIG_BUSYBOX_CUSTOM kconfig отбрасывает,
+# и апплета в образе не будет (проверено на сборках).
+if grep -q "CONFIG_PACKAGE_coreutils-stat=y" "$BUILD_SH"; then
+	ok "утилита stat включена в образ (coreutils-stat, build.sh)"
+else
+	fail "утилита stat не включена в образ - даты и размеры файлов не читаются"
+fi
 
 for f in "$CTL" "$SIGNAL"; do
 	if grep -q "file_mtime()" "$f"; then
