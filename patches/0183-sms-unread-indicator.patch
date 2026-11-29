@@ -1,0 +1,476 @@
+From 58f90b4bdb7d32648d1af95b9b6d3f970dac5a57 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 29 Nov 2026 10:49:22 GMT
+Subject: =?utf-8?b?0JfQvdCw0YfQvtC6INC90LXQv9GA0L7Rh9C40YLQsNC90L3Ri9GFIFNNUyDQsiDR?=
+ =?utf-8?b?iNCw0L/QutC1IEx1Q0k=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Рядом со значком батареи и значком сети появился конверт со счётчиком
+непрочитанных сообщений.
+
+Считать их в браузере нельзя: для этого надо перечислить файлы очереди
+и узнать время их изменения, а очередь лежит на флешке (при extroot -
+на ext4). Поэтому счётчик считает демон pejir-signal (раз в 15 секунд)
+и кладёт готовый файл /tmp/pejir-sms-badge.
+
+Непрочитанными считаются входящие, пришедшие ПОСЛЕ метки последнего
+просмотра переписки. Метку ставит страница SMS: helper pejir-sms-ctl
+получил команду seen, а страница вызывает её при открытии. Когда
+пользователь открыл переписку - счётчик обнуляется.
+---
+ package/luci-app-perenio/Makefile             |   4 +
+ .../resources/preload/sms-indicator.js        |   6 +
+ .../luci-static/resources/sms-indicator.js    | 142 ++++++++++++++++++
+ .../luci-static/resources/view/perenio/sms.js |  15 ++
+ .../po/ru/luci-app-perenio.po                 |   2 +
+ .../share/rpcd/acl.d/luci-app-perenio.json    |   3 +
+ .../perenio/images/sms/envelope.svg           |   9 ++
+ .../root/usr/libexec/pejir-signal             |  67 ++++++++-
+ .../pejir-sms/root/usr/libexec/pejir-sms-ctl  |  28 +++-
+ 9 files changed, 272 insertions(+), 4 deletions(-)
+ create mode 100644 package/luci-app-perenio/htdocs/luci-static/resources/preload/sms-indicator.js
+ create mode 100644 package/luci-app-perenio/htdocs/luci-static/resources/sms-indicator.js
+ create mode 100644 package/luci-app-perenio/root/www/luci-static/perenio/images/sms/envelope.svg
+
+diff --git a/package/luci-app-perenio/Makefile b/package/luci-app-perenio/Makefile
+index 071eb296..1eeadae1 100644
+--- a/package/luci-app-perenio/Makefile
++++ b/package/luci-app-perenio/Makefile
+@@ -43,6 +43,10 @@ define Package/luci-app-perenio/install
+ 	$(INSTALL_DIR) $(1)/www/luci-static/perenio/images/lang
+ 	$(INSTALL_DATA) ./root/www/luci-static/perenio/images/lang/*.svg \
+ 		$(1)/www/luci-static/perenio/images/lang/
++	# Значок непрочитанных SMS в шапке.
++	$(INSTALL_DIR) $(1)/www/luci-static/perenio/images/sms
++	$(INSTALL_DATA) ./root/www/luci-static/perenio/images/sms/*.svg \
++		$(1)/www/luci-static/perenio/images/sms/
+ 	$(INSTALL_DIR) $(1)/etc/config
+ 	$(INSTALL_DATA) ./root/etc/config/cron $(1)/etc/config/cron
+ 	$(INSTALL_DIR) $(1)/etc/uci-defaults
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/preload/sms-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/preload/sms-indicator.js
+new file mode 100644
+index 00000000..67771feb
+--- /dev/null
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/preload/sms-indicator.js
+@@ -0,0 +1,6 @@
++'use strict';
++'require sms-indicator';
++
++return baseclass.extend({
++	__name__: 'preload.sms-indicator'
++});
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/sms-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/sms-indicator.js
+new file mode 100644
+index 00000000..a3e51c9d
+--- /dev/null
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/sms-indicator.js
+@@ -0,0 +1,142 @@
++'use strict';
++'require baseclass';
++'require fs';
++'require poll';
++
++/*
++ * Значок непрочитанных SMS в шапке веб-интерфейса - рядом со значком
++ * батареи и значком сети.
++ *
++ * Считать непрочитанные прямо в браузере нельзя: для этого надо
++ * перечислить файлы очереди SMS и узнать время их изменения, а файлы
++ * лежат на флешке (при extroot - на ext4). Поэтому счётчик считает
++ * демон /usr/libexec/pejir-signal (раз в 15 секунд) и кладёт готовый
++ * файл:
++ *
++ *   unread=2
++ *   total=5
++ *
++ * unread - сколько входящих пришло ПОСЛЕ последнего просмотра
++ * переписки. Метку просмотра ставит страница SMS (helper
++ * pejir-sms-ctl командой "seen"), так что счётчик обнуляется, когда
++ * пользователь открывает переписку.
++ *
++ * Модуль лежит в resources/preload/, поэтому LuCI подключает его сам
++ * на каждой странице.
++ */
++
++var BADGE_FILE = '/tmp/pejir-sms-badge';
++var SMS_LINK = 'admin/status/perenio-sms';
++var ICON = '/luci-static/perenio/images/sms/envelope.svg';
++
++/* Разбор файла состояния: "unread=2\ntotal=5". */
++function parseBadge(text) {
++	var st = {};
++
++	(text || '').split('\n').forEach(function(line) {
++		var i = line.indexOf('=');
++
++		if (i > 0)
++			st[line.substring(0, i).trim()] = line.substring(i + 1).trim();
++	});
++
++	var unread = parseInt(st.unread, 10);
++
++	if (isNaN(unread) || unread < 0)
++		unread = 0;
++
++	var total = parseInt(st.total, 10);
++
++	if (isNaN(total) || total < 0)
++		total = 0;
++
++	return { unread: unread, total: total };
++}
++
++/* Найти (или создать) наш значок в шапке. */
++function indicator() {
++	var div = document.getElementById('indicators');
++
++	if (!div)
++		return null;
++
++	var el = div.querySelector('span[data-indicator="sms-status"]');
++
++	if (!el) {
++		el = document.createElement('span');
++		el.setAttribute('data-indicator', 'sms-status');
++		el.setAttribute('data-style', 'active');
++		el.style.cursor = 'pointer';
++		el.style.whiteSpace = 'nowrap';
++		el.addEventListener('click', function() {
++			window.location.href = L.url(SMS_LINK);
++		});
++
++		div.appendChild(el);
++	}
++
++	return el;
++}
++
++function render(el, n) {
++	while (el.firstChild)
++		el.removeChild(el.firstChild);
++
++	var img = document.createElement('img');
++	img.src = ICON;
++	img.alt = _('Unread messages');
++	img.style.height = '18px';
++	img.style.width = 'auto';
++	img.style.verticalAlign = 'middle';
++	el.appendChild(img);
++
++	var txt = document.createElement('span');
++	txt.textContent = ' ' + n;
++	txt.style.marginLeft = '4px';
++	txt.style.fontSize = '90%';
++	txt.style.verticalAlign = 'middle';
++	el.appendChild(txt);
++
++	el.setAttribute('title', _('Unread messages') + ': ' + n);
++	el.style.display = '';
++}
++
++/* Последнее показанное число. Пока оно не изменилось, шапку
++ * перерисовывать незачем (это тормозит интерфейс на слабом CPU). */
++var LAST = null;
++
++function update() {
++	return fs.read(BADGE_FILE).catch(function() { return ''; }).then(function(text) {
++		var el = indicator();
++
++		if (!el)
++			return;
++
++		var st = parseBadge(text);
++
++		/* Непрочитанных нет - значок прячем, чтобы шапка не
++		 * загромождалась. */
++		if (!st.unread) {
++			if (LAST !== 0) {
++				el.style.display = 'none';
++				LAST = 0;
++			}
++
++			return;
++		}
++
++		if (LAST === st.unread)
++			return;
++
++		LAST = st.unread;
++		render(el, st.unread);
++	});
++}
++
++/* Демон обновляет счётчик раз в 15 секунд, чаще нет смысла. */
++poll.add(update, 30);
++update();
++
++return baseclass.extend({
++	__name__: 'sms-indicator'
++});
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index a6663b61..0f90527c 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -1013,6 +1013,20 @@ function refreshAll() {
+  * повторяем, пока элемент страницы не появится. */
+ var refreshAttempt = 0;
+ 
++/* Отметить, что переписку посмотрели.
++ *
++ * Значок SMS в шапке показывает, сколько входящих пришло после
++ * последнего просмотра. Метку ставит helper (он же пишет её в
++ * /tmp/pejir-sms-seen), а считает по ней демон pejir-signal.
++ *
++ * Ошибку здесь глотаем: из-за метки страница переписки работать не
++ * перестаёт, просто счётчик в шапке обнулится чуть позже. */
++function markSeen() {
++	return fs.exec(SMSCTL, [ 'seen' ]).catch(function() {
++		return { code: 1, stdout: '', stderr: '' };
++	});
++}
++
+ function startRefresh() {
+ 	if (!document.getElementById('sms-chat')) {
+ 		if (refreshAttempt++ < 20)
+@@ -1022,6 +1036,7 @@ function startRefresh() {
+ 	}
+ 
+ 	refreshAttempt = 0;
++	markSeen();
+ 	refreshAll();
+ }
+ 
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 964ee7a8..d12ee0de 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -683,3 +683,5 @@ msgid "Language"
+ msgstr "Язык"
+ msgid "Switch language"
+ msgstr "Сменить язык"
++msgid "Unread messages"
++msgstr "Непрочитанные сообщения"
+diff --git a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+index 0f5c03e3..bea90a30 100644
+--- a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+@@ -30,6 +30,9 @@
+ 				"/tmp/pejir-signal": [
+ 					"read"
+ 				],
++				"/tmp/pejir-sms-badge": [
++					"read"
++				],
+ 				"/tmp/spool/sms/failed": [
+ 					"list"
+ 				],
+diff --git a/package/luci-app-perenio/root/www/luci-static/perenio/images/sms/envelope.svg b/package/luci-app-perenio/root/www/luci-static/perenio/images/sms/envelope.svg
+new file mode 100644
+index 00000000..2c3a42e1
+--- /dev/null
++++ b/package/luci-app-perenio/root/www/luci-static/perenio/images/sms/envelope.svg
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!-- Значок непрочитанных SMS в шапке LuCI. Рисуется цветом текста
++     (currentColor), поэтому подстраивается под тему. -->
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18"
++	fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
++	stroke-linejoin="round">
++	<rect x="2.5" y="5" width="19" height="14" rx="2"/>
++	<path d="M3 6.5l9 6.5 9-6.5"/>
++</svg>
+diff --git a/package/pejir-lte-base/root/usr/libexec/pejir-signal b/package/pejir-lte-base/root/usr/libexec/pejir-signal
+index cbfd78be..c658c0b0 100755
+--- a/package/pejir-lte-base/root/usr/libexec/pejir-signal
++++ b/package/pejir-lte-base/root/usr/libexec/pejir-signal
+@@ -11,6 +11,7 @@
+ # Команды:
+ #   refresh - один раз опросить модем и батарею, обновить файлы;
+ #   battery - обновить только батарею (STM32), не трогая AT-порт;
++#   sms     - обновить только счётчик непрочитанных SMS;
+ #   watch   - бесконечный цикл (раз в PEJIR_SIGNAL_INTERVAL секунд);
+ #   status  - показать текущее состояние.
+ 
+@@ -24,6 +25,20 @@ BATTERY_VER="${PEJIR_BATTERY_VER:-/tmp/pejir-battery-ver}"
+ BATTERY_VOLT="${PEJIR_BATTERY_VOLT:-/tmp/pejir-battery-volt}"
+ BATTERY_LOCK="${PEJIR_BATTERY_LOCK:-/tmp/pejir-battery.lock}"
+ 
++# Счётчик непрочитанных SMS для значка в шапке.
++#
++# Метка "переписку посмотрели" - это время, когда страница SMS была
++# открыта (её пишет helper pejir-sms-ctl командой "seen"). Непрочитанными
++# считаются входящие сообщения, пришедшие ПОЗЖЕ этой метки.
++#
++# Очередь SMS может лежать в двух местах: обычно это /var/spool/sms,
++# но при extroot spool монтируется в /tmp/spool/sms. Проверяем оба.
++SMS_POOL="${PEJIR_SPOOL_POOL:-/var/spool/sms}"
++SMS_INCOMING_ALT="${PEJIR_SMS_INCOMING:-/tmp/spool/sms/incoming}"
++SMS_SEEN="${PEJIR_SMS_SEEN:-/tmp/pejir-sms-seen}"
++SMS_BADGE="${PEJIR_SMS_BADGE:-/tmp/pejir-sms-badge}"
++SMS_INTERVAL="${PEJIR_SMS_INTERVAL:-15}"
++
+ # Как часто опрашивать STM32 (батарея) и как часто - модем (AT-команды).
+ #
+ # Раньше оба опроса шли в одном цикле раз в минуту. Но STM32 и модем -
+@@ -125,6 +140,42 @@ lock_stale() {
+ 	return 0
+ }
+ 
++# Счётчик непрочитанных SMS - для значка в шапке веб-интерфейса.
++#
++# Пишем два числа: сколько входящих всего и сколько из них пришло
++# после последнего просмотра переписки (метки "seen"). Браузер только
++# читает готовый файл: считать файлы в очереди из браузера нельзя.
++refresh_sms() {
++	local dir f seen total unread mt
++
++	dir="$SMS_POOL/incoming"
++	[ -d "$dir" ] || dir="$SMS_INCOMING_ALT"
++
++	seen="$(file_mtime "$SMS_SEEN")"
++
++	total=0
++	unread=0
++
++	if [ -d "$dir" ]; then
++		for f in "$dir"/*; do
++			[ -f "$f" ] || continue
++
++			total=$((total + 1))
++
++			mt="$(file_mtime "$f")"
++
++			# Метки нет - значит переписку ещё не смотрели, и все
++			# входящие считаются непрочитанными.
++			if [ "$mt" -gt "$seen" ]; then
++				unread=$((unread + 1))
++			fi
++		done
++	fi
++
++	printf 'unread=%s\ntotal=%s\n' "$unread" "$total" > "$SMS_BADGE.tmp" 2>/dev/null &&
++		mv "$SMS_BADGE.tmp" "$SMS_BADGE" 2>/dev/null
++}
++
+ # Состояние батареи (STM32) - для значка в шапке.
+ #
+ # Раньше браузер сам запускал "/usr/bin/mcu getsys" каждые 15 секунд.
+@@ -250,19 +301,21 @@ refresh_modem() {
+ 	return 0
+ }
+ 
+-# Полное обновление: и модем, и батарея.
++# Полное обновление: и модем, и батарея, и счётчик SMS.
+ cmd_refresh() {
+ 	refresh_modem
+ 	refresh_battery
++	refresh_sms
+ }
+ 
+ # Фоновый цикл: батарея - чаще (STM32, модем не занимаем), модем - как
+ # раньше, раз в минуту (AT-порт нельзя дёргать часто).
+ cmd_watch() {
+-	local next_modem next_batt now
++	local next_modem next_batt next_sms now
+ 
+ 	next_modem=0
+ 	next_batt=0
++	next_sms=0
+ 
+ 	while :; do
+ 		sleep 5
+@@ -277,6 +330,13 @@ cmd_watch() {
+ 			next_modem="$now"
+ 			refresh_modem >/dev/null 2>&1
+ 		fi
++
++		# Счётчик непрочитанных SMS: очередь лежит на диске, модем
++		# при этом не трогаем.
++		if [ "$((now - next_sms))" -ge "$SMS_INTERVAL" ]; then
++			next_sms="$now"
++			refresh_sms >/dev/null 2>&1
++		fi
+ 	done
+ }
+ 
+@@ -291,10 +351,11 @@ cmd_status() {
+ case "$1" in
+ refresh) cmd_refresh ;;
+ battery) refresh_battery ;;
++sms)     refresh_sms ;;
+ watch)   cmd_watch ;;
+ status)  cmd_status ;;
+ *)
+-	echo "usage: $0 {refresh|watch|status}" >&2
++	echo "usage: $0 {refresh|battery|sms|watch|status}" >&2
+ 	exit 2
+ 	;;
+ esac
+diff --git a/package/pejir-sms/root/usr/libexec/pejir-sms-ctl b/package/pejir-sms/root/usr/libexec/pejir-sms-ctl
+index 63d09131..fae7f6c0 100755
+--- a/package/pejir-sms/root/usr/libexec/pejir-sms-ctl
++++ b/package/pejir-sms/root/usr/libexec/pejir-sms-ctl
+@@ -11,6 +11,8 @@
+ #   templates              показать сохранённые шаблоны (нумерованные);
+ #   template-add <текст>   добавить шаблон;
+ #   template-del <N>       удалить шаблон по номеру;
++#   seen                   отметить, что переписка просмотрена (значок SMS
++#                          в шапке считает непрочитанные).
+ #
+ # Очередь SMS лежит в /var/spool/sms (на флешке - bind-mount), файлы
+ # smstools3: первая строка - отправитель, вторая - время, остальное - текст.
+@@ -20,6 +22,7 @@ set -u
+ POOL="${PEJIR_SPOOL_POOL:-/var/spool/sms}"
+ TEMPLATES="${PEJIR_SMS_TEMPLATES:-/etc/pejir/sms-templates}"
+ WWW="${PEJIR_SMS_WWW:-/www}"
++SEEN_FILE="${PEJIR_SMS_SEEN:-/tmp/pejir-sms-seen}"
+ 
+ log() { echo "[sms-ctl] $*"; }
+ 
+@@ -253,17 +256,40 @@ cmd_ports() {
+ 	done
+ }
+ 
++# Метка "переписку посмотрели".
++#
++# Значок SMS в шапке показывает, сколько входящих сообщений пришло
++# после последнего просмотра. Метка - это время, когда страница SMS
++# была открыта (её вызывает эта команда). Демон pejir-signal считает
++# непрочитанные по этой метке.
++cmd_seen() {
++	local ts
++
++	ts="$(date +%s)"
++
++	if printf '%s\n' "$ts" > "$SEEN_FILE.tmp" 2>/dev/null &&
++	   mv "$SEEN_FILE.tmp" "$SEEN_FILE" 2>/dev/null; then
++		echo "OK $ts"
++		return 0
++	fi
++
++	rm -f "$SEEN_FILE.tmp" 2>/dev/null
++	echo "ERROR не удалось записать метку просмотра"
++	return 1
++}
++
+ case "${1:-}" in
+ 	status)       cmd_status ;;
+ 	dump)         cmd_dump ;;
+ 	ports)        cmd_ports ;;
+ 	log)          shift; cmd_log "${1:-8}" ;;
+ 	export)       cmd_export ;;
++	seen)         cmd_seen ;;
+ 	templates)    cmd_templates ;;
+ 	template-add) shift; cmd_template_add "$@" ;;
+ 	template-del) shift; cmd_template_del "$1" ;;
+ 	*)
+-		echo "Использование: pejir-sms-ctl {status|dump|ports|log [строк]|export|templates|template-add <текст>|template-del <N>}" >&2
++		echo "Использование: pejir-sms-ctl {status|dump|ports|log [строк]|export|seen|templates|template-add <текст>|template-del <N>}" >&2
+ 		exit 1
+ 		;;
+ esac
+-- 
+2.39.5
+
