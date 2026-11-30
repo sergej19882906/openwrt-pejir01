@@ -1,0 +1,771 @@
+From 6b1cccf98390bf21e0335f3888a417886cd1c577 Mon Sep 17 00:00:00 2001
+From: Sergey <t@l>
+Date: Mon, 30 Nov 2026 19:09:43 GMT
+Subject: =?utf-8?b?0KHRgtGA0LDQvdC40YbQsCDQvNC+0LTQtdC80LA6INC00LDQvdC90YvQtSDRgdGA?=
+ =?utf-8?b?0LDQt9GDLCDQsdC10Lcg0L/QtdGA0LXRgNC40YHQvtCy0LrQuCBET00g0L3QsCDQ?=
+ =?utf-8?b?utCw0LbQtNC+0Lwg0YLQuNC60LU=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Опрос страницы был зарегистрирован через poll.add() на этапе загрузки
+модуля (свойство polldata объекта view), то есть до render(). Из-за
+этого:
+
+  * первая выборка данных откладывалась до ближайшего тика общего
+    счётчика - страница несколько секунд стояла с "--";
+  * каждая перерисовка полностью пересобирала содержимое ячеек
+    (innerHTML ставился заново, вместе с новым <img> значка сигнала),
+    а полосы получали animationDirection='reverse' - в теме Argon
+    анимации у полосы нет, поэтому он только перезапускал её.
+
+Итог: страница "подтупливала", а значок сигнала перезапрашивался из
+браузера каждые пять секунд.
+
+Теперь:
+
+  * poll.add() вызывается внутри render(), когда DOM уже собран;
+  * данные из первого load() применяются сразу, без ожидания тика;
+  * интервал опроса явный - 10 секунд (демон обновляет файл раз в
+    180 секунд, чаще опрашивать бессмысленно);
+  * DOM трогается только когда значение изменилось: текст ячеек
+    сравнивается с предыдущим, полоса обновляется по ширине, ряды без
+    значений не переключаются заново;
+  * при уходе со страницы опрос снимается (poll.remove).
+
+Так же убран лишний перезапуск анимации полос и добавлен плавный
+переход ширины. Страница "Железо" (hw.js) исправлена так же.
+---
+ .../luci-static/resources/modem-indicator.js  |   7 +-
+ .../luci-static/resources/view/modem/hw.js    | 143 +++---
+ .../luci-static/resources/view/modem/main.js  | 412 ++++++++++--------
+ 3 files changed, 337 insertions(+), 225 deletions(-)
+
+diff --git a/package/luci-app-modeminfo/htdocs/luci-static/resources/modem-indicator.js b/package/luci-app-modeminfo/htdocs/luci-static/resources/modem-indicator.js
+index 67af8488..00d6da76 100644
+--- a/package/luci-app-modeminfo/htdocs/luci-static/resources/modem-indicator.js
++++ b/package/luci-app-modeminfo/htdocs/luci-static/resources/modem-indicator.js
+@@ -113,7 +113,12 @@ function updateIndicator() {
+                 var color = getSignalColor(p.percent);
+ 		return '<span style="color:' + color + '; -webkit-text-stroke: 0.5px black; text-stroke: 0.5px black;">●</span> ' + p.mode + ' ' + p.cops;
+             }).join(' | ');
+-            indicator.innerHTML = html;
++            /* Значок перерисовываем только когда текст реально изменился:
++             * иначе каждый тик опроса полностью пересобирает DOM в шапке. */
++            if (indicator._pejirHtml !== html) {
++                indicator._pejirHtml = html;
++                indicator.innerHTML = html;
++            }
+         }
+     })
+     .catch(function() {
+diff --git a/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/hw.js b/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/hw.js
+index b6479ac4..b714a212 100644
+--- a/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/hw.js
++++ b/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/hw.js
+@@ -22,15 +22,22 @@
+  * страницу. */
+ const MODEM_CACHE_FILE = '/tmp/pejir-modem.json';
+ 
++/* Демон обновляет файл раз в 180 секунд - чаще опрашивать бессмысленно. */
++const MODEM_POLL_INTERVAL = 10;
++
+ // ─── Helpers ──────────────────────────────────────────────────────────────────
+ 
+-/**
+- * Safe getElementById.
+- * @param {string} id
+- * @returns {HTMLElement|null}
+- */
+-function getEl(id) {
+-	return document.getElementById(id);
++/* Кэш того, что уже показано в ячейке: DOM трогаем только когда
++ * значение изменилось (раньше каждая перерисовка пересобирала ячейку
++ * целиком, и страница "дёргалась"). */
++const shown = {};
++
++/* Ищем элемент внутри отрисованной карты, а не во всём документе:
++ * на момент render() карта ещё не вставлена в страницу. */
++function findEl(root, id) {
++	if (!root)
++		return null;
++	return root.querySelector('[id="' + id + '"]');
+ }
+ 
+ /**
+@@ -42,11 +49,14 @@ function getEl(id) {
+  * @param {string} value - Raw value from modem JSON
+  * @param {string} [suffix] - Optional suffix appended to a real value (e.g. ' °C')
+  */
+-function setCell(id, value, suffix) {
+-	const el = getEl(id);
++function setCell(root, id, value, suffix) {
++	const el = findEl(root, id);
+ 	if (!el) return;
+ 	const missing = !value || value === '--';
+-	el.textContent = missing ? '--' : value + (suffix || '');
++	const text = missing ? '--' : value + (suffix || '');
++	if (shown[id] === text) return;
++	shown[id] = text;
++	el.textContent = text;
+ }
+ 
+ // ─── Field definitions ────────────────────────────────────────────────────────
+@@ -60,6 +70,50 @@ const MODEM_FIELDS = [
+ 	{ key: 'chiptemp', suffix: ' °C' },
+ ];
+ 
++/* Разбор файла состояния модема: битый или пустой JSON не роняет страницу. */
++function parseModemJson(text) {
++	let json = null;
++
++	try {
++		json = JSON.parse(text);
++	} catch (e) {
++		console.error('modeminfo hw: JSON parse error', e);
++		return { modem: [] };
++	}
++
++	if (!json || !Array.isArray(json.modem))
++		return { modem: [] };
++
++	return json;
++}
++
++function readModemCache() {
++	return L.resolveDefault(fs.read(MODEM_CACHE_FILE), '{"modem": []}')
++		.then(function(res) {
++			return parseModemJson(res);
++		});
++}
++
++/* Разносим данные модема по таблице: вызывается сразу после сборки
++ * страницы и на каждом тике опроса. */
++function applyModemData(json, root) {
++	if (!json || !Array.isArray(json.modem))
++		return;
++
++	for (let i = 0; i < json.modem.length; i++) {
++		const modem = json.modem[i];
++
++		// FIX: replaced 6 copy-pasted blocks with a single loop.
++		// FIX: `var view` renamed — was shadowing the LuCI `view` module.
++		// FIX: value '--' now explicitly written to cell (was silently ignored).
++		// FIX: innerHTML → textContent to prevent XSS.
++		// FIX: String.format(x) with no extra args replaced by direct assignment.
++		for (const { key, suffix } of MODEM_FIELDS) {
++			setCell(root, key + i, modem[key], suffix);
++		}
++	}
++}
++
+ // ─── Main view ────────────────────────────────────────────────────────────────
+ 
+ return view.extend({
+@@ -69,48 +123,8 @@ return view.extend({
+ 		return L.resolveDefault(fs.read(MODEM_CACHE_FILE), '{"modem": []}');
+ 	},
+ 
+-	polldata: poll.add(function() {
+-		return L.resolveDefault(fs.read(MODEM_CACHE_FILE), '{"modem": []}')
+-			.then(function(res) {
+-				// FIX: wrapped in try/catch — was crashing on invalid JSON
+-				let json;
+-				try {
+-					json = JSON.parse(res);
+-				} catch (e) {
+-					console.error('modeminfo hw: JSON parse error', e);
+-					return;
+-				}
+-
+-				if (!json || !Array.isArray(json.modem)) return;
+-
+-				for (let i = 0; i < json.modem.length; i++) {
+-					const modem = json.modem[i];
+-
+-					// FIX: replaced 6 copy-pasted blocks with a single loop.
+-					// FIX: `var view` renamed — was shadowing the LuCI `view` module.
+-					// FIX: value '--' now explicitly written to cell (was silently ignored).
+-					// FIX: innerHTML → textContent to prevent XSS.
+-					// FIX: String.format(x) with no extra args replaced by direct assignment.
+-					for (const { key, suffix } of MODEM_FIELDS) {
+-						setCell(key + i, modem[key], suffix);
+-					}
+-				}
+-			});
+-	}),
+-
+ 	render: function(data) {
+-		// FIX: wrapped in try/catch — was crashing on invalid JSON
+-		let json;
+-		try {
+-			json = JSON.parse(data);
+-		} catch (e) {
+-			json = { modem: [] };
+-		}
+-
+-		/* Пустой объект ("{}") разбирается без ошибки, но поля "modem"
+-		 * в нём нет - обращение к json.modem.length роняло страницу. */
+-		if (!json || !Array.isArray(json.modem))
+-			json = { modem: [] };
++		const json = parseModemJson(data);
+ 
+ 		const m = new form.Map('modeminfo', _('Modeminfo: Hardware'), _('Hardware and sim-card info.'));
+ 		const s = m.section(form.TypedSection, 'general', null);
+@@ -133,7 +147,7 @@ return view.extend({
+ 				o = s.option(form.HiddenValue, 'generic');
+ 			}
+ 
+-			o.render = L.bind(function() {
++			o.render = function() {
+ 				return E('div', {}, [
+ 					E('h3', { 'class': 'data-tab' }),
+ 					E('div', { 'class': 'cbi-section' }, [
+@@ -165,13 +179,34 @@ return view.extend({
+ 						])
+ 					])
+ 				]);
+-			}, this.polldata);
++			};
+ 
+ 			o.anonymous = true;
+ 			o.rmempty   = true;
+ 		}
+ 
+-		return m.render();
++		return Promise.resolve(m.render()).then(function(mapNode) {
++			/* Данные показываем сразу, не дожидаясь первого тика опроса. */
++			applyModemData(json, mapNode);
++
++			/* Опрос регистрируем после сборки DOM. Раньше poll.add()
++			 * вызывался на этапе загрузки модуля (до render()), из-за
++			 * чего первая выборка откладывалась на несколько секунд. */
++			const pollFn = function() {
++				return readModemCache().then(function(state) {
++					applyModemData(state, mapNode);
++				});
++			};
++
++			poll.add(pollFn, MODEM_POLL_INTERVAL);
++
++			/* Уходя со страницы, снимаем опрос. */
++			window.addEventListener('beforeunload', function() {
++				poll.remove(pollFn);
++			});
++
++			return mapNode;
++		});
+ 	},
+ 
+ 	handleSaveApply: null,
+diff --git a/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/main.js b/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/main.js
+index 5e1ec0db..9060a2c1 100644
+--- a/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/main.js
++++ b/package/luci-app-modeminfo/htdocs/luci-static/resources/view/modem/main.js
+@@ -25,6 +25,12 @@
+ const MODEM_CACHE_FILE = '/tmp/pejir-modem.json';
+ const MODEM_CACHE_REFRESH = '/etc/init.d/pejir-modem-cache';
+ 
++/* Демон pejir-modem-cache обновляет файл раз в 180 секунд, поэтому
++ * опрашивать чаще бессмысленно: лишние запросы к rpcd и лишняя
++ * перерисовка страницы. 10 секунд - компромисс между отзывчивостью
++ * (после кнопки "Обновить") и нагрузкой. */
++const MODEM_POLL_INTERVAL = 10;
++
+ const REGISTERED_STATUSES = [1, 6, 9];
+ const ROAMING_STATUSES    = [3, 5, 7, 10];
+ 
+@@ -49,27 +55,27 @@ const REG_STATUSES = new Map([
+ // Progress bar configuration
+ const PROGRESS_CONFIG = {
+ 	rssi: {
+-		selector: '#rssi',
++		selector: 'rssi',
+ 		min: -110, max: -50,
+ 		calc: (vn, mn) => Math.floor(100 * (1 - (-50 - vn) / (-50 - mn))),
+ 	},
+ 	rsrp: {
+-		selector: '#rsrp',
++		selector: 'rsrp',
+ 		min: -140, max: -50,
+ 		calc: (vn, mn) => Math.floor(120 * (1 - (-50 - vn) / (-70 - mn))),
+ 	},
+ 	sinr: {
+-		selector: '#sinr',
++		selector: 'sinr',
+ 		min: -20, max: 30,
+ 		calc: (vn, mn) => Math.floor(100 - (100 * (1 - ((mn - vn) / (mn - 30))))),
+ 	},
+ 	rsrq: {
+-		selector: '#rsrq',
++		selector: 'rsrq',
+ 		min: -20, max: 0,
+ 		calc: (vn, mn) => Math.floor(115 - (100 / mn) * vn),
+ 	},
+ 	ecio: {
+-		selector: '#sinr',
++		selector: 'sinr',
+ 		min: -24, max: 0,
+ 		calc: (vn, mn) => Math.floor(100 - (100 / mn) * vn),
+ 	},
+@@ -132,30 +138,81 @@ const NON_LTE_BANDS = [
+ 
+ const UMTS_MODES = /(HS|3G|UMTS|WCDMA)/i;
+ 
++/* Кэш того, что уже показано в ячейке.
++ *
++ * Раньше каждая перерисовка полностью пересобирала содержимое ячейки
++ * (новый <img> значка сигнала, новая полоса) - страница "дёргалась" и
++ * подтормаживала. Теперь DOM трогаем только когда значение изменилось. */
++const shown = {};
++
+ // Helper functions
+-function getEl(id) {
+-	return document.getElementById(id);
++
++/* Ищем элемент внутри отрисованной карты, а не во всём документе:
++ * на момент render() карта ещё не вставлена в страницу. */
++function findEl(root, id) {
++	if (!root)
++		return null;
++	return root.querySelector('[id="' + id + '"]');
++}
++
++function setText(root, id, text) {
++	const el = findEl(root, id);
++	if (!el)
++		return;
++	if (shown[id] === text)
++		return;
++	shown[id] = text;
++	el.textContent = text;
++}
++
++function setHtml(root, id, html) {
++	const el = findEl(root, id);
++	if (!el)
++		return;
++	if (shown[id] === html)
++		return;
++	shown[id] = html;
++	el.innerHTML = html;
+ }
+ 
+ function setRowVisible(el, show) {
+ 	const row = el && el.parentElement && el.parentElement.parentElement;
+-	if (row) row.style.display = show ? '' : 'none';
++	if (!row)
++		return;
++	const want = show ? '' : 'none';
++	if (row.style.display === want)
++		return;
++	row.style.display = want;
+ }
+ 
+-function updateProgressBar(type, value, max, idx) {
++function updateProgressBar(root, type, value, max, idx) {
+ 	const config = PROGRESS_CONFIG[type];
+ 	if (!config) return;
+ 
+-	const pg = document.querySelector(`${config.selector}${idx}`);
+-	if (!pg) return;
++	const pg = findEl(root, config.selector + idx);
++	if (!pg || !pg.firstElementChild) return;
+ 
+ 	const vn = Math.max(config.min, Math.min(config.max, parseInt(value) || 0));
+ 	const mn = parseInt(max) || 100;
+ 	const pc = Math.min(100, Math.max(0, config.calc(vn, mn)));
+ 
+-	pg.firstElementChild.style.width = `${pc}%`;
+-	pg.firstElementChild.style.animationDirection = 'reverse';
+-	pg.setAttribute('title', String(value));
++	const bar = pg.firstElementChild;
++	const key = 'bar' + type + idx;
++
++	if (shown[key] !== pc) {
++		shown[key] = pc;
++		bar.style.width = `${pc}%`;
++	}
++
++	/* Плавное изменение ширины. Раньше вместо этого выставлялось
++	 * направление анимации ('reverse') - в теме Argon анимации у полосы
++	 * нет, поэтому он только перезапускал анимацию при каждом тике. */
++	if (!bar.style.transition)
++		bar.style.transition = 'width 0.4s ease';
++
++	const title = String(value);
++	if (pg.getAttribute('title') !== title)
++		pg.setAttribute('title', title);
+ }
+ 
+ function formatDistance(dist) {
+@@ -295,23 +352,156 @@ function buildModeInfo(modem, netmode, band, bw) {
+ 	return { carrier, bcc, bca: bca || '', bwDisplay, namech, namesnr, namecid, lactac, namebnd };
+ }
+ 
+-function setText(id, text) {
+-	const el = getEl(id);
+-	if (el) el.textContent = text;
+-}
+-
+-function setHtml(id, html) {
+-	const el = getEl(id);
+-	if (el) el.innerHTML = html;
+-}
+-
+-function updateSignalBar(elId, idx, rawVal, unit, type, boundary) {
+-	const el = getEl(elId + idx);
++function updateSignalBar(root, elId, idx, rawVal, unit, type, boundary) {
++	const el = findEl(root, elId + idx);
+ 	if (!el) return;
+ 	const missing = !rawVal || rawVal === '--' || rawVal === '';
+ 	setRowVisible(el, !missing);
+ 	if (!missing) {
+-		updateProgressBar(type, rawVal + unit, boundary, idx);
++		updateProgressBar(root, type, rawVal + unit, boundary, idx);
++	}
++}
++
++/* Разбор файла состояния модема. Пустой или битый JSON не должен ронять
++ * страницу - просто показываем пустые данные. */
++function parseModemJson(text) {
++	let json = null;
++
++	try {
++		json = JSON.parse(text);
++	} catch (e) {
++		console.error('modeminfo: JSON parse error', e);
++		return { modem: [] };
++	}
++
++	if (!json || !Array.isArray(json.modem))
++		return { modem: [] };
++
++	return json;
++}
++
++function readModemCache() {
++	return L.resolveDefault(fs.read(MODEM_CACHE_FILE), '{"modem": []}')
++		.then(function(res) {
++			return parseModemJson(res);
++		});
++}
++
++/* Разносим данные модема по таблице. Вызывается и сразу после
++ * отрисовки страницы, и на каждом тике опроса. */
++function applyModemData(json, root) {
++	if (!json || !Array.isArray(json.modem))
++		return;
++
++	for (let i = 0; i < json.modem.length; i++) {
++		const modem   = json.modem[i];
++		const netmode = modem.mode  || '';
++		const rfcn    = modem.arfcn || 0;
++		const nrArfcn = modem.nr_arfcn || 0;
++
++		// Band / Frequency
++		let lteBand = '', nrBand = '';
++		let lteDlfreq = 0, nrDlfreq = 0;
++		let band = '', bw = '';
++
++		// LTE band and frequency (for LTE and LTE+NR)
++		if (netmode === 'LTE' || netmode === 'LTE+NR') {
++			const lte = calcLteBand(rfcn);
++			lteBand = `B${lte.band}`;
++			lteDlfreq = lte.dlfreq;
++		}
++
++		// NR band (for LTE+NR and 5G NR)
++		if (netmode === '5GNR' && nrArfcn) {
++			const nr = calcNrBand(nrArfcn);
++			nrBand = `n${nr.band}`;
++			nrDlfreq = nr.dlfreq;
++		}
++
++		// Combined band display
++		let bandDisplay = '';
++		if (lteBand && nrBand) {
++			bandDisplay = `${lteBand} + ${nrBand}`;
++		} else if (lteBand) {
++			bandDisplay = lteBand;
++		} else if (nrBand) {
++			bandDisplay = nrBand;
++		} else {
++			// Fallback for UMTS/GSM
++			const nonLte = calcNonLteBand(rfcn);
++			bandDisplay = nonLte.band;
++			lteDlfreq = nonLte.dlfreq;
++		}
++
++		// Bandwidth handling
++		const lteBandwidths = [1.4, 3, 5, 10, 15, 20];
++		const nrBandwidths = [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100];
++		if (netmode === 'LTE' || netmode === 'LTE+NR') {
++			if (modem.bwca && modem.bwca > 0) {
++				bw = modem.bwca;
++			} else {
++				bw = lteBandwidths[modem.bwdl] || '';
++			}
++		} else if (netmode === '5GNR') {
++			if (modem.bwca && modem.bwca > 0) {
++				bw = modem.bwca;
++			} else if (modem.bwdl) {
++				bw = nrBandwidths[modem.bwdl] || '';
++			}
++		}
++
++		// Frequency display - only primary (LTE or NR)
++		let arfcnDisplay = '';
++		if (lteDlfreq) {
++			arfcnDisplay = `${rfcn} (${lteDlfreq.toFixed(1)} MHz)`;
++		} else if (nrDlfreq && nrArfcn) {
++			arfcnDisplay = `${nrArfcn} (${nrDlfreq.toFixed(1)} MHz)`;
++		}
++
++		// Registration
++		const rg  = Number(modem.reg);
++		const reg = REG_STATUSES.get(rg) || _('No Data');
++
++		// Signal icon
++		const icon = resolveSignalIcon(modem.csq_per || 0);
++
++		// Build mode info for CA and other labels
++		const { carrier, bcc, bca, namech, namesnr, namecid, lactac, namebnd } =
++			buildModeInfo(modem, netmode, bandDisplay, bw);
++
++		// DOM updates
++		setHtml(root, 'status' + i, formatModemStatus(modem, icon, reg));
++
++		if (modem.signal === 0 || modem.signal === '' || !netmode) {
++			setText(root, 'mode' + i, '--');
++		} else {
++			setText(root, 'mode' + i, `${netmode}${carrier} /${bcc}${bca}`);
++		}
++
++		setText(root, 'namebnd' + i, namebnd);
++		setText(root, 'chname'  + i, namech);
++		setText(root, 'namecid' + i, namecid);
++		setText(root, 'snrname' + i, namesnr);
++		setHtml(root, 'arfcn'   + i, arfcnDisplay);
++		setHtml(root, 'lac'     + i, lactac);
++
++		// Progress bars
++		if (findEl(root, 'rssi' + i)) {
++			if (!modem.rssi || modem.rssi === '') {
++				setText(root, 'rssi' + i, '--');
++			} else {
++				updateProgressBar(root, 'rssi', modem.rssi + ' dBm', -110, i);
++			}
++		}
++
++		updateSignalBar(
++			root, 'sinr', i, modem.sinr, ' dB',
++			/LTE|NR/.test(netmode) ? 'sinr' : 'ecio',
++			/LTE|NR/.test(netmode) ? -20 : -24
++		);
++
++		updateSignalBar(root, 'rsrp', i, modem.rsrp, ' dBm', 'rsrp', -140);
++		updateSignalBar(root, 'rsrq', i, modem.rsrq, ' dB',  'rsrq', -20);
+ 	}
+ }
+ 
+@@ -322,148 +512,8 @@ return view.extend({
+ 		return L.resolveDefault(fs.read(MODEM_CACHE_FILE), '{"modem": []}');
+ 	},
+ 
+-	polldata: poll.add(function() {
+-		return L.resolveDefault(fs.read(MODEM_CACHE_FILE), '{"modem": []}')
+-			.then(function(res) {
+-				let json;
+-				try {
+-					json = JSON.parse(res);
+-				} catch (e) {
+-					console.error('modeminfo: JSON parse error', e);
+-					return;
+-				}
+-
+-				if (!json || !Array.isArray(json.modem)) return;
+-
+-				for (let i = 0; i < json.modem.length; i++) {
+-					const modem   = json.modem[i];
+-					const netmode = modem.mode  || '';
+-					const rfcn    = modem.arfcn || 0;
+-					const nrArfcn = modem.nr_arfcn || 0;
+-
+-					// Band / Frequency
+-					let lteBand = '', nrBand = '';
+-					let lteDlfreq = 0, nrDlfreq = 0;
+-					let band = '', bw = '';
+-
+-					// LTE band and frequency (for LTE and LTE+NR)
+-					if (netmode === 'LTE' || netmode === 'LTE+NR') {
+-						const lte = calcLteBand(rfcn);
+-						lteBand = `B${lte.band}`;
+-						lteDlfreq = lte.dlfreq;
+-					}
+-
+-					// NR band (for LTE+NR and 5G NR)
+-					if (netmode === '5GNR' && nrArfcn) {
+-						const nr = calcNrBand(nrArfcn);
+-						nrBand = `n${nr.band}`;
+-						nrDlfreq = nr.dlfreq;
+-					}
+-
+-					// Combined band display
+-					let bandDisplay = '';
+-					if (lteBand && nrBand) {
+-						bandDisplay = `${lteBand} + ${nrBand}`;
+-					} else if (lteBand) {
+-						bandDisplay = lteBand;
+-					} else if (nrBand) {
+-						bandDisplay = nrBand;
+-					} else {
+-						// Fallback for UMTS/GSM
+-						const nonLte = calcNonLteBand(rfcn);
+-						bandDisplay = nonLte.band;
+-						lteDlfreq = nonLte.dlfreq;
+-					}
+-
+-					// Bandwidth handling
+-					const lteBandwidths = [1.4, 3, 5, 10, 15, 20];
+-					const nrBandwidths = [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100];
+-					if (netmode === 'LTE' || netmode === 'LTE+NR') {
+-						if (modem.bwca && modem.bwca > 0) {
+-							bw = modem.bwca;
+-						} else {
+-							bw = lteBandwidths[modem.bwdl] || '';
+-						}
+-					} else if (netmode === '5GNR') {
+-						if (modem.bwca && modem.bwca > 0) {
+-							bw = modem.bwca;
+-						} else if (modem.bwdl) {
+-							bw = nrBandwidths[modem.bwdl] || '';
+-						}
+-					}
+-
+-					// Frequency display - only primary (LTE or NR)
+-					let arfcnDisplay = '';
+-					if (lteDlfreq) {
+-						arfcnDisplay = `${rfcn} (${lteDlfreq.toFixed(1)} MHz)`;
+-					} else if (nrDlfreq && nrArfcn) {
+-						arfcnDisplay = `${nrArfcn} (${nrDlfreq.toFixed(1)} MHz)`;
+-					}
+-
+-					// Registration
+-					const rg  = Number(modem.reg);
+-					const reg = REG_STATUSES.get(rg) || _('No Data');
+-
+-					// Signal icon
+-					const icon = resolveSignalIcon(modem.csq_per || 0);
+-
+-					// Build mode info for CA and other labels
+-					const { carrier, bcc, bca, namech, namesnr, namecid, lactac, namebnd } =
+-						buildModeInfo(modem, netmode, bandDisplay, bw);
+-
+-					// DOM updates
+-					setHtml('status' + i, formatModemStatus(modem, icon, reg));
+-
+-					const modeEl = getEl('mode' + i);
+-					if (modeEl) {
+-						if (modem.signal === 0 || modem.signal === '' || !netmode) {
+-							modeEl.textContent = '--';
+-						} else {
+-							modeEl.textContent = `${netmode}${carrier} /${bcc}${bca}`;
+-						}
+-					}
+-
+-					setText('namebnd' + i, namebnd);
+-					setText('chname'  + i, namech);
+-					setText('namecid' + i, namecid);
+-					setText('snrname' + i, namesnr);
+-					setHtml('arfcn'   + i, arfcnDisplay);
+-					setHtml('lac'     + i, lactac);
+-
+-					// Progress bars
+-					if (getEl('rssi' + i)) {
+-						if (!modem.rssi || modem.rssi === '') {
+-							setText('rssi' + i, '--');
+-						} else {
+-							updateProgressBar('rssi', modem.rssi + ' dBm', -110, i);
+-						}
+-					}
+-
+-					updateSignalBar(
+-						'sinr', i, modem.sinr, ' dB',
+-						/LTE|NR/.test(netmode) ? 'sinr' : 'ecio',
+-						/LTE|NR/.test(netmode) ? -20 : -24
+-					);
+-
+-					updateSignalBar('rsrp', i, modem.rsrp, ' dBm', 'rsrp', -140);
+-					updateSignalBar('rsrq', i, modem.rsrq, ' dB',  'rsrq', -20);
+-				}
+-			});
+-	}),
+-
+ 	render: function(data) {
+-		let json;
+-		try {
+-			json = JSON.parse(data);
+-		} catch (e) {
+-			json = { modem: [] };
+-		}
+-
+-		/* Файл состояния модема может оказаться пустым объектом
+-		 * ("{}") - тогда json.modem не существует, и обращение к
+-		 * json.modem.length роняло страницу с TypeError. */
+-		if (!json || !Array.isArray(json.modem))
+-			json = { modem: [] };
++		const json = parseModemJson(data);
+ 
+ 		const m = new form.Map('modeminfo', _('Modeminfo: Network'), _('Cellular network'));
+ 		const s = m.section(form.TypedSection, 'general', null);
+@@ -492,7 +542,7 @@ return view.extend({
+ 				o = s.option(form.HiddenValue, 'generic');
+ 			}
+ 
+-			o.render = L.bind(function() {
++			o.render = function() {
+ 				return E('div', {}, [
+ 					E('h3', { 'class': 'data-tab' }),
+ 					E('div', { 'class': 'cbi-section' }, [
+@@ -540,7 +590,7 @@ return view.extend({
+ 						])
+ 					])
+ 				]);
+-			}, this.polldata);
++			};
+ 
+ 			o.anonymous = true;
+ 			o.rmempty   = true;
+@@ -561,6 +611,28 @@ return view.extend({
+ 
+ 		return Promise.resolve(m.render()).then(function(mapNode) {
+ 			node.appendChild(mapNode);
++
++			/* Данные показываем сразу, не дожидаясь первого тика опроса.
++			 * Раньше страница стояла с "--" несколько секунд. */
++			applyModemData(json, node);
++
++			/* Опрос регистрируем здесь, а не на этапе загрузки модуля.
++			 * poll.add() до render() откладывал первую выборку на
++			 * несколько секунд (тик считается по общему счётчику), а
++			 * каждая перерисовка пересобирала ячейки целиком. */
++			const pollFn = function() {
++				return readModemCache().then(function(state) {
++					applyModemData(state, node);
++				});
++			};
++
++			poll.add(pollFn, MODEM_POLL_INTERVAL);
++
++			/* Уходя со страницы, снимаем опрос - он нам не нужен. */
++			window.addEventListener('beforeunload', function() {
++				poll.remove(pollFn);
++			});
++
+ 			return node;
+ 		});
+ 	},
+-- 
+2.39.5
+
