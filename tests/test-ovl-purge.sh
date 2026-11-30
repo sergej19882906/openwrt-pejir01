@@ -317,6 +317,42 @@ for f in usr/share/luci/menu.d/luci-app-lxc.json \
 	fi
 done
 
+# Наши собственные файлы: старые копии в верхнем слое перекрывают
+# свежие из образа (чистка по спискам файлов не работает - в apk-образе
+# нет каталога /lib/apk/packages). Так проявился остаток старого меню
+# с русскими названиями пунктов.
+mkdir -p "$UPPER/usr/share/luci/menu.d" \
+	 "$UPPER/www/luci-static/resources/view/perenio" \
+	 "$UPPER/www/luci-static/resources/preload" \
+	 "$UPPER/usr/lib/lua/luci/i18n"
+echo '{"admin/status/perenio-battery":{"title":"Батарея (Perenio)"}}' \
+	 > "$UPPER/usr/share/luci/menu.d/luci-app-perenio.json"
+echo 'x' > "$UPPER/www/luci-static/resources/view/perenio/battery.js"
+echo 'x' > "$UPPER/www/luci-static/resources/preload/language-indicator.js"
+echo 'x' > "$UPPER/usr/lib/lua/luci/i18n/luci-app-perenio.be.lmo"
+mkdir -p "$UPPER/www/luci-static/resources/view/modem" "$UPPER/usr/bin"
+echo 'x' > "$UPPER/www/luci-static/resources/view/modem/main.js"
+echo 'x' > "$UPPER/usr/bin/modeminfo"
+
+PEJIR_PURGE_UPPER_DIR="$UPPER" \
+PEJIR_PURGE_PKG_DIR="$PKG" \
+PEJIR_PURGE_PKGS="pejir-sms luci-app-perenio pejir-ota" \
+PEJIR_PURGE_STOCK_INFO_DIR="$UPPER/usr/lib/opkg/info" \
+	sh "$PURGE" >/dev/null 2>&1
+
+for f in usr/share/luci/menu.d/luci-app-perenio.json \
+	 www/luci-static/resources/view/perenio/battery.js \
+	 www/luci-static/resources/preload/language-indicator.js \
+	 usr/lib/lua/luci/i18n/luci-app-perenio.be.lmo \
+	 www/luci-static/resources/view/modem/main.js \
+	 usr/bin/modeminfo; do
+	if [ ! -e "$UPPER/$f" ]; then
+		ok "старая копия нашего файла удалена: $f"
+	else
+		fail "старая копия осталась и перекрывает файл из образа: $f"
+	fi
+done
+
 if [ -f "$UPPER/etc/config/network" ] && [ -f "$UPPER/etc/config/system" ]; then
 	ok "пользовательские настройки (/etc/config/*) пережили чистку стока"
 else

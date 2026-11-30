@@ -1,0 +1,117 @@
+From ebb6797d4a2776cec4912f11491ddd7a797b4699 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Mon, 30 Nov 2026 03:06:28 GMT
+Subject: =?utf-8?b?0KfQuNGB0YLQuNC8INGB0YLQsNGA0YvQtSDQutC+0L/QuNC4INC90LDRiNC40YUg?=
+ =?utf-8?b?0YTQsNC50LvQvtCyINC40Lcg0LLQtdGA0YXQvdC10LPQviDRgdC70L7Rjw==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Чистка по спискам файлов пакетов не работает: списки лежат в
+/lib/apk/packages, а в apk-образе такого каталога нет (только база
+/lib/apk/db/installed на этапе сборки, на устройстве её тоже нет).
+Поэтому копия файла нашего пакета в верхнем слое переживает обновление
+и перекрывает свежую версию из образа.
+
+На .84 это проявилось так: в верхнем слое остался старый
+/usr/share/luci/menu.d/luci-app-perenio.json с русскими названиями
+пунктов - в меню остались русские подписи, хотя в образе названия уже
+английские (msgid для перевода). Так же могли пережить старые страницы
+и значки - тогда в браузере грузился бы старый код.
+
+Теперь наши файлы чистятся явно: меню, страницы порта, preload-модули
+значков, переводы, helper'ы и init-скрипты. Все они есть в squashfs,
+поэтому после удаления копии merged отдаёт свежую версию из образа.
+Пользовательские настройки (/etc/config/*) не трогаем.
+---
+ package/pejir-ota/files/pejir-ovl-purge | 76 ++++++++++++++++++++++++-
+ 1 file changed, 75 insertions(+), 1 deletion(-)
+
+diff --git a/package/pejir-ota/files/pejir-ovl-purge b/package/pejir-ota/files/pejir-ovl-purge
+index 5b8556d4..0cce42a8 100755
+--- a/package/pejir-ota/files/pejir-ovl-purge
++++ b/package/pejir-ota/files/pejir-ovl-purge
+@@ -305,5 +305,79 @@ for f in "$UPPER"/etc/init.d/lxc-*; do
+ 	rm -f "$f" 2>/dev/null && LXC_REMOVED=$((LXC_REMOVED + 1))
+ done
+ 
+-echo "pejir-ovl-purge: удалено протухших копий из верхнего слоя: $REMOVED, защищено: $SKIPPED, остатков стоковых пакетов: $STOCK_REMOVED, лишних тем: $THEME_REMOVED, старых ACL: $ACL_REMOVED, остатков LXC: $LXC_REMOVED"
++# --- наши файлы, у которых в верхнем слое остались старые копии -----------
++#
++# Чистка по спискам файлов пакетов не работает: список лежит в
++# /lib/apk/packages, а в apk-образе такого каталога нет (есть только
++# база /lib/apk/db/installed, а её на устройстве тоже нет - apk нужен
++# лишь при сборке). Поэтому копия файла нашего пакета в верхнем слое
++# переживает обновление и перекрывает свежий файл из образа.
++#
++# Так проявилось на .84: в верхнем слое остался старый
++# /usr/share/luci/menu.d/luci-app-perenio.json с русскими названиями
++# пунктов - и меню осталось русским, хотя в образе названия уже
++# английские (msgid для перевода). Так же могли пережить старые
++# страницы и значки - тогда в браузере грузился бы старый код.
++#
++# Поэтому чистим наши файлы явно: они лежат в squashfs, и после удаления
++# копии merged отдаст свежую версию из образа.
++FILES_REMOVED=0
++for f in \
++	 usr/share/luci/menu.d/luci-app-perenio.json \
++	 usr/share/luci/menu.d/luci-app-pejir-ota.json \
++	 www/luci-static/resources/battery-indicator.js \
++	 www/luci-static/resources/lte-indicator.js \
++	 www/luci-static/resources/modem-indicator.js \
++	 www/luci-static/resources/sms-indicator.js \
++	 www/luci-static/resources/language-indicator.js \
++	 www/luci-static/resources/perenio-battery.js \
++	 www/luci-static/resources/modem-indicator.js \
++	 www/luci-static/resources/view/modem/hw.js \
++	 www/luci-static/resources/view/modem/main.js \
++	 www/luci-static/resources/view/status/include/26_modeminfo.js \
++	 usr/bin/modeminfo \
++	 usr/share/modeminfo/modeminfo \
++	 usr/bin/pejir-save-settings \
++	 usr/bin/pejir-restore-settings \
++	 usr/bin/pejir-ovl-purge \
++	 usr/bin/pejir-upgrade-purge \
++	 usr/bin/pejir-zigbee-ncp \
++	 usr/lib/lua/luci/i18n/luci-app-perenio.ru.lmo \
++	 usr/lib/lua/luci/i18n/luci-app-perenio.be.lmo \
++	 usr/lib/lua/luci/i18n/luci-app-pejir-ota.ru.lmo \
++	 usr/lib/lua/luci/i18n/luci-app-pejir-ota.be.lmo \
++	 usr/libexec/pejir-led \
++	 usr/libexec/pejir-ussd \
++	 usr/libexec/pejir-send-sms \
++	 usr/libexec/pejir-sms-clean \
++	 usr/libexec/pejir-lte-apn \
++	 usr/libexec/pejir-modem-ctl \
++	 usr/libexec/pejir-band \
++	 usr/libexec/pejir-at-watch \
++	 usr/libexec/pejir-mwan \
++	 usr/libexec/pejir-mwan-ctl \
++	 usr/libexec/pejir-tg \
++	 usr/libexec/pejir-tg-send \
++	 usr/libexec/pejir-sys \
++	 usr/libexec/pejir-sms-ctl \
++	 usr/libexec/perenio-diag \
++	 usr/share/pejir/wifi-config.sh; do
++	if [ -e "$UPPER/$f" ] || [ -L "$UPPER/$f" ]; then
++		rm -f "$UPPER/$f" 2>/dev/null && FILES_REMOVED=$((FILES_REMOVED + 1))
++	fi
++done
++
++# Страницы порта и preload-модули значков - их названия менялись.
++for pat in \
++	 "$UPPER"/www/luci-static/resources/view/perenio/*.js \
++	 "$UPPER"/www/luci-static/resources/view/perenio/*.css \
++	 "$UPPER"/www/luci-static/resources/view/modem/*.js \
++	 "$UPPER"/www/luci-static/resources/view/atinout/*.js \
++	 "$UPPER"/www/luci-static/resources/preload/*.js \
++	 "$UPPER"/etc/init.d/*pejir*; do
++	[ -e "$pat" ] || [ -L "$pat" ] || continue
++	rm -f "$pat" 2>/dev/null && FILES_REMOVED=$((FILES_REMOVED + 1))
++done
++
++echo "pejir-ovl-purge: удалено протухших копий из верхнего слоя: $REMOVED, защищено: $SKIPPED, остатков стоковых пакетов: $STOCK_REMOVED, лишних тем: $THEME_REMOVED, старых ACL: $ACL_REMOVED, остатков LXC: $LXC_REMOVED, наших старых файлов: $FILES_REMOVED"
+ exit 0
+-- 
+2.39.5
+
