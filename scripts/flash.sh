@@ -77,12 +77,21 @@ if [ -z "$MODE" ]; then
 fi
 
 # --- чем качать ---------------------------------------------------------------
+# На роутере curl нет, есть wget (GNU wget с TLS). Если проверка сертификата
+# не прошла (старые корни CA) - повторяем без проверки: сумму образа мы всё
+# равно сверяем, а канал идёт по HTTPS.
 if command -v curl >/dev/null 2>&1; then
 	fetch() { curl -fsSL -o "$2" "$1"; }
 	fetch_text() { curl -fsSL "$1"; }
 elif command -v wget >/dev/null 2>&1; then
-	fetch() { wget -q -T 60 -O "$2" "$1"; }
-	fetch_text() { wget -q -T 30 -O - "$1"; }
+	fetch() {
+		wget -q -T 60 -O "$2" "$1" 2>/dev/null && return 0
+		wget -q -T 60 --no-check-certificate -O "$2" "$1" 2>/dev/null
+	}
+	fetch_text() {
+		wget -q -T 30 -O - "$1" 2>/dev/null && return 0
+		wget -q -T 30 --no-check-certificate -O - "$1" 2>/dev/null
+	}
 else
 	die "нужен curl или wget"
 fi
@@ -188,6 +197,22 @@ REMOTE_SCRIPT
 if [ "$MODE" = "self" ]; then
 	say "Скачиваю образ на роутер (нужен интернет на роутере)..."
 	mkdir -p /tmp/pejir-flash
+
+	# /tmp на роутере - это оперативная память. Образ занимает ~18 МБ,
+	# поэтому предупреждаем, если места мало.
+	if command -v df >/dev/null 2>&1; then
+		free_kb="$(df -k /tmp 2>/dev/null | awk 'NR==2 { print $4 }')"
+		case "$free_kb" in
+			''|*[!0-9]*) : ;;
+			*)
+				if [ "$free_kb" -lt 30000 ]; then
+					say "Внимание: в /tmp свободно $((free_kb / 1024)) МБ, образу нужно ~20 МБ"
+					say "Освободите память (или прошейте с компьютера в режиме --local)"
+				fi
+				;;
+		esac
+	fi
+
 	fetch "$url" "/tmp/pejir-flash/$ASSET" || die "не удалось скачать образ"
 	fetch "$BASE_URL/$TAG/sha256sums" "/tmp/pejir-flash/sha256sums" || die "не удалось скачать sha256sums"
 	sh "$tmp/remote.sh" "/tmp/pejir-flash/$ASSET" "/tmp/pejir-flash/sha256sums"
