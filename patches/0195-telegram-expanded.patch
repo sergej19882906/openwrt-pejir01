@@ -1,0 +1,799 @@
+From 4065c28e68910a0c5a229a80c31bcc3497435430 Mon Sep 17 00:00:00 2001
+From: Sergey <t@l>
+Date: Tue, 01 Dec 2026 15:55:55 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INGB0L7RgdGC0L7Rj9C90LjQtSDRgdC10YLQuCwg?=
+ =?utf-8?b?0L/QvtC00YDQvtCx0L3Ri9C5INC80L7QtNC10LwsINC00LjQsNCz0L3QvtGB0YLQ?=
+ =?utf-8?b?uNC60LAg0Lgg0L7Qv9C+0LLQtdGJ0LXQvdC40Y8=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Аудит моста показал: из двадцати полей кеша модема в чат уходили
+четыре, а о состоянии сети, хранилища и каналов спросить было нельзя.
+
+Добавлено:
+
+  * /mwan, /extroot, /disk, /net - состояние multi-WAN, внешний
+    overlay на флешке, свободное место и swap, адреса и маршруты;
+  * /modem - подробные данные модема: сеть, диапазон LTE (по EARFCN,
+    та же таблица, что на странице LuCI), SINR, RSRP, RSRQ, сотка,
+    LTE-CA, температура чипа;
+  * /ping, /traceroute, /dns, /log - диагностика (ping, traceroute,
+    nslookup и logread в образе уже есть);
+  * /sms list [N] - последние входящие SMS (только чтение, без кода);
+  * /backup - резервная копия настроек файлом (с защитным кодом);
+  * оповещения об изменениях: LTE упал/поднялся, WAN, интернет,
+    батарея ниже порога.
+
+Оповещения не спамят: новый helper pejir-tg-events печатает только
+дельту состояния и помнит предыдущее, при первом запуске молчит.
+
+Новые опции pejir_telegram (events, battery_low) добавляются
+uci-defaults'ом: конфиг моста - conffile, он переживает обновление,
+и без этого новых опций в нём просто не было бы.
+---
+ .../luci-static/resources/view/perenio/sms.js |  23 +-
+ .../po/be/luci-app-perenio.po                 |  10 +-
+ .../po/ru/luci-app-perenio.po                 |   8 +-
+ package/pejir-telegram/Makefile               |   3 +
+ .../root/etc/config/pejir_telegram            |   2 +
+ .../root/etc/uci-defaults/49-pejir-tg-events  |  15 ++
+ .../pejir-telegram/root/usr/libexec/pejir-sys | 246 +++++++++++++++++-
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 106 +++++++-
+ .../root/usr/libexec/pejir-tg-events          | 162 ++++++++++++
+ 9 files changed, 568 insertions(+), 7 deletions(-)
+ create mode 100755 package/pejir-telegram/root/etc/uci-defaults/49-pejir-tg-events
+ create mode 100755 package/pejir-telegram/root/usr/libexec/pejir-tg-events
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index 0f90527c..619b21d8 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -1233,6 +1233,10 @@ return view.extend({
+ 			var cm = document.getElementById('tg-commands');
+ 			if (cm)
+ 				cm.checked = (val('commands', '0') == '1');
++			put('tg-battery-low', val('battery_low', '20'));
++			var ev = document.getElementById('tg-events');
++			if (ev)
++				ev.checked = (val('events', '1') == '1');
+ 		}).catch(function() {});
+ 
+ 		var body = E('div', { 'class': 'pejir-sms' }, [
+@@ -1301,7 +1305,7 @@ return view.extend({
+ 			E('div', { 'class': 'pejir-sms-card', 'id': 'tg-card' }, [
+ 				E('h3', {}, _('Telegram bridge')),
+ 				E('div', { 'class': 'pejir-sms-note' },
+-					_('All incoming SMS are forwarded to the chat. Commands: /status, /signal, /uptime, /battery, /led, /wifi status, /lte status, /chatid, /help. Dangerous commands (/wifi, /lte, /file, /web, /sms, /reboot) need the protection code as the last word.')),
++					_('All incoming SMS are forwarded to the chat. Commands: /status, /modem, /signal, /uptime, /battery, /mwan, /extroot, /disk, /net, /ping, /traceroute, /dns, /log, /led, /sms list, /wifi status, /lte status, /chatid, /help. Dangerous commands (/wifi, /lte, /file, /backup, /web, /sms, /reboot) need the protection code as the last word.')),
+ 				E('div', { 'class': 'pejir-sms-kv' }, [
+ 					E('div', { 'class': 'k' }, _('Enable forwarding of incoming SMS to Telegram')),
+ 					E('div', { 'class': 'v' }, [
+@@ -1341,6 +1345,19 @@ return view.extend({
+ 						E('input', { 'type': 'text', 'id': 'tg-protect', 'class': 'pejir-sms-input' })
+ 					])
+ 				]),
++				E('div', { 'class': 'pejir-sms-kv' }, [
++					E('div', { 'class': 'k' }, _('Notify about changes in LTE, WAN, internet and battery')),
++					E('div', { 'class': 'v' }, [
++						E('input', { 'type': 'checkbox', 'id': 'tg-events' })
++					])
++				]),
++				E('div', { 'class': 'pejir-sms-kv' }, [
++					E('div', { 'class': 'k' }, _('Battery level for the notification, %')),
++					E('div', { 'class': 'v' }, [
++						E('input', { 'type': 'text', 'id': 'tg-battery-low', 'class': 'pejir-sms-input',
++							'value': '20' })
++					])
++				]),
+ 				E('div', { 'class': 'pejir-sms-actions' }, [
+ 					tgSaveBtn, ' ', tgTestBtn, ' ', tgChatBtn
+ 				]),
+@@ -1458,6 +1475,10 @@ return view.extend({
+ 				((document.getElementById('tg-interval') || {}).value || '60').trim() || '60');
+ 			uci.set('pejir_telegram', 'main', 'protect',
+ 				((document.getElementById('tg-protect') || {}).value || '').trim());
++			var ev = document.getElementById('tg-events');
++			uci.set('pejir_telegram', 'main', 'events', (ev && ev.checked) ? '1' : '0');
++			uci.set('pejir_telegram', 'main', 'battery_low',
++				((document.getElementById('tg-battery-low') || {}).value || '20').trim() || '20');
+ 
+ 			return uci.save();
+ 		}).then(function() {
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index 39693d4f..c8c30e07 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -750,8 +750,8 @@ msgstr "Нічога не знойдзена"
+ msgid "Telegram bridge"
+ msgstr "Мост Telegram"
+ 
+-msgid "All incoming SMS are forwarded to the chat. Commands: /status, /signal, /uptime, /battery, /led, /wifi status, /lte status, /chatid, /help. Dangerous commands (/wifi, /lte, /file, /web, /sms, /reboot) need the protection code as the last word."
+-msgstr "Усе ўваходныя SMS перасылаюцца ў чат. Каманды: /status, /signal, /uptime, /battery, /led, /wifi status, /lte status, /chatid, /help. Небяспечныя каманды (/wifi, /lte, /file, /web, /sms, /reboot) патрабуюць ахоўны код апошнім словам."
++msgid "All incoming SMS are forwarded to the chat. Commands: /status, /modem, /signal, /uptime, /battery, /mwan, /extroot, /disk, /net, /ping, /traceroute, /dns, /log, /led, /sms list, /wifi status, /lte status, /chatid, /help. Dangerous commands (/wifi, /lte, /file, /backup, /web, /sms, /reboot) need the protection code as the last word."
++msgstr "Усе ўваходныя SMS перасылаюцца ў чат. Каманды: /status, /modem, /signal, /uptime, /battery, /mwan, /extroot, /disk, /net, /ping, /traceroute, /dns, /log, /led, /sms list, /wifi status, /lte status, /chatid, /help. Небяспечныя каманды (/wifi, /lte, /file, /backup, /web, /sms, /reboot) патрабуюць ахоўны код апошнім словам."
+ 
+ msgid "Enable forwarding of incoming SMS to Telegram"
+ msgstr "Уключыць перасылку ўваходных SMS у Telegram"
+@@ -771,6 +771,12 @@ msgstr "Дазволіць каманды з чата"
+ msgid "Protection code for dangerous commands"
+ msgstr "Ахоўны код для небяспечных каманд"
+ 
++msgid "Notify about changes in LTE, WAN, internet and battery"
++msgstr "Апавяшчаць аб зменах LTE, WAN, інтэрнэту і батарэі"
++
++msgid "Battery level for the notification, %"
++msgstr "Узровень зараду для апавяшчэння, %"
++
+ msgid "Send a test message"
+ msgstr "Адправіць тэставае паведамленне"
+ 
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 87f39b0e..55165d86 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -520,8 +520,8 @@ msgid "Nothing found"
+ msgstr "Ничего не найдено"
+ msgid "Telegram bridge"
+ msgstr "Мост Telegram"
+-msgid "All incoming SMS are forwarded to the chat. Commands: /status, /signal, /uptime, /battery, /led, /wifi status, /lte status, /chatid, /help. Dangerous commands (/wifi, /lte, /file, /web, /sms, /reboot) need the protection code as the last word."
+-msgstr "Все входящие SMS пересылаются в чат. Команды: /status, /signal, /uptime, /battery, /led, /wifi status, /lte status, /chatid, /help. Опасные команды (/wifi, /lte, /file, /web, /sms, /reboot) требуют защитный код последним словом."
++msgid "All incoming SMS are forwarded to the chat. Commands: /status, /modem, /signal, /uptime, /battery, /mwan, /extroot, /disk, /net, /ping, /traceroute, /dns, /log, /led, /sms list, /wifi status, /lte status, /chatid, /help. Dangerous commands (/wifi, /lte, /file, /backup, /web, /sms, /reboot) need the protection code as the last word."
++msgstr "Все входящие SMS пересылаются в чат. Команды: /status, /modem, /signal, /uptime, /battery, /mwan, /extroot, /disk, /net, /ping, /traceroute, /dns, /log, /led, /sms list, /wifi status, /lte status, /chatid, /help. Опасные команды (/wifi, /lte, /file, /backup, /web, /sms, /reboot) требуют защитный код последним словом."
+ msgid "Enable forwarding of incoming SMS to Telegram"
+ msgstr "Включить пересылку входящих SMS в Telegram"
+ msgid "Bot token"
+@@ -534,6 +534,10 @@ msgid "Allow commands from the chat"
+ msgstr "Разрешить команды из чата"
+ msgid "Protection code for dangerous commands"
+ msgstr "Защитный код для опасных команд"
++msgid "Notify about changes in LTE, WAN, internet and battery"
++msgstr "Оповещать об изменениях LTE, WAN, интернета и батареи"
++msgid "Battery level for the notification, %"
++msgstr "Уровень заряда для оповещения, %"
+ msgid "Send a test message"
+ msgstr "Отправить тестовое сообщение"
+ msgid "Show the chat ID"
+diff --git a/package/pejir-telegram/Makefile b/package/pejir-telegram/Makefile
+index 984905bc..4a2b8aa7 100644
+--- a/package/pejir-telegram/Makefile
++++ b/package/pejir-telegram/Makefile
+@@ -36,6 +36,9 @@ define Package/pejir-telegram/install
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-tg $(1)/usr/libexec/pejir-tg
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-sys $(1)/usr/libexec/pejir-sys
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-tg-send $(1)/usr/libexec/pejir-tg-send
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-tg-events $(1)/usr/libexec/pejir-tg-events
++	$(INSTALL_DIR) $(1)/etc/uci-defaults
++	$(INSTALL_BIN) ./root/etc/uci-defaults/49-pejir-tg-events $(1)/etc/uci-defaults/49-pejir-tg-events
+ 	$(INSTALL_DIR) $(1)/etc/config
+ 	$(INSTALL_CONF) ./root/etc/config/pejir_telegram $(1)/etc/config/pejir_telegram
+ endef
+diff --git a/package/pejir-telegram/root/etc/config/pejir_telegram b/package/pejir-telegram/root/etc/config/pejir_telegram
+index 3471058d..485c115e 100644
+--- a/package/pejir-telegram/root/etc/config/pejir_telegram
++++ b/package/pejir-telegram/root/etc/config/pejir_telegram
+@@ -9,3 +9,5 @@ config telegram 'main'
+ 	option commands '0'
+ 	option protect ''
+ 	option whitelist ''
++	option events '1'
++	option battery_low '20'
+diff --git a/package/pejir-telegram/root/etc/uci-defaults/49-pejir-tg-events b/package/pejir-telegram/root/etc/uci-defaults/49-pejir-tg-events
+new file mode 100755
+index 00000000..6481b3ea
+--- /dev/null
++++ b/package/pejir-telegram/root/etc/uci-defaults/49-pejir-tg-events
+@@ -0,0 +1,15 @@
++#!/bin/sh
++# Новые опции моста Telegram (релиз .87): оповещения и порог заряда.
++#
++# Конфиг pejir_telegram - conffile, поэтому при обновлении прошивки он
++# сохраняется: новых опций в нём нет. Добавляем их со значениями по
++# умолчанию, не трогая то, что пользователь уже настроил.
++
++[ -n "$(uci -q get pejir_telegram.main.events)" ] || \
++	uci set pejir_telegram.main.events='1'
++
++[ -n "$(uci -q get pejir_telegram.main.battery_low)" ] || \
++	uci set pejir_telegram.main.battery_low='20'
++
++uci commit pejir_telegram
++exit 0
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-sys b/package/pejir-telegram/root/usr/libexec/pejir-sys
+index 3db8e9f3..90834361 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-sys
++++ b/package/pejir-telegram/root/usr/libexec/pejir-sys
+@@ -13,6 +13,17 @@
+ #   wifi status|radio <имя> on|off|ssid <имя> on|off|reload
+ #   lte status|apn <apn>|restart
+ #   web <url>            текст веб-страницы без HTML-тегов.
++#   mwan                 состояние multi-WAN (активный канал, счётчики);
++#   extroot              внешний overlay на флешке и разделы USB;
++#   disk                 свободное место и swap;
++#   net                  адреса интерфейсов и маршрут по умолчанию;
++#   modem                подробные данные модема (сеть, диапазон, SINR...);
++#   ping <хост>          проверка доступности узла;
++#   traceroute <хост>    путь до узла;
++#   dns <имя>            разрешение имени;
++#   log [N]              последние N строк журнала;
++#   smslist [N]          последние N входящих SMS;
++#   backup               создать резервную копию настроек (путь в stdout).
+ #
+ # Пути переопределяются переменными окружения - только для тестов.
+ 
+@@ -29,6 +40,21 @@ WGET="${PEJIR_SYS_WGET:-wget}"
+ WEB_MAX="${PEJIR_SYS_WEB_MAX:-4000}"
+ WEB_TIMEOUT="${PEJIR_SYS_WEB_TIMEOUT:-20}"
+ 
++# Пути для новых подкоманд (релиз .87). Переопределяются переменными
++# окружения - только для тестов.
++MWAN_CTL="${PEJIR_SYS_MWAN_CTL:-/usr/libexec/pejir-mwan-ctl}"
++EXTROOT_BIN="${PEJIR_SYS_EXTROOT:-/usr/bin/pejir-extroot}"
++# Абсолютные пути: PATH у сервиса (procd) и у ssh-сессии не всегда
++# одинаковый, а /sbin в PATH может не быть.
++IP_BIN="${PEJIR_SYS_IP:-/sbin/ip}"
++NSLOOKUP_BIN="${PEJIR_SYS_NSLOOKUP:-/usr/bin/nslookup}"
++PING_BIN="${PEJIR_SYS_PING:-/bin/ping}"
++TRACEROUTE_BIN="${PEJIR_SYS_TRACEROUTE:-/bin/traceroute}"
++LOGREAD_BIN="${PEJIR_SYS_LOGREAD:-/sbin/logread}"
++DF_BIN="${PEJIR_SYS_DF:-/bin/df}"
++SYSUPGRADE_BIN="${PEJIR_SYS_SYSUPGRADE:-/sbin/sysupgrade}"
++SMS_SPOOL="${PEJIR_SYS_SPOOL:-/var/spool/sms/incoming}"
++
+ # Значение одного строкового поля JSON-кеша модема.
+ # Ключи в кеше уникальны, поэтому достаточно одного совпадения.
+ json_str() {
+@@ -338,6 +364,213 @@ cmd_web() {
+ 	return 0
+ }
+ 
++# --- состояние сети, хранилища и модема (релиз .87) ----------------------
++
++# Состояние multi-WAN: активный канал, счётчики, демон.
++cmd_mwan() {
++	if [ ! -x "$MWAN_CTL" ]; then
++		echo "модуль multi-WAN не установлен ($MWAN_CTL)"
++		return 1
++	fi
++	"$MWAN_CTL" status 2>&1
++}
++
++# Внешний overlay на флешке: что смонтировано, какие разделы USB.
++cmd_extroot() {
++	if [ ! -x "$EXTROOT_BIN" ]; then
++		echo "extroot не установлен ($EXTROOT_BIN)"
++		return 1
++	fi
++	"$EXTROOT_BIN" status 2>&1
++}
++
++# Свободное место и swap.
++cmd_disk() {
++	[ -x "$DF_BIN" ] || { echo "нет df ($DF_BIN)"; return 1; }
++	echo "разделы:"
++	"$DF_BIN" -h 2>/dev/null | head -20
++	echo ""
++	echo "swap:"
++	if [ -r /proc/swaps ]; then
++		cat /proc/swaps 2>/dev/null | head -6
++	else
++		echo "  (нет данных)"
++	fi
++	return 0
++}
++
++# Адреса интерфейсов и маршрут по умолчанию.
++cmd_net() {
++	[ -x "$IP_BIN" ] || { echo "нет ip ($IP_BIN)"; return 1; }
++	echo "адреса:"
++	"$IP_BIN" -4 -o addr show 2>/dev/null \
++		| awk '{ printf "  %s %s\n", $2, $4 }' | head -20
++	echo ""
++	echo "маршрут по умолчанию:"
++	_def="$("$IP_BIN" -4 route show default 2>/dev/null)"
++	if [ -n "$_def" ]; then
++		printf '%s\n' "$_def" | sed 's/^/  /'
++	else
++		echo "  (маршрута по умолчанию нет)"
++	fi
++	return 0
++}
++
++# Диапазон LTE по EARFCN (та же таблица, что на странице LuCI).
++lte_band_of() {
++	_n="${1:-}"
++	case "$_n" in
++	''|*[!0-9]*) return 1 ;;
++	esac
++	if [ "$_n" -ge 0 ]     && [ "$_n" -le 599 ];   then echo 1;  return 0; fi
++	if [ "$_n" -ge 600 ]   && [ "$_n" -le 1199 ];  then echo 2;  return 0; fi
++	if [ "$_n" -ge 1200 ]  && [ "$_n" -le 1949 ];  then echo 3;  return 0; fi
++	if [ "$_n" -ge 1950 ]  && [ "$_n" -le 2399 ];  then echo 4;  return 0; fi
++	if [ "$_n" -ge 2400 ]  && [ "$_n" -le 2469 ];  then echo 5;  return 0; fi
++	if [ "$_n" -ge 2750 ]  && [ "$_n" -le 3449 ];  then echo 7;  return 0; fi
++	if [ "$_n" -ge 3450 ]  && [ "$_n" -le 3799 ];  then echo 8;  return 0; fi
++	if [ "$_n" -ge 6150 ]  && [ "$_n" -le 6449 ];  then echo 20; return 0; fi
++	if [ "$_n" -ge 9210 ]  && [ "$_n" -le 9659 ];  then echo 28; return 0; fi
++	if [ "$_n" -ge 37750 ] && [ "$_n" -le 38249 ]; then echo 38; return 0; fi
++	if [ "$_n" -ge 38650 ] && [ "$_n" -le 39649 ]; then echo 40; return 0; fi
++	if [ "$_n" -ge 39650 ] && [ "$_n" -le 41589 ]; then echo 41; return 0; fi
++	return 1
++}
++
++# Подробные данные модема из готового кеша (без обращения к модему).
++cmd_modem() {
++	[ -f "$MODEM_JSON" ] || { echo "нет данных модема ($MODEM_JSON)"; return 1; }
++
++	_rssi="$(json_str "$MODEM_JSON" rssi)"
++	[ -n "$_rssi" ] || { echo "в кеше модема нет данных"; return 1; }
++
++	_cops="$(json_str "$MODEM_JSON" cops)"
++	_mode="$(json_str "$MODEM_JSON" mode)"
++	_csq="$(json_str "$MODEM_JSON" csq_per)"
++	_sinr="$(json_str "$MODEM_JSON" sinr)"
++	_rsrp="$(json_str "$MODEM_JSON" rsrp)"
++	_rsrq="$(json_str "$MODEM_JSON" rsrq)"
++	_arfcn="$(json_str "$MODEM_JSON" arfcn)"
++	_lac="$(json_str "$MODEM_JSON" lac)"
++	_cid="$(json_str "$MODEM_JSON" cid)"
++	_bwca="$(json_str "$MODEM_JSON" bwca)"
++	_bwdl="$(json_str "$MODEM_JSON" bwdl)"
++	_lteca="$(json_str "$MODEM_JSON" lteca)"
++	_reg="$(json_str "$MODEM_JSON" reg)"
++	_temp="$(json_str "$MODEM_JSON" chiptemp)"
++	_dist="$(json_str "$MODEM_JSON" distance)"
++	_dev="$(json_str "$MODEM_JSON" device)"
++
++	echo "модем: ${_dev:-неизвестен}"
++	echo "оператор: ${_cops:-неизвестен}"
++	echo "сеть: ${_mode:-неизвестна}"
++	_band="$(lte_band_of "$_arfcn")"
++	if [ -n "$_band" ]; then
++		echo "диапазон LTE: B${_band} (EARFCN ${_arfcn})"
++	fi
++	[ -n "$_bwca" ] && [ "$_bwca" != "--" ] && echo "полоса (CA): ${_bwca} МГц"
++	echo "сигнал: ${_rssi} dBm, CSQ ${_csq}/99"
++	[ -n "$_sinr" ] && [ "$_sinr" != "--" ] && echo "SINR: ${_sinr} дБ"
++	[ -n "$_rsrp" ] && [ "$_rsrp" != "--" ] && echo "RSRP: ${_rsrp} дБм"
++	[ -n "$_rsrq" ] && [ "$_rsrq" != "--" ] && echo "RSRQ: ${_rsrq} дБ"
++	echo "сотка: LAC ${_lac:-?}, CID ${_cid:-?}"
++	case "$_lteca" in
++	''|--|*[!0-9]*) ;;
++	*) [ "$_lteca" -gt 0 ] && echo "LTE-CA: включён (${_bwdl:-?}/${_bwca:-?} МГц)" ;;
++	esac
++	[ -n "$_reg" ] && [ "$_reg" != "--" ] && echo "регистрация: ${_reg}"
++	[ -n "$_temp" ] && [ "$_temp" != "--" ] && echo "температура чипа: ${_temp} °C"
++	[ -n "$_dist" ] && [ "$_dist" != "--" ] && echo "расстояние до соты: ~${_dist} км"
++	return 0
++}
++
++# Хост для ping/traceroute/dns: только буквы, цифры, точка, дефис, двоеточие.
++valid_host() {
++	case "${1:-}" in
++	'') return 1 ;;
++	esac
++	printf '%s' "$1" | LC_ALL=C grep -qE '^[A-Za-z0-9._:-]+$'
++}
++
++cmd_ping() {
++	_host="${1:-}"
++	valid_host "$_host" || { echo "usage: pejir-sys ping <хост>"; return 2; }
++	[ -x "$PING_BIN" ] || { echo "нет ping ($PING_BIN)"; return 1; }
++	"$PING_BIN" -c 3 -W 2 "$_host" 2>&1 | tail -8
++}
++
++cmd_traceroute() {
++	_host="${1:-}"
++	valid_host "$_host" || { echo "usage: pejir-sys traceroute <хост>"; return 2; }
++	[ -x "$TRACEROUTE_BIN" ] || { echo "нет traceroute ($TRACEROUTE_BIN)"; return 1; }
++	"$TRACEROUTE_BIN" -n -m 8 -w 1 -q 1 "$_host" 2>&1 | head -12
++}
++
++cmd_dns() {
++	_host="${1:-}"
++	valid_host "$_host" || { echo "usage: pejir-sys dns <имя>"; return 2; }
++	[ -x "$NSLOOKUP_BIN" ] || { echo "нет nslookup ($NSLOOKUP_BIN)"; return 1; }
++	_res="$(awk '/^nameserver/ { printf "%s ", $2 }' /etc/resolv.conf 2>/dev/null)"
++	echo "резолверы: ${_res:-не заданы}"
++	"$NSLOOKUP_BIN" "$_host" 2>&1 | head -12
++}
++
++# Последние строки системного журнала.
++cmd_log() {
++	[ -x "$LOGREAD_BIN" ] || { echo "нет logread ($LOGREAD_BIN)"; return 1; }
++	_n="${1:-30}"
++	case "$_n" in ''|*[!0-9]*) _n=30 ;; esac
++	[ "$_n" -gt 200 ] && _n=200
++	"$LOGREAD_BIN" 2>/dev/null | tail -n "$_n"
++}
++
++# Последние входящие SMS из spool'а.
++cmd_smslist() {
++	_n="${1:-5}"
++	case "$_n" in ''|*[!0-9]*) _n=5 ;; esac
++	[ "$_n" -gt 20 ] && _n=20
++	[ -d "$SMS_SPOOL" ] || { echo "нет каталога входящих SMS ($SMS_SPOOL)"; return 1; }
++
++	_files="$(ls -1t "$SMS_SPOOL" 2>/dev/null | head -"$_n")"
++	if [ -z "$_files" ]; then
++		echo "входящих SMS нет"
++		return 0
++	fi
++
++	_i=0
++	for f in $_files; do
++		_i=$((_i + 1))
++		_from="$(sed -n '1p' "$SMS_SPOOL/$f" 2>/dev/null | tr -d '\r')"
++		_date="$(sed -n '2p' "$SMS_SPOOL/$f" 2>/dev/null | tr -d '\r')"
++		_text="$(sed -n '3,$p' "$SMS_SPOOL/$f" 2>/dev/null | tr -d '\r' | head -5)"
++		echo "[$_i] от ${_from:-?}, ${_date:-?}"
++		printf '%s\n' "$_text" | sed 's/^/    /'
++		echo ""
++	done
++	return 0
++}
++
++# Резервная копия настроек (тот же формат, что у sysupgrade -b).
++# Путь к файлу печатается в stdout - мост отправляет его в чат.
++cmd_backup() {
++	_out="${PEJIR_SYS_BACKUP_OUT:-/tmp/pejir-backup.tar.gz}"
++	if [ ! -x "$SYSUPGRADE_BIN" ]; then
++		echo "нет sysupgrade ($SYSUPGRADE_BIN)"
++		return 1
++	fi
++	rm -f "$_out" 2>/dev/null
++	if ! "$SYSUPGRADE_BIN" -b "$_out" >/dev/null 2>&1; then
++		echo "не удалось создать резервную копию"
++		return 1
++	fi
++	if [ ! -s "$_out" ]; then
++		echo "резервная копия пустая"
++		return 1
++	fi
++	echo "$_out"
++	return 0
++}
++
+ case "${1:-}" in
+ signal) cmd_signal ;;
+ uptime) cmd_uptime ;;
+@@ -346,8 +579,19 @@ led) shift; cmd_led "$@" ;;
+ wifi) shift; cmd_wifi "$@" ;;
+ lte) shift; cmd_lte "$@" ;;
+ web) shift; cmd_web "$@" ;;
++mwan) cmd_mwan ;;
++extroot) cmd_extroot ;;
++disk) cmd_disk ;;
++net) cmd_net ;;
++modem) cmd_modem ;;
++ping) shift; cmd_ping "$@" ;;
++traceroute) shift; cmd_traceroute "$@" ;;
++dns) shift; cmd_dns "$@" ;;
++log) shift; cmd_log "$@" ;;
++smslist) shift; cmd_smslist "$@" ;;
++backup) cmd_backup ;;
+ *)
+-	echo "usage: pejir-sys {signal|uptime|battery|led …|wifi …|lte …|web <url>}" >&2
++	echo "usage: pejir-sys {signal|uptime|battery|led …|wifi …|lte …|web <url>|mwan|extroot|disk|net|modem|ping <хост>|traceroute <хост>|dns <имя>|log [N]|smslist [N]|backup}" >&2
+ 	exit 2
+ 	;;
+ esac
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index fd5c19db..8442efb6 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -46,6 +46,8 @@ WGET="${PEJIR_TG_WGET:-wget}"
+ # разбирает команду и проверяет безопасность.
+ SYS_BIN="${PEJIR_TG_SYS:-/usr/libexec/pejir-sys}"
+ SEND_BIN="${PEJIR_TG_SEND:-/usr/libexec/pejir-tg-send}"
++# Хелпер оповещений: печатает ТОЛЬКО изменения состояния.
++EVENTS_BIN="${PEJIR_TG_EVENTS:-/usr/libexec/pejir-tg-events}"
+ LOCK_FILE="${PEJIR_TG_LOCK:-/tmp/pejir-tg.lock}"
+ 
+ cfg() {
+@@ -371,7 +373,7 @@ status_text() {
+ }
+ 
+ help_text() {
+-	printf 'Команды:\n/status - состояние модема\n/signal - уровень сигнала\n/uptime - время работы и память\n/battery - заряд батареи\n/led <имя> <цвет> - индикаторы (например /led 2 g)\n/led off - погасить все\n/sms <номер> <текст> <код> - отправить SMS\n/wifi status - состояние Wi-Fi\n/wifi radio <radio0> on|off <код> - выключить радио\n/wifi ssid <имя> on|off <код> - выключить сеть\n/lte status - состояние LTE\n/lte apn <apn> <код> - сменить APN и перезапустить LTE\n/lte restart <код> - перезапустить LTE\n/file <путь> <код> - прислать файл (из /tmp и /www)\n/web <url> <код> - прислать страницу\n/reboot <код> - перезагрузить роутер\n/chatid - показать ID этого чата\n/help - эта справка\n\nОпасные команды требуют защитный код последним словом.'
++	printf 'Команды:\n/status - состояние модема\n/modem - подробно о модеме (сеть, диапазон, SINR)\n/signal - уровень сигнала\n/uptime - время работы и память\n/battery - заряд батареи\n/mwan - состояние multi-WAN\n/extroot - флешка и внешний overlay\n/disk - свободное место и swap\n/net - адреса и маршруты\n/ping <хост> - проверить доступность узла\n/traceroute <хост> - путь до узла\n/dns <имя> - разрешить имя\n/log [N] - последние N строк журнала\n/led <имя> <цвет> - индикаторы (например /led 2 g)\n/led off - погасить все\n/sms list [N] - последние входящие SMS\n/sms <номер> <текст> <код> - отправить SMS\n/wifi status - состояние Wi-Fi\n/wifi radio <radio0> on|off <код> - выключить радио\n/wifi ssid <имя> on|off <код> - выключить сеть\n/lte status - состояние LTE\n/lte apn <apn> <код> - сменить APN и перезапустить LTE\n/lte restart <код> - перезапустить LTE\n/file <путь> <код> - прислать файл (из /tmp и /www)\n/backup <код> - прислать резервную копию настроек\n/web <url> <код> - прислать страницу\n/reboot <код> - перезагрузить роутер\n/chatid - показать ID этого чата\n/help - эта справка\n\nОпасные команды требуют защитный код последним словом.'
+ }
+ 
+ # Выполнить команду из чата. $1 - текст команды, $2 - chat id.
+@@ -457,9 +459,75 @@ exec_command() {
+ 		_url="${_url# }"
+ 		reply_sys_locked "$SYS_BIN" web "$_url"
+ 		;;
++	/mwan*)
++		reply_sys "$SYS_BIN" mwan
++		;;
++	/extroot*)
++		reply_sys "$SYS_BIN" extroot
++		;;
++	/disk*)
++		reply_sys "$SYS_BIN" disk
++		;;
++	/net*)
++		reply_sys "$SYS_BIN" net
++		;;
++	/modem*)
++		reply_sys "$SYS_BIN" modem
++		;;
++	/ping*)
++		_args="${_cmd#/ping}"
++		_args="${_args# }"
++		reply_sys "$SYS_BIN" ping "$_args"
++		;;
++	/traceroute*)
++		_args="${_cmd#/traceroute}"
++		_args="${_args# }"
++		reply_sys "$SYS_BIN" traceroute "$_args"
++		;;
++	/dns*)
++		_args="${_cmd#/dns}"
++		_args="${_args# }"
++		reply_sys "$SYS_BIN" dns "$_args"
++		;;
++	/log*)
++		_args="${_cmd#/log}"
++		_args="${_args# }"
++		reply_sys "$SYS_BIN" log "$_args"
++		;;
++	/backup*)
++		if [ "$(cfg commands)" != "1" ]; then
++			tg_send "Команды выключены - включите их на странице SMS."
++			return 0
++		fi
++		if ! protect_ok "$_cmd"; then
++			tg_send "Нужен защитный код (последнее слово команды)."
++			return 0
++		fi
++		_cmd="$(strip_protect "$_cmd")"
++		_out="$(run_locked "$SYS_BIN" backup 2>&1 | tail -1)"
++		case "$_out" in
++		/*)
++			# Путь к файлу: helper вернул готовый архив с настройками.
++			tg_send "Резервная копия настроек:"
++			if ! run_locked "$SEND_BIN" file "$_out" >/dev/null 2>&1; then
++				tg_send "Не удалось отправить файл."
++			fi
++			;;
++		*)
++			tg_send "Не удалось сделать резервную копию: ${_out:-нет ответа}"
++			;;
++		esac
++		;;
+ 	/sms\ *|/sms@*)
+ 		_rest="${_cmd#* }"
+ 		_to="${_rest%% *}"
++		if [ "$_to" = "list" ]; then
++			# Список последних входящих - только чтение, код не нужен.
++			_n="${_rest#list }"
++			[ "$_n" = "$_rest" ] && _n=""
++			reply_sys "$SYS_BIN" smslist "$_n"
++			return 0
++		fi
+ 		_body="${_rest#* }"
+ 		if [ -z "$_to" ] || [ "$_body" = "$_rest" ] || [ -z "$_body" ]; then
+ 			tg_send "Формат: /sms <номер> <текст>"
+@@ -616,6 +684,41 @@ cmd_test() {
+ 	return 1
+ }
+ 
++# Оповещения об изменениях состояния (LTE, WAN, интернет, батарея).
++#
++# Сообщения шлёт ТОЛЬКО при изменении состояния: helper pejir-tg-events
++# печатает дельту и сам помнит предыдущее состояние, поэтому повторов
++# (и «каждую минуту одно и то же») не будет.
++cmd_events() {
++	[ "$(cfg events)" = "1" ] || return 0
++	[ -x "$EVENTS_BIN" ] || return 0
++
++	_lte_dev="${PEJIR_TG_LTE_DEV:-}"
++	[ -n "$_lte_dev" ] || _lte_dev="$(uci -q get network.lte.ifname 2>/dev/null)"
++	[ -n "$_lte_dev" ] || _lte_dev="$(uci -q get network.lte.device 2>/dev/null)"
++
++	_wan_dev="${PEJIR_TG_WAN_DEV:-}"
++	[ -n "$_wan_dev" ] || _wan_dev="$(uci -q get network.wan.device 2>/dev/null)"
++
++	_low="$(cfg battery_low)"
++	case "$_low" in
++	''|*[!0-9]*) _low=20 ;;
++	esac
++
++	_out="$(PEJIR_TG_EVENTS_LOW_BATT="$_low" \
++		PEJIR_TG_EVENTS_LTE_DEV="$_lte_dev" \
++		PEJIR_TG_EVENTS_WAN_DEV="$_wan_dev" \
++		"$EVENTS_BIN" 2>/dev/null)"
++	[ -n "$_out" ] || return 0
++
++	# Каждое изменение - отдельным сообщением.
++	printf '%s\n' "$_out" | while IFS= read -r _line; do
++		[ -n "$_line" ] || continue
++		tg_send "$_line"
++	done
++	return 0
++}
++
+ cmd_watch() {
+ 	_interval="$(cfg interval)"
+ 	case "$_interval" in ''|*[!0-9]*) _interval=60 ;; esac
+@@ -632,6 +735,7 @@ cmd_watch() {
+ 	while :; do
+ 		cmd_forward >/dev/null 2>&1
+ 		cmd_commands >/dev/null 2>&1
++		cmd_events >/dev/null 2>&1
+ 		sleep "$_interval"
+ 	done
+ }
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg-events b/package/pejir-telegram/root/usr/libexec/pejir-tg-events
+new file mode 100755
+index 00000000..5baa63ea
+--- /dev/null
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg-events
+@@ -0,0 +1,162 @@
++#!/bin/sh
++# Оповещения Telegram-моста PEJIR01.
++#
++# Хелпер печатает ТОЛЬКО изменения состояния (готовые строки сообщений)
++# и запоминает предыдущее состояние в файле. Мост (pejir-tg) в цикле watch
++# отправляет напечатанное в чат - поэтому повторов не будет: если ничего
++# не изменилось, не печатается ничего.
++#
++# Что отслеживается:
++#   * LTE: канал поднялся или упал;
++#   * WAN: основной канал поднялся или упал;
++#   * интернет: появился или пропал маршрут по умолчанию;
++#   * батарея: упала ниже порога или поднялась выше порога.
++#
++# Первый запуск только запоминает текущее состояние: сообщений не будет,
++# иначе при включении моста пришёл бы сразу поток уведомлений.
++#
++# Пути и параметры переопределяются переменными окружения - только для
++# тестов (tests/test-telegram-expanded.sh).
++
++set -u
++
++STATE_FILE="${PEJIR_TG_EVENTS_STATE:-/etc/pejir/tg-events-state}"
++BATTERY_FILE="${PEJIR_TG_EVENTS_BATTERY:-/tmp/pejir-battery}"
++LOW_BATT="${PEJIR_TG_EVENTS_LOW_BATT:-20}"
++UBUS_BIN="${PEJIR_TG_EVENTS_UBUS:-ubus}"
++IP_BIN="${PEJIR_TG_EVENTS_IP:-ip}"
++
++# Интерфейсы: имя устройства (eth1, wan0) и имя секции netifd (lte, wan).
++LTE_DEV="${PEJIR_TG_EVENTS_LTE_DEV:-}"
++LTE_NETIF="${PEJIR_TG_EVENTS_LTE_NETIF:-lte}"
++WAN_DEV="${PEJIR_TG_EVENTS_WAN_DEV:-}"
++WAN_NETIF="${PEJIR_TG_EVENTS_WAN_NETIF:-wan}"
++
++case "$LOW_BATT" in
++''|*[!0-9]*) LOW_BATT=20 ;;
++esac
++
++read_state() {
++	[ -f "$STATE_FILE" ] || return 1
++	sed -n "s/^$1=//p" "$STATE_FILE" 2>/dev/null | head -1
++}
++
++write_state() {
++	# Каталог может не существовать (первый запуск) - создаём.
++	mkdir -p "$(dirname "$STATE_FILE")" 2>/dev/null
++	tmp="$STATE_FILE.tmp"
++	: > "$tmp" 2>/dev/null || return 1
++	for kv in "$@"; do
++		printf '%s\n' "$kv" >> "$tmp" 2>/dev/null || return 1
++	done
++	mv -f "$tmp" "$STATE_FILE" 2>/dev/null || return 1
++	return 0
++}
++
++# Поднят ли интерфейс. netifd знает истину (состояние DHCP), но если его
++# нет - смотрим, есть ли на устройстве IPv4-адрес.
++iface_up() {
++	_dev="${1:-}"
++	_netif="${2:-}"
++	[ -n "$_dev" ] || return 1
++
++	if command -v "$UBUS_BIN" >/dev/null 2>&1; then
++		_json="$("$UBUS_BIN" call "network.interface.${_netif}" status 2>/dev/null)"
++		case "$_json" in
++		*'"up":true'*) return 0 ;;
++		*'"up":false'*) return 1 ;;
++		esac
++	fi
++
++	"$IP_BIN" -4 -o addr show dev "$_dev" 2>/dev/null | grep -q . && return 0
++	return 1
++}
++
++# Есть ли маршрут по умолчанию (то есть интернет теоретически доступен).
++default_route() {
++	"$IP_BIN" -4 route show default 2>/dev/null | grep -q .
++}
++
++# Процент заряда батареи из ответа STM32 (BatLev=95%).
++battery_pct() {
++	[ -f "$BATTERY_FILE" ] || return 1
++	_raw="$(cat "$BATTERY_FILE" 2>/dev/null)"
++	case "$_raw" in
++	*OK*) ;;
++	*) return 1 ;;
++	esac
++	_lvl="$(printf '%s' "$_raw" | sed -n 's/.* BatLev=\([0-9]*\)%.*/\1/p')"
++	case "$_lvl" in
++	''|*[!0-9]*) return 1 ;;
++	esac
++	printf '%s' "$_lvl"
++}
++
++# --- текущее состояние ------------------------------------------------------
++
++cur_lte=down
++iface_up "$LTE_DEV" "$LTE_NETIF" && cur_lte=up
++
++cur_wan=down
++iface_up "$WAN_DEV" "$WAN_NETIF" && cur_wan=up
++
++cur_net=down
++default_route && cur_net=up
++
++cur_batt=unknown
++_pct="$(battery_pct)" && [ -n "$_pct" ] && {
++	if [ "$_pct" -lt "$LOW_BATT" ]; then
++		cur_batt=low
++	else
++		cur_batt=ok
++	fi
++}
++
++# --- сравнение с прошлым состоянием -----------------------------------------
++
++prev_lte="$(read_state lte)"
++prev_wan="$(read_state wan)"
++prev_net="$(read_state net)"
++prev_batt="$(read_state batt)"
++
++# Первый запуск: запоминаем и молчим.
++if [ -z "$prev_lte$prev_wan$prev_net$prev_batt" ]; then
++	write_state "lte=$cur_lte" "wan=$cur_wan" "net=$cur_net" "batt=$cur_batt"
++	exit 0
++fi
++
++if [ "$cur_lte" != "$prev_lte" ]; then
++	if [ "$cur_lte" = "up" ]; then
++		echo "LTE: соединение восстановлено"
++	else
++		echo "LTE: соединение потеряно"
++	fi
++fi
++
++if [ "$cur_wan" != "$prev_wan" ]; then
++	if [ "$cur_wan" = "up" ]; then
++		echo "WAN: связь с основным каналом восстановлена"
++	else
++		echo "WAN: связь с основным каналом потеряна"
++	fi
++fi
++
++if [ "$cur_net" != "$prev_net" ]; then
++	if [ "$cur_net" = "up" ]; then
++		echo "Интернет доступен"
++	else
++		echo "Интернет недоступен"
++	fi
++fi
++
++if [ "$cur_batt" != "unknown" ] && [ "$cur_batt" != "$prev_batt" ]; then
++	_pct="$(battery_pct)"
++	if [ "$cur_batt" = "low" ]; then
++		echo "Батарея разряжена: ${_pct}% (порог ${LOW_BATT}%)"
++	else
++		echo "Батарея заряжена: ${_pct}%"
++	fi
++fi
++
++write_state "lte=$cur_lte" "wan=$cur_wan" "net=$cur_net" "batt=$cur_batt"
++exit 0
+-- 
+2.39.5
+

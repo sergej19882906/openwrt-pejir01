@@ -146,6 +146,7 @@ jobs:
           sh tests/test-telegram.sh
           sh tests/test-telegram-sys.sh
           sh tests/test-telegram-bridge.sh
+          sh tests/test-telegram-expanded.sh
           sh tests/test-header-indicators.sh
           sh tests/test-lte-saved-values.sh
           sh tests/test-mwan.sh
