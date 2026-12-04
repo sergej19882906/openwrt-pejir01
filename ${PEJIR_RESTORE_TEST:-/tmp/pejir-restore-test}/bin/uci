@@ -1,0 +1,10 @@
+#!/bin/sh
+case "$1" in
+	-c) shift; shift ;;
+esac
+case "$1" in
+	get) exit 1 ;;
+	show) exit 0 ;;
+	commit) exit 0 ;;
+esac
+exit 0

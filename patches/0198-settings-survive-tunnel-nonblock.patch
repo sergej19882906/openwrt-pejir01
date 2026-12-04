@@ -1,0 +1,582 @@
+From f41207921e7d4c2a65db0b13e0d1b4d66d944d75 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Fri, 04 Dec 2026 21:31:25 GMT
+Subject: =?utf-8?b?0J3QsNGB0YLRgNC+0LnQutC4INC90LUg0LTQvtC70LbQvdGLINGB0LvQtdGC0LDR?=
+ =?utf-8?b?gtGMINC/0YDQuCDQv9GA0L7RiNC40LLQutC1OyDQsdC+0YIg0L3QtSDQt9Cw0YHR?=
+ =?utf-8?b?i9C/0LDQtdGCINC/0L7RgdC70LUgL3R1bm5lbA==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+В релизе .88 после прошивки слетели пользовательские настройки: LAN уехал
+на стоковый адрес, lte и lte6 выпали из зоны wan, на LTE/LTE6 пропал
+DHCP-сервер, а пароль вернулся к заводскому. Причина - не в самой
+прошивке, а в том, что верхний слой overlay не поднялся (extroot не
+смонтировался), и система загрузилась с NAND, показав дефолты образа.
+Страховка восстановления есть, но она молчала: OpenWrt 25.12 пишет
+адрес С МАСКОЙ ("192.168.1.1/24"), а мы сравнивали значение целиком с
+"192.168.1.1" - и "стоковое состояние" не определялось.
+
+Что исправлено:
+
+  * 49-pejir-lan-ip: маска снимается перед сравнением и сохраняется
+    при записи нового адреса (формат значения не меняется);
+  * 12-pejir-config-guard: то же сравнение, плюс восстановление не
+    только network, но и firewall (зона wan) и dhcp (DHCP-сервер на
+    LTE/LTE6), плюс fstab - без него extroot не поднимется и после
+    перезагрузки;
+  * pejir-save-settings: в резервную копию теперь попадают и
+    пользовательские конфиги - network, firewall, dhcp, wireless, fstab,
+    system (раньше были только три наших);
+  * pejir-restore-settings: пользовательские конфиги возвращаются
+    файлом целиком (важны секции, а не отдельные опции), наши - по
+    опциям через uci, чтобы не терять опции из uci-defaults;
+  * /lib/upgrade/keep.d/pejir-ota: перечислены network, firewall, dhcp,
+    wireless, system, fstab - их conffiles в apk-базе не всегда
+    попадают в бэкап;
+  * pejir-tg: замок (flock) отпускается сразу после команды, а не
+    держится до следующей - раньше надзиратель туннеля наследовал
+    дескриптор и держал flock вечно, из-за чего бот переставал
+    отвечать на опасные команды;
+  * /tunnel start больше не ждёт порт в чате: команда отвечает сразу,
+    а параметры туннеля приходят отдельным сообщением из цикла
+    (cmd_tunnel_report).
+---
+ .../root/etc/init.d/49-pejir-lan-ip           |  26 +++-
+ .../pejir-ota/files/pejir-restore-settings    |  48 +++++--
+ package/pejir-ota/files/pejir-save-settings   |  18 ++-
+ .../root/etc/init.d/12-pejir-config-guard     | 135 +++++++++++++-----
+ .../root/lib/upgrade/keep.d/pejir-ota         |  12 ++
+ .../pejir-telegram/root/usr/libexec/pejir-tg  |  53 +++++--
+ .../root/usr/libexec/pejir-tunnel             |   5 +
+ 7 files changed, 228 insertions(+), 69 deletions(-)
+
+diff --git a/package/luci-app-perenio/root/etc/init.d/49-pejir-lan-ip b/package/luci-app-perenio/root/etc/init.d/49-pejir-lan-ip
+index 7e0aa5f3..0c83c38d 100644
+--- a/package/luci-app-perenio/root/etc/init.d/49-pejir-lan-ip
++++ b/package/luci-app-perenio/root/etc/init.d/49-pejir-lan-ip
+@@ -37,9 +37,23 @@ log() {
+ }
+ 
+ fix_lan_ip() {
+-	local cur version last
++	local cur raw prefix version last
++
++	raw="$(uci -q get network.lan.ipaddr 2>/dev/null || true)"
++	# ВАЖНО: OpenWrt 25.12 пишет адрес С МАСКОЙ ("192.168.1.1/24") -
++	# config_generate делает add_list network.lan.ipaddr='$ipad/$prefix'.
++	# Раньше мы сравнивали значение целиком с "192.168.1.1", поэтому при
++	# адресе с маской сравнение не срабатывало и адрес LAN так и
++	# оставался стоковым (телефон не видел роутер). Поэтому маску снимаем
++	# перед сравнением и сохраняем её при записи нового адреса.
++	cur="${raw%%/*}"
++	prefix="${raw##*/}"
++	# Маску сохраняем только если она БЫЛА в адресе: пишем в том же
++	# формате, что и исходный адрес (иначе получается 192.168.2.1/24
++	# вместо прежнего 192.168.2.1 - формат значения меняться не должен).
++	[ "$prefix" != "$raw" ] || prefix=""
++	case "$prefix" in ''|*[!0-9]*) prefix="" ;; esac
+ 
+-	cur="$(uci -q get network.lan.ipaddr 2>/dev/null || true)"
+ 	[ "$cur" = "$DEFAULT_LAN" ] || return 0
+ 
+ 	version="$(cat "$VERSION_FILE" 2>/dev/null | tr -d '\r\n')"
+@@ -51,12 +65,16 @@ fix_lan_ip() {
+ 		return 0
+ 	fi
+ 
+-	uci set network.lan.ipaddr="$WANTED_LAN"
++	if [ -n "$prefix" ]; then
++		uci set network.lan.ipaddr="$WANTED_LAN/$prefix"
++	else
++		uci set network.lan.ipaddr="$WANTED_LAN"
++	fi
+ 	uci commit network
+ 	mkdir -p "$(dirname "$MARKER")" 2>/dev/null
+ 	printf '%s\n' "$version" >"$MARKER" 2>/dev/null
+ 
+-	log "адрес LAN: $DEFAULT_LAN -> $WANTED_LAN (как в заводской прошивке)"
++	log "адрес LAN: $raw -> $WANTED_LAN${prefix:+/$prefix} (как в заводской прошивке)"
+ 
+ 	# Сеть ещё не стартовала (мы раньше S20network) - она сама поднимется
+ 	# с новым адресом. Если же сеть уже работает (скрипт запустили
+diff --git a/package/pejir-ota/files/pejir-restore-settings b/package/pejir-ota/files/pejir-restore-settings
+index 733967e7..88558a7b 100644
+--- a/package/pejir-ota/files/pejir-restore-settings
++++ b/package/pejir-ota/files/pejir-restore-settings
+@@ -5,21 +5,38 @@
+ # копирует наши конфиги в /overlay/pejir/settings. Если включён extroot,
+ # этот каталог лежит на USB-флешке и переживает прошивку.
+ #
+-# Когда восстанавливать. Сравниваем текущий файл с копией:
++# КОГДА ВОССТАНАВЛИВАТЬ. Сравниваем текущий файл с копией:
+ #   * если совпадают - ничего не делаем;
+ #   * если текущий файл СТАРШЕ копии (по времени изменения) - значит,
+ #     это свежий файл из нового образа, а настройки владельца слетели:
+ #     восстанавливаем;
+-#   * если текущий файл НОВЕЕ копии - владельец менял настройки позже
++#   * если текущий файл НОВЕЕ копии - владелец менял настройки позже
+ #     бэкапа, ничего не трогаем.
+ #
++# ЧТО ВОССТАНАВЛИВАЕМ. Раньше копия покрывала только три наших конфига
++# (pejir_mwan, pejir_telegram, pejir_ota), и после прошивки слетели
++# именно пользовательские настройки сети: LAN уехал на стоковый адрес,
++# lte и lte6 выпали из зоны wan, на LTE/LTE6 пропал DHCP-сервер. Теперь
++# в копии и восстановлении есть и network, firewall, dhcp, wireless,
++# fstab, system.
++#
++# Файл возвращается ЦЕЛИКОМ: важны секции (например lte/lte6), а не
++# отдельные опции.
++#
++# ПОСЛЕ ВОССТАНОВЛЕНИЯ. Наши одноразовые скрипты установки (uci-defaults)
++# добавляют в конфиги новые опции - если вернуть старый файл целиком,
++# этих опций не будет. Поэтому после восстановления прогоняем их ещё
++# раз: они идемпотентны (uci set + commit) и только дополняют конфиг.
++#
+ # Пути переопределяются переменными окружения (нужно тестам).
+ 
+ set -u
+ 
+ BACKUP_DIR="${PEJIR_SETTINGS_BACKUP_DIR:-/overlay/pejir/settings}"
+ CONFIG_DIR="${PEJIR_CONFIG_DIR:-/etc/config}"
+-CONFIGS="${PEJIR_SETTINGS_CONFIGS:-pejir_mwan pejir_telegram pejir_ota}"
++CONFIGS="${PEJIR_SETTINGS_CONFIGS:-network firewall dhcp wireless fstab system pejir_mwan pejir_telegram pejir_ota}"
++# Наши идемпотентные uci-defaults: дополняют конфиг после восстановления.
++REAPPLY="${PEJIR_SETTINGS_REAPPLY:-49-pejir-tg-events 50-perenio-network}"
+ 
+ [ -d "$BACKUP_DIR" ] || exit 0
+ 
+@@ -42,21 +59,36 @@ for c in $CONFIGS; do
+ 		continue
+ 	fi
+ 
++	# Совпадает - настройки на месте.
+ 	cmp -s "$src" "$bak" && continue
+ 
+ 	src_m="$(mtime_of "$src")"
+ 	bak_m="$(mtime_of "$bak")"
+ 
+ 	case "$src_m:$bak_m" in
+-	*:0) continue ;;
++		*:0) continue ;;
+ 	esac
+ 
++	# Файл НОВЕЕ копии - владелец менял настройки позже бэкапа.
+ 	[ "$src_m" -lt "$bak_m" ] || continue
+ 
+-	cp -f "$bak" "$src.new" 2>/dev/null &&
+-		mv -f "$src.new" "$src" 2>/dev/null || continue
+-	uci -q commit "$c" 2>/dev/null
+-	echo "восстановлен $c (настройки слетели при прошивке)"
++	if cp -f "$bak" "$src.new" 2>/dev/null &&
++	   mv -f "$src.new" "$src" 2>/dev/null; then
++		uci -q commit "$c" 2>/dev/null
++		echo "восстановлен $c (настройки слетели при прошивке)"
++	else
++		rm -f "$src.new" 2>/dev/null
++	fi
++done
++
++# Наши uci-defaults - дополняют конфиги новыми опциями. Запускаем из
++# /rom (это текущий образ): в верхнем слое может лежать протухшая копия.
++for s in $REAPPLY; do
++	for d in /rom/etc/uci-defaults /etc/uci-defaults; do
++		[ -f "$d/$s" ] || continue
++		sh "$d/$s" >/dev/null 2>&1
++		break
++	done
+ done
+ 
+ exit 0
+diff --git a/package/pejir-ota/files/pejir-save-settings b/package/pejir-ota/files/pejir-save-settings
+index fc6acd03..bc662dff 100644
+--- a/package/pejir-ota/files/pejir-save-settings
++++ b/package/pejir-ota/files/pejir-save-settings
+@@ -1,23 +1,29 @@
+ #!/bin/sh
+ # Сохранение настроек пользователя на флешку (extroot).
+ #
+-# Зачем. Настройки в /etc/config (multi-WAN, токен Telegram) при
+-# прошивке БЕЗ сохранения ("sysupgrade -n" или прошивка из LuCI без
+-# галочки "сохранить настройки") исчезают: новый образ кладёт на диск
+-# дефолтные значения (multi-WAN выключен, токен пуст).
++# Зачем. Настройки в /etc/config при прошивке могут слететь: новый образ
++# кладёт на диск дефолтные значения (LAN 192.168.1.1/24, зона wan без
++# lte/lte6, DHCP-сервер на LTE выключен, multi-WAN выключен, токен
++# Telegram пуст).
+ #
+ # Что делаем. Раз в несколько минут копируем наши конфиги в
+ # /overlay/pejir/settings. Если включён extroot, этот каталог лежит на
+ # USB-флешке (ext4) и переживает прошивку - тогда после обновления
+ # скрипт pejir-restore-settings вернёт настройки на место.
+ #
+-# Пути можно переопределить переменными окружения - это нужно тестам.
++# СПИСОК КОНФИГОВ. Раньше здесь были только наши три (pejir_mwan,
++# pejir_telegram, pejir_ota) - и поэтому при прошивке слетели именно
++# пользовательские настройки сети: LAN уехал на стоковый адрес, LTE и
++# LTE6 выпали из зоны wan, на LTE пропал DHCP-сервер. Теперь копируем
++# и пользовательские конфиги тоже.
++#
++# Пути можно переопределять переменными окружения - это нужно тестам.
+ 
+ set -u
+ 
+ BACKUP_DIR="${PEJIR_SETTINGS_BACKUP_DIR:-/overlay/pejir/settings}"
+ CONFIG_DIR="${PEJIR_CONFIG_DIR:-/etc/config}"
+-CONFIGS="${PEJIR_SETTINGS_CONFIGS:-pejir_mwan pejir_telegram pejir_ota}"
++CONFIGS="${PEJIR_SETTINGS_CONFIGS:-network firewall dhcp wireless fstab system pejir_mwan pejir_telegram pejir_ota}"
+ 
+ [ -d "$CONFIG_DIR" ] || exit 0
+ mkdir -p "$BACKUP_DIR" 2>/dev/null || exit 0
+diff --git a/package/pejir-ota/root/etc/init.d/12-pejir-config-guard b/package/pejir-ota/root/etc/init.d/12-pejir-config-guard
+index 7385e9ae..35a19a0c 100644
+--- a/package/pejir-ota/root/etc/init.d/12-pejir-config-guard
++++ b/package/pejir-ota/root/etc/init.d/12-pejir-config-guard
+@@ -1,31 +1,35 @@
+ #!/bin/sh /etc/rc.common
+ # pejir-config-guard - страховка конфигурации сети.
+ #
+-# Что случилось в релизе .73: после прошивки конфигурация сети
+-# (/etc/config/network) вернулась к дефолту OpenWrt - LAN стал
++# Что случилось в релизе .73 и снова в .88: после прошивки конфигурация
++# сети (/etc/config/network) вернулась к дефолту OpenWrt - LAN стал
+ # 192.168.1.1 вместо 192.168.2.1, а секции lte/lte6 и туннеля Home
+ # (AmneziaWG) в файле не оказалось. Из-за этого телефон не видел
+ # роутер в своей подсети, а в зоне wan не было интерфейсов LTE -
+-# интернет "пропал".
++# интернет "пропал". В .88 к тому же слетел /etc/config/firewall
++# (lte и lte6 выпали из зоны wan) и /etc/config/dhcp (на LTE/LTE6
++# пропал DHCP-сервер).
+ #
+ # Где лежат настройки пользователя. Если включён extroot (overlay на
+ # USB-флешке), то /etc/config - это файлы на флешке:
+ # <раздел ext4>/upper/etc/config/network. Если после прошивки extroot
+-# не поднялся (например, fstab не восстановился), система загрузилась с
+-# NAND и показала дефолтные настройки, хотя на флешке все настройки
++# не поднялся (например, fstab не восстановился), система загрузилась
++# с NAND и показала дефолтные настройки, хотя на флешке все настройки
+ # целы - просто до них не дошли.
+ #
+ # Что делает этот скрипт (выполняется ДО старта сети, START=12):
+-#   1) если /etc/config/network выглядит дефолтным (LAN 192.168.1.1),
+-#      ищем на USB-разделах сохранённый upper с настройками;
+-#   2) если в сохранённом файле есть секция lte (значит это настоящая
+-#      конфигурация владельца, а не стоковая), восстанавливаем
+-#      /etc/config/network и /etc/config/fstab (второй - чтобы extroot
+-#      снова заработал со следующей загрузки);
+-#   3) если всё в порядке - не делаем ничего и не тратим время.
++#   1) для каждого из файлов network, firewall, dhcp проверяем, что
++#      он выглядит как стоковый дефолт (LAN 192.168.1.1, нет lte в
++#      зоне wan, нет секций dhcp для lte/lte6);
++#   2) ищем сохранённый upper с настройками на USB-разделах;
++#   3) если сохранённый файл есть и он "настоящий" (есть секция lte) -
++#      возвращаем на место ВСЕ ТРИ файла (сеть, файрвол, dhcp) и fstab;
++#   4) если всё в порядке - не делаем ничего и не тратим время.
+ #
+-# Скрипт выполняется ДО старта сети (S20network), поэтому восстановленный
+-# конфиг сразу применяется.
++# ВАЖНО: адрес LAN в конфиге может быть записан С МАСКОЙ
++# ("192.168.1.1/24") - OpenWrt 25.12 так его и пишет. Сравниваем
++# адрес БЕЗ маски, иначе стоковое состояние не определяется и
++# восстановление не срабатывает (ровно этот дефект был в .88).
+ #
+ # Восстановление делается только когда текущий конфиг - точно стоковый
+ # дефолт. Настройки владельца никогда не затираются "на всякий случай".
+@@ -40,6 +44,8 @@ UMOUNT_CMD="${PEJIR_GUARD_UMOUNT:-umount}"
+ BLOCKINFO_CMD="${PEJIR_GUARD_BLOCKINFO:-block info}"
+ WAIT="${PEJIR_GUARD_WAIT:-10}"
+ NETCONF="${PEJIR_GUARD_NETCONF:-/etc/config/network}"
++FIRECONF="${PEJIR_GUARD_FIRECONF:-/etc/config/firewall}"
++DHPCCONF="${PEJIR_GUARD_DHPCCONF:-/etc/config/dhcp}"
+ FSTAB="${PEJIR_GUARD_FSTAB:-/etc/config/fstab}"
+ DEFAULT_LAN="192.168.1.1"
+ 
+@@ -48,9 +54,46 @@ log() {
+ 	echo "pejir-config-guard: $*"
+ }
+ 
+-# Текущий адрес LAN из конфига.
++# Текущий адрес LAN из конфига БЕЗ маски.
+ lan_ip() {
+-	uci -q get network.lan.ipaddr 2>/dev/null || true
++	_v="$(uci -q get network.lan.ipaddr 2>/dev/null || true)"
++	printf '%s' "${_v%%/*}"
++}
++
++# Список интерфейсов зоны wan.
++wan_net() {
++	_i=0
++	while [ $_i -lt 12 ]; do
++		if [ "$(uci -q get "firewall.@zone[$_i].name" 2>/dev/null)" = "wan" ]; then
++			uci -q get "firewall.@zone[$_i].network" 2>/dev/null
++			return 0
++		fi
++		_i=$((_i + 1))
++	done
++	return 1
++}
++
++# Файл выглядит как стоковый дефолт (значит настройки слетели)?
++is_stock() {
++	case "$1" in
++	network)
++		[ "$(lan_ip)" = "$DEFAULT_LAN" ] || return 1
++		grep -qE "^[[:space:]]*config interface[[:space:]]+['\"]?lte" "$NETCONF" 2>/dev/null && return 1
++		return 0
++		;;
++	firewall)
++		case " $(wan_net) " in
++		*" lte "*) return 1 ;;
++		esac
++		return 0
++		;;
++	dhcp)
++		uci -q get dhcp.lte >/dev/null 2>&1 && return 1
++		uci -q get dhcp.lte6 >/dev/null 2>&1 && return 1
++		return 0
++		;;
++	esac
++	return 1
+ }
+ 
+ # В сохранённом конфиге есть настоящая секция lte?
+@@ -58,11 +101,9 @@ saved_is_real() {
+ 	grep -qE "^[[:space:]]*config interface[[:space:]]+['\"]?lte" "$1" 2>/dev/null
+ }
+ 
+-# Смонтировать раздел и положить путь к сохранённому конфигу.
+-# Печатает путь к файлу network, если он найден.
++# Смонтировать раздел и положить путь к сохранённым конфигам.
++# Печатает каталог с сохранёнными конфигами, если он найден.
+ try_dev() {
+-	local dev info
+-
+ 	dev="$1"
+ 	info="$($BLOCKINFO_CMD "$dev" 2>/dev/null)"
+ 	case "$info" in
+@@ -73,8 +114,14 @@ try_dev() {
+ 	mkdir -p "$MNT" 2>/dev/null || return 1
+ 	$MOUNT_CMD -t ext4 -o ro "$dev" "$MNT" >/dev/null 2>&1 || return 1
+ 
++	# Раскладка extroot: <раздел>/upper/etc/config/*. Встречается и
++	# вариант без upper - тогда настройки лежат прямо в корне раздела.
+ 	if [ -f "$MNT/upper/etc/config/network" ]; then
+-		echo "$MNT/upper/etc/config/network"
++		echo "$MNT/upper/etc/config"
++		return 0
++	fi
++	if [ -f "$MNT/etc/config/network" ]; then
++		echo "$MNT/etc/config"
+ 		return 0
+ 	fi
+ 
+@@ -103,40 +150,48 @@ find_saved() {
+ }
+ 
+ restore_config() {
+-	local saved="$1"
++	local saved dir file
+ 
+-	log "настройки сети выглядят как стоковые ($DEFAULT_LAN) - ищу сохранённые на USB"
+ 	saved="$(find_saved || true)"
+ 	if [ -z "$saved" ]; then
+ 		log "сохранённых настроек на USB не найдено - оставляю как есть"
+ 		return 1
+ 	fi
+ 
+-	if ! saved_is_real "$saved"; then
++	if ! saved_is_real "$saved/network"; then
+ 		log "в сохранённом файле нет секции lte - это не пользовательский конфиг, не трогаю"
+ 		$UMOUNT_CMD "$MNT" >/dev/null 2>&1
+ 		return 1
+ 	fi
+ 
+-	cp "$saved" "$NETCONF.new" 2>/dev/null || {
+-		log "не удалось записать восстановленный конфиг"
+-		$UMOUNT_CMD "$MNT" >/dev/null 2>&1
+-		return 1
+-	}
+-	mv "$NETCONF.new" "$NETCONF" 2>/dev/null || {
+-		rm -f "$NETCONF.new" 2>/dev/null
+-		$UMOUNT_CMD "$MNT" >/dev/null 2>&1
+-		return 1
+-	}
++	for file in network firewall dhcp; do
++		case "$file" in
++			network) dst="$NETCONF" ;;
++			firewall) dst="$FIRECONF" ;;
++			dhcp) dst="$DHPCCONF" ;;
++		esac
++		[ -f "$saved/$file" ] || continue
++		# Восстанавливаем только если текущий файл - стоковый дефолт.
++		if ! is_stock "$file"; then
++			log "$file выглядит как пользовательский - не трогаю"
++			continue
++		fi
++		if cp "$saved/$file" "$dst.new" 2>/dev/null &&
++		   mv -f "$dst.new" "$dst" 2>/dev/null; then
++			log "восстановлен /etc/config/$file"
++		else
++			rm -f "$dst.new" 2>/dev/null
++			log "не удалось восстановить /etc/config/$file"
++		fi
++	done
+ 
+ 	# fstab тоже мог потеряться: без него extroot не поднимется.
+-	if [ -f "$MNT/upper/etc/config/fstab" ] && [ ! -f "$FSTAB" ]; then
+-		cp "$MNT/upper/etc/config/fstab" "$FSTAB" 2>/dev/null &&
++	if [ -f "$saved/fstab" ] && [ ! -f "$FSTAB" ]; then
++		cp "$saved/fstab" "$FSTAB" 2>/dev/null &&
+ 			log "восстановлен /etc/config/fstab - extroot заработает после перезагрузки"
+ 	fi
+ 
+ 	$UMOUNT_CMD "$MNT" >/dev/null 2>&1
+-	log "восстановлена конфигурация сети из сохранённой копии"
+ 	return 0
+ }
+ 
+@@ -144,8 +199,12 @@ start() {
+ 	local cur
+ 
+ 	cur="$(lan_ip)"
+-	[ "$cur" = "$DEFAULT_LAN" ] || return 0
++	if [ "$cur" != "$DEFAULT_LAN" ] && ! is_stock firewall && ! is_stock dhcp; then
++		# Ни сеть, ни файрвол, ни dhcp не выглядят стоковыми - не лезем.
++		return 0
++	fi
+ 
++	log "настройки выглядят как стоковые - ищу сохранённые на USB"
+ 	restore_config
+ 	return 0
+ }
+diff --git a/package/pejir-ota/root/lib/upgrade/keep.d/pejir-ota b/package/pejir-ota/root/lib/upgrade/keep.d/pejir-ota
+index b7e9dd2f..f1d64fda 100644
+--- a/package/pejir-ota/root/lib/upgrade/keep.d/pejir-ota
++++ b/package/pejir-ota/root/lib/upgrade/keep.d/pejir-ota
+@@ -12,7 +12,19 @@
+ # Отдельный /etc/sysupgrade.conf для этого не годится: он принадлежит
+ # пакету base-files, и apk отказывается перезаписывать чужой файл
+ # ("trying to overwrite etc/sysupgrade.conf owned by base-files").
++#
++# ПОЧЕМУ ТАК МНОГО. В .88 слетели именно пользовательские настройки сети:
++# LAN уехал на стоковый 192.168.1.1/24, интерфейсы lte и lte6 выпали
++# из зоны wan, на LTE/LTE6 пропал DHCP-сервер. Эти файлы принадлежат
++# стоковым пакетам (netifd, firewall4, dnsmasq), и их conffiles в
++# apk-базе не всегда попадают в бэкап - поэтому перечисляем явно.
+ 
++/etc/config/network
++/etc/config/firewall
++/etc/config/dhcp
++/etc/config/wireless
++/etc/config/system
++/etc/config/fstab
+ /etc/config/pejir_mwan
+ /etc/config/pejir_telegram
+ /etc/config/pejir_ota
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 09c4243a..e781fbda 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -270,6 +270,13 @@ run_locked() {
+ 	exec 9>"$LOCK_FILE" || return 1
+ 	flock -w 60 9 || return 1
+ 	"$@"
++	_rc=$?
++	# Замок отпускаем СРАЗУ. Раньше дескриптор 9 оставался открытым,
++	# и любой дочерний процесс (например надзиратель SSH-туннеля) наследовал
++	# его - тогда flock держался вечно, и любая следующая «опасная» команда
++	# ждала 60 секунд: бот выглядел мёртвым.
++	exec 9>&-
++	return $_rc
+ }
+ 
+ # Ответ на команду: результат системного helper'а уходит в чат.
+@@ -608,22 +615,18 @@ exec_command() {
+ 				tg_send "Нужен защитный код (последнее слово команды)."
+ 				return 0
+ 			fi
+-			_out="$(run_locked "$TUNNEL_BIN" "$_sub" 2>&1)"
+ 			case "$_sub" in
+ 			start)
+-				_port="$(printf '%s\n' "$_out" | sed -n 's/^port=//p' | head -1)"
+-				_host="$(printf '%s\n' "$_out" | sed -n 's/^host=//p' | head -1)"
+-				_svc="$(printf '%s\n' "$_out" | sed -n 's/^service=//p' | head -1)"
+-				if [ -n "$_port" ]; then
+-					tg_send "Туннель поднят через ${_svc:-сервис}."
+-					tg_send "Подключение: ssh -p ${_port} root@${_host}"
+-					_pub="$("$TUNNEL_BIN" pubkey 2>/dev/null | head -1)"
+-					[ -n "$_pub" ] && tg_send "Публичный ключ роутера (на случай, если сервис его попросит): ${_pub}"
+-				else
+-					tg_send "Туннель не поднялся: ${_out:-нет ответа}"
+-				fi
++				# Поднимаем в фоне: ждать порт здесь нельзя - цикл моста
++				# однопоточный, и пока ждём, бот не отвечает ни на что.
++				# Порт придёт отдельным сообщением из цикла (cmd_tunnel_report).
++				run_locked "$TUNNEL_BIN" start >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 &
++				tg_send "Поднимаю SSH-туннель. Порт и команду подключения пришлю через несколько секунд."
++				_pub="$("$TUNNEL_BIN" pubkey 2>/dev/null | head -1)"
++				[ -n "$_pub" ] && tg_send "Публичный ключ роутера (на случай, если сервис его попросит): ${_pub}"
+ 				;;
+-			*)
++			stop)
++				_out="$(run_locked "$TUNNEL_BIN" stop 2>&1)"
+ 				tg_send "${_out:-туннель остановлен}"
+ 				;;
+ 			esac
+@@ -799,6 +802,29 @@ cmd_events() {
+ 	return 0
+ }
+ 
++# Порт туннеля мог появиться или смениться (сервис переподключился) -
++# сообщаем об этом в чат. Тогда команда /tunnel start отвечает сразу, а
++# параметры туннеля приходят отдельным сообщением.
++cmd_tunnel_report() {
++	[ -x "$TUNNEL_BIN" ] || return 0
++
++	_st="$("$TUNNEL_BIN" status 2>/dev/null)"
++	_port="$(printf '%s\n' "$_st" | sed -n 's/^port=//p' | head -1)"
++	[ -n "$_port" ] || return 0
++
++	_last="$(cat "$STATE_DIR/tg-tunnel-port" 2>/dev/null)"
++	[ "$_port" = "$_last" ] && return 0
++
++	mkdir -p "$STATE_DIR" 2>/dev/null
++	printf '%s\n' "$_port" >"$STATE_DIR/tg-tunnel-port" 2>/dev/null
++
++	_host="$(printf '%s\n' "$_st" | sed -n 's/^host=//p' | head -1)"
++	_svc="$(printf '%s\n' "$_st" | sed -n 's/^service=//p' | head -1)"
++
++	tg_send "Туннель поднят через ${_svc:-сервис}."
++	tg_send "Подключение: ssh -p ${_port} root@${_host}"
++}
++
+ cmd_watch() {
+ 	_interval="$(cfg interval)"
+ 	case "$_interval" in ''|*[!0-9]*) _interval=60 ;; esac
+@@ -816,6 +842,7 @@ cmd_watch() {
+ 		cmd_forward >/dev/null 2>&1
+ 		cmd_commands >/dev/null 2>&1
+ 		cmd_events >/dev/null 2>&1
++		cmd_tunnel_report >/dev/null 2>&1
+ 		sleep "$_interval"
+ 	done
+ }
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index 9ee09917..6132198d 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -22,6 +22,11 @@
+ 
+ set -u
+ 
++# Наследуемый от бота дескриптор 9 держит его flock - закрываем,
++# чтобы надзиратель туннеля не удерживал замок бота (тогда бот перестаёт
++# отвечать на опасные команды).
++exec 9>&- 2>/dev/null || true
++
+ TUN_DIR="${PEJIR_TUN_DIR:-/etc/pejir/tunnel}"
+ KEY="${PEJIR_TUN_KEY:-$TUN_DIR/id_dropbear}"
+ STATE="${PEJIR_TUN_STATE:-$TUN_DIR/state}"
+-- 
+2.39.5
+

@@ -1,0 +1,1 @@
+config zone\n\toption name 'wan'\n\tlist network 'lte'\n

@@ -1,0 +1,2 @@
+config interface 'lan'
+	option ipaddr '10.0.0.1'
