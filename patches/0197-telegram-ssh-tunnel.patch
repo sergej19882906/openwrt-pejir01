@@ -1,0 +1,500 @@
+From 7f8bd498e945b488795683ee63f6397979b56ed2 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Fri, 04 Dec 2026 17:19:32 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6IFNTSC3RgtGD0L3QvdC10LvRjCDQvdCw0YDRg9C2?=
+ =?utf-8?b?0YMg0L/QviDQutC+0LzQsNC90LTQtSDQuNC3INGH0LDRgtCw?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Раньше доступ к роутеру давал туннель, поднятый с телефона:
+`ssh -R 0:<IP>:22 ssh.localhost.run`. Теперь то же умеет делать сам
+роутер, а бот присылает в чат данные туннеля - сервис, хост, порт и
+команду подключения.
+
+В образе уже есть dropbear с клиентом dbclient (опции DBCLIENT и
+CLI_REMOTETCPFWD включены по умолчанию), поэтому ничего дописывать в
+образ не пришлось.
+
+Добавлено:
+
+  * /usr/libexec/pejir-tunnel - helper: генерация ключа, разбор ответа
+    сервиса (serveo: "Forwarding remote port N"; localhost.run:
+    "forwarded from tcp://host:port"), подъём и остановка туннеля,
+    состояние;
+  * /etc/init.d/pejir-tunnel - надзиратель: держит соединение живым
+    (у serveo и localhost.run выданный порт живёт недолго, поэтому при
+    обрыве туннель поднимается заново, а порт обновляется);
+  * /etc/config/pejir_tunnel - conffile: сервис, пользователь, порт для
+    пробрасывания, автозапуск;
+  * команды в боте: /tunnel start|stop|status|key. Опасные (start, stop)
+    требуют защитный код, как и /reboot.
+
+Ключ генерирует сам роутер (dropbearkey, ed25519) и хранит в
+/etc/pejir/tunnel; публичный ключ бот присылает в чат - приватный в чат
+не попадает никогда.
+---
+ package/pejir-telegram/Makefile               |   7 +-
+ .../root/etc/config/pejir_tunnel              |  11 +
+ .../root/etc/init.d/pejir-tunnel              |  23 ++
+ .../pejir-telegram/root/usr/libexec/pejir-tg  |  55 +++-
+ .../root/usr/libexec/pejir-tunnel             | 286 ++++++++++++++++++
+ 5 files changed, 380 insertions(+), 2 deletions(-)
+ create mode 100644 package/pejir-telegram/root/etc/config/pejir_tunnel
+ create mode 100644 package/pejir-telegram/root/etc/init.d/pejir-tunnel
+ create mode 100755 package/pejir-telegram/root/usr/libexec/pejir-tunnel
+
+diff --git a/package/pejir-telegram/Makefile b/package/pejir-telegram/Makefile
+index 4a2b8aa7..e70df1b1 100644
+--- a/package/pejir-telegram/Makefile
++++ b/package/pejir-telegram/Makefile
+@@ -16,7 +16,8 @@ endef
+ define Package/pejir-telegram/description
+   Forwards every incoming SMS to a Telegram chat (sender, date, text) and
+   accepts commands from that chat: /sms <number> <text>, /status, /reboot,
+-  /chatid, /help. The chat ID and the bot token are stored in the uci
++  /chatid, /help. It can also raise a reverse SSH tunnel to the outside
++  (/tunnel start) and report the port to connect to. The chat ID and the bot token are stored in the uci
+   config pejir_telegram and can be filled in from the LuCI SMS page.
+   Only commands from the configured chat are executed, and commands older
+   than 10 minutes are ignored (otherwise a whole offline queue of /reboot
+@@ -37,14 +38,18 @@ define Package/pejir-telegram/install
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-sys $(1)/usr/libexec/pejir-sys
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-tg-send $(1)/usr/libexec/pejir-tg-send
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-tg-events $(1)/usr/libexec/pejir-tg-events
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-tunnel $(1)/usr/libexec/pejir-tunnel
++	$(INSTALL_BIN) ./root/etc/init.d/pejir-tunnel $(1)/etc/init.d/pejir-tunnel
+ 	$(INSTALL_DIR) $(1)/etc/uci-defaults
+ 	$(INSTALL_BIN) ./root/etc/uci-defaults/49-pejir-tg-events $(1)/etc/uci-defaults/49-pejir-tg-events
+ 	$(INSTALL_DIR) $(1)/etc/config
+ 	$(INSTALL_CONF) ./root/etc/config/pejir_telegram $(1)/etc/config/pejir_telegram
++	$(INSTALL_CONF) ./root/etc/config/pejir_tunnel $(1)/etc/config/pejir_tunnel
+ endef
+ 
+ define Package/pejir-telegram/conffiles
+ /etc/config/pejir_telegram
++/etc/config/pejir_tunnel
+ endef
+ 
+ $(eval $(call BuildPackage,pejir-telegram))
+diff --git a/package/pejir-telegram/root/etc/config/pejir_tunnel b/package/pejir-telegram/root/etc/config/pejir_tunnel
+new file mode 100644
+index 00000000..4381f2ed
+--- /dev/null
++++ b/package/pejir-telegram/root/etc/config/pejir_tunnel
+@@ -0,0 +1,11 @@
++# Настройки SSH-туннеля, которым роутер подключается наружу.
++#
++# service  - внешний SSH-сервис (serveo.net или ssh.localhost.run);
++# user     - имя пользователя на сервисе (пусто - не задавать);
++# port     - какой порт роутера пробрасываем (22 = SSH самого роутера);
++# autostart - поднимать туннель при старте прошивки (0/1).
++config pejir_tunnel 'main'
++	option service 'serveo.net'
++	option user ''
++	option port '22'
++	option autostart '0'
+diff --git a/package/pejir-telegram/root/etc/init.d/pejir-tunnel b/package/pejir-telegram/root/etc/init.d/pejir-tunnel
+new file mode 100644
+index 00000000..1dbcbee6
+--- /dev/null
++++ b/package/pejir-telegram/root/etc/init.d/pejir-tunnel
+@@ -0,0 +1,23 @@
++#!/bin/sh /etc/rc.common
++# Надзиратель SSH-туннеля: держит соединение с внешним сервисом живым.
++# Сам туннель поднимает helper pejir-tunnel (daemon), а этот скрипт его
++# запускает и останавливает.
++
++START=95
++STOP=10
++
++TUN_DIR=/etc/pejir/tunnel
++PIDFILE=/var/run/pejir-tunnel.pid
++
++start_service() {
++	mkdir -p "$TUN_DIR" 2>/dev/null
++	/usr/libexec/pejir-tunnel daemon >>"$TUN_DIR/log" 2>&1 </dev/null &
++	echo $! >"$PIDFILE"
++}
++
++stop_service() {
++	[ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null
++	rm -f "$PIDFILE" 2>/dev/null
++	[ -f "$TUN_DIR/dbclient.pid" ] && kill "$(cat "$TUN_DIR/dbclient.pid")" 2>/dev/null
++	rm -f "$TUN_DIR/dbclient.pid" 2>/dev/null
++}
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 2f8b85bb..09c4243a 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -48,6 +48,8 @@ SYS_BIN="${PEJIR_TG_SYS:-/usr/libexec/pejir-sys}"
+ SEND_BIN="${PEJIR_TG_SEND:-/usr/libexec/pejir-tg-send}"
+ # Хелпер оповещений: печатает ТОЛЬКО изменения состояния.
+ EVENTS_BIN="${PEJIR_TG_EVENTS:-/usr/libexec/pejir-tg-events}"
++# Хелпер SSH-туннеля: поднимает туннель наружу и отдаёт его параметры.
++TUNNEL_BIN="${PEJIR_TUN_BIN:-/usr/libexec/pejir-tunnel}"
+ LOCK_FILE="${PEJIR_TG_LOCK:-/tmp/pejir-tg.lock}"
+ 
+ cfg() {
+@@ -400,7 +402,7 @@ status_text() {
+ }
+ 
+ help_text() {
+-	printf 'Команды:\n/status - состояние модема\n/modem - подробно о модеме (сеть, диапазон, SINR)\n/signal - уровень сигнала\n/uptime - время работы и память\n/battery - заряд батареи\n/mwan - состояние multi-WAN\n/extroot - флешка и внешний overlay\n/disk - свободное место и swap\n/net - адреса и маршруты\n/ping <хост> - проверить доступность узла\n/traceroute <хост> - путь до узла\n/dns <имя> - разрешить имя\n/log [N] - последние N строк журнала\n/led <имя> <цвет> - индикаторы (например /led 2 g)\n/led off - погасить все\n/sms list [N] - последние входящие SMS\n/sms <номер> <текст> <код> - отправить SMS\n/wifi status - состояние Wi-Fi\n/wifi radio <radio0> on|off <код> - выключить радио\n/wifi ssid <имя> on|off <код> - выключить сеть\n/lte status - состояние LTE\n/lte apn <apn> <код> - сменить APN и перезапустить LTE\n/lte restart <код> - перезапустить LTE\n/file <путь> <код> - прислать файл (из /tmp и /www)\n/backup <код> - прислать резервную копию настроек\n/web <url> <код> - прислать страницу\n/reboot <код> - перезагрузить роутер\n/chatid - показать ID этого чата\n/help - эта справка\n\nОпасные команды требуют защитный код последним словом.'
++	printf 'Команды:\n/status - состояние модема\n/modem - подробно о модеме (сеть, диапазон, SINR)\n/signal - уровень сигнала\n/uptime - время работы и память\n/battery - заряд батареи\n/mwan - состояние multi-WAN\n/extroot - флешка и внешний overlay\n/disk - свободное место и swap\n/net - адреса и маршруты\n/ping <хост> - проверить доступность узла\n/traceroute <хост> - путь до узла\n/dns <имя> - разрешить имя\n/log [N] - последние N строк журнала\n/led <имя> <цвет> - индикаторы (например /led 2 g)\n/led off - погасить все\n/sms list [N] - последние входящие SMS\n/sms <номер> <текст> <код> - отправить SMS\n/wifi status - состояние Wi-Fi\n/wifi radio <radio0> on|off <код> - выключить радио\n/wifi ssid <имя> on|off <код> - выключить сеть\n/lte status - состояние LTE\n/lte apn <apn> <код> - сменить APN и перезапустить LTE\n/lte restart <код> - перезапустить LTE\n/file <путь> <код> - прислать файл (из /tmp и /www)\n/backup <код> - прислать резервную копию настроек\n/tunnel start <код> - поднять SSH-туннель наружу (в чат придёт порт и команда подключения)\n/tunnel status - состояние туннеля\n/tunnel stop <код> - остановить туннель\n/tunnel key - публичный ключ роутера\n/web <url> <код> - прислать страницу\n/reboot <код> - перезагрузить роутер\n/chatid - показать ID этого чата\n/help - эта справка\n\nОпасные команды требуют защитный код последним словом.'
+ }
+ 
+ # Выполнить команду из чата. $1 - текст команды, $2 - chat id.
+@@ -588,6 +590,57 @@ exec_command() {
+ 			tg_send "Нет помощника отправки SMS"
+ 		fi
+ 		;;
++	/tunnel*)
++		if [ "$(cfg commands)" != "1" ]; then
++			tg_send "Команды выключены - включите их на странице SMS."
++			return 0
++		fi
++		_rest="${_cmd#* }"
++		[ "$_rest" = "$_cmd" ] && _rest=""
++		_sub="${_rest%% *}"
++		[ -n "$_sub" ] || _sub="status"
++		case "$_sub" in
++		status)
++			reply_sys "$TUNNEL_BIN" status
++			;;
++		start|stop)
++			if ! protect_ok "$_cmd"; then
++				tg_send "Нужен защитный код (последнее слово команды)."
++				return 0
++			fi
++			_out="$(run_locked "$TUNNEL_BIN" "$_sub" 2>&1)"
++			case "$_sub" in
++			start)
++				_port="$(printf '%s\n' "$_out" | sed -n 's/^port=//p' | head -1)"
++				_host="$(printf '%s\n' "$_out" | sed -n 's/^host=//p' | head -1)"
++				_svc="$(printf '%s\n' "$_out" | sed -n 's/^service=//p' | head -1)"
++				if [ -n "$_port" ]; then
++					tg_send "Туннель поднят через ${_svc:-сервис}."
++					tg_send "Подключение: ssh -p ${_port} root@${_host}"
++					_pub="$("$TUNNEL_BIN" pubkey 2>/dev/null | head -1)"
++					[ -n "$_pub" ] && tg_send "Публичный ключ роутера (на случай, если сервис его попросит): ${_pub}"
++				else
++					tg_send "Туннель не поднялся: ${_out:-нет ответа}"
++				fi
++				;;
++			*)
++				tg_send "${_out:-туннель остановлен}"
++				;;
++			esac
++			;;
++		key)
++			_pub="$("$TUNNEL_BIN" pubkey 2>/dev/null | head -1)"
++			if [ -n "$_pub" ]; then
++				tg_send "Публичный ключ роутера: ${_pub}"
++			else
++				tg_send "Ключа на роутере пока нет (создастся при первом /tunnel start)."
++			fi
++			;;
++		*)
++			tg_send "Формат: /tunnel start|stop|status|key"
++			;;
++		esac
++		;;
+ 	/reboot*)
+ 		if [ "$(cfg commands)" != "1" ]; then
+ 			tg_send "Команды выключены - включите их на странице SMS."
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+new file mode 100755
+index 00000000..9ee09917
+--- /dev/null
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -0,0 +1,286 @@
++#!/bin/sh
++# SSH-туннель с роутера наружу (reverse) для Telegram-моста PEJIR01.
++#
++# Раньше доступ к роутеру давал туннель, поднятый с телефона:
++#   ssh -R 0:<IP>:22 ssh.localhost.run
++# Теперь то же самое умеет делать сам роутер: dbclient подключается к
++# внешнему SSH-сервису и пробрасывает порт 22 самого роутера на него.
++# Сервис выдаёт случайный порт - мы его разбираем из ответа и отдаём
++# в чат (хост, порт, команда подключения).
++#
++# Подкоманды:
++#   keygen           создать ключ (если нет) и напечатать публичный;
++#   pubkey           напечатать публичный ключ;
++#   parse <файл>     разобрать ответ сервиса: печатает "хост порт";
++#   daemon           надзиратель: держит туннель живым (его запускает
++#                    init-скрипт);
++#   start [сервис]   поднять туннель и напечатать состояние;
++#   stop             остановить туннель;
++#   status           состояние туннеля.
++#
++# Пути переопределяются переменными окружения - только для тестов.
++
++set -u
++
++TUN_DIR="${PEJIR_TUN_DIR:-/etc/pejir/tunnel}"
++KEY="${PEJIR_TUN_KEY:-$TUN_DIR/id_dropbear}"
++STATE="${PEJIR_TUN_STATE:-$TUN_DIR/state}"
++LOG="${PEJIR_TUN_LOG:-$TUN_DIR/log}"
++INIT="${PEJIR_TUN_INIT:-/etc/init.d/pejir-tunnel}"
++DBCLIENT="${PEJIR_TUN_DBCLIENT:-dbclient}"
++KEYGEN="${PEJIR_TUN_KEYGEN:-dropbearkey}"
++CONF_FILE="${PEJIR_TUN_CONF:-/etc/config/pejir_tunnel}"
++
++# Сколько ждём ответа сервиса с портом, секунд.
++WAIT_PORT="${PEJIR_TUN_WAIT:-25}"
++# Порт, который пробрасываем (SSH самого роутера).
++TUN_PORT="${PEJIR_TUN_PORT:-22}"
++
++cfg() {
++	if [ -n "$CONF_FILE" ] && [ -f "$CONF_FILE" ]; then
++		sed -n "s/^$1=//p" "$CONF_FILE" 2>/dev/null | head -1
++		return 0
++	fi
++	uci -q get "pejir_tunnel.main.$1" 2>/dev/null
++}
++
++log() {
++	printf '%s\n' "$*" >> "$LOG" 2>/dev/null || true
++}
++
++# --- ключ -------------------------------------------------------------------
++
++# Публичный ключ в формате OpenSSH (его можно положить в authorized_keys).
++pubkey() {
++	[ -f "$KEY" ] || return 1
++	"$KEYGEN" -y -f "$KEY" 2>/dev/null
++}
++
++keygen() {
++	if [ -f "$KEY" ]; then
++		pubkey
++		return 0
++	fi
++	mkdir -p "$(dirname "$KEY")" 2>/dev/null
++	chmod 700 "$(dirname "$KEY")" 2>/dev/null
++	# ed25519 - быстрый на MIPS; ключ только для аутентификации на
++	# внешнем сервисе, шифровать им трафик до роутера не нужно.
++	"$KEYGEN" -t ed25519 -s 256 -f "$KEY" >/dev/null 2>&1 || \
++		"$KEYGEN" -t rsa -s 2048 -f "$KEY" >/dev/null 2>&1 || {
++		echo "не удалось создать ключ" >&2
++		return 1
++	}
++	chmod 600 "$KEY" 2>/dev/null
++	pubkey
++}
++
++# --- разбор ответа сервиса --------------------------------------------------
++
++# Печатает "хост порт". Хост - имя, к которому подключаться.
++parse_banner() {
++	_f="${1:-}"
++	[ -f "$_f" ] || return 1
++
++	# localhost.run: "forwarded from tcp://xxxx.localthunder.io:42123"
++	_h="$(sed -n 's|.*forwarded from tcp://\([^ :]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++	_p="$(sed -n 's|.*forwarded from tcp://[^ :]*:\([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++
++	# telebit и подобные: "remote port at tcp://x.telebit.io:1234"
++	if [ -z "$_h" ]; then
++		_h="$(sed -n 's|.*[Rr]emote port at tcp://\([^ :]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++	fi
++	if [ -z "$_p" ]; then
++		_p="$(sed -n 's|.*[Rr]emote port at tcp://[^ :]*:\([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++	fi
++
++	# serveo: "Forwarding remote port 42123"
++	if [ -z "$_p" ]; then
++		_p="$(sed -n 's|.*Forwarding remote port \([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++	fi
++
++	# общий вид: "remote port at tcp://host:port" / "listening on port N"
++	if [ -z "$_p" ]; then
++		_p="$(sed -n 's|.*[Rr]emote port.*[ :t]\([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++	fi
++	if [ -z "$_p" ]; then
++		_p="$(sed -n 's|.*listening on port \([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++	fi
++
++	[ -n "$_p" ] || return 1
++	[ -n "$_h" ] || _h="$(cfg service)"
++	[ -n "$_h" ] || _h="serveo.net"
++	printf '%s %s\n' "$_h" "$_p"
++	return 0
++}
++
++# --- состояние --------------------------------------------------------------
++
++state_get() {
++	[ -f "$STATE" ] || return 1
++	sed -n "s/^$1=//p" "$STATE" 2>/dev/null | head -1
++}
++
++# state_write <service> <host> <port> <since> <pid>
++state_write() {
++	_mkdir="$(dirname "$STATE")"
++	mkdir -p "$_mkdir" 2>/dev/null
++	{
++		echo "service=$1"
++		echo "host=$2"
++		echo "port=$3"
++		echo "since=$4"
++		echo "pid=$5"
++	} > "$STATE" 2>/dev/null
++}
++
++state_clear() {
++	rm -f "$STATE" 2>/dev/null
++}
++
++# --- надзиратель ------------------------------------------------------------
++
++# Держит туннель живым: как только сервис рвёт соединение (у serveo и
++# localhost.run порт живёт недолго) - поднимаем новое соединение и
++# обновляем порт.
++cmd_daemon() {
++	_svc="${1:-}"
++	[ -n "$_svc" ] || _svc="$(cfg service)"
++	[ -n "$_svc" ] || _svc="serveo.net"
++	_port="$(cfg port)"
++	case "$_port" in ''|*[!0-9]*) _port="$TUN_PORT" ;; esac
++	_user="$(cfg user)"
++
++	mkdir -p "$TUN_DIR" 2>/dev/null
++	keygen >/dev/null 2>&1
++
++	while :; do
++		_out="$TUN_DIR/out"
++		: > "$_out" 2>/dev/null
++		log "туннель: подключаюсь к $_svc (порт $_port)"
++
++		(
++			if [ -n "$_user" ]; then
++				"$DBCLIENT" -i "$KEY" -N -l "$_user" \
++					-R "0:127.0.0.1:$_port" "$_svc" >> "$_out" 2>&1 &
++			else
++				"$DBCLIENT" -i "$KEY" -N \
++					-R "0:127.0.0.1:$_port" "$_svc" >> "$_out" 2>&1 &
++			fi
++			echo $! > "$TUN_DIR/dbclient.pid"
++			wait $!
++		) </dev/null &
++
++		_runner=$!
++
++		# Ждём, пока сервис напишет, какой порт он выдал.
++		_i=0
++		while [ "$_i" -lt "$WAIT_PORT" ]; do
++			if _parsed="$(parse_banner "$_out" 2>/dev/null)"; then
++				_h="$(printf '%s' "$_parsed" | cut -d' ' -f1)"
++				_p="$(printf '%s' "$_parsed" | cut -d' ' -f2)"
++				state_write "$_svc" "$_h" "$_p" "$(date +%s)" \
++					"$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)"
++				log "туннель: порт $_p на $_h"
++				break
++			fi
++			sleep 1
++			_i=$((_i + 1))
++		done
++
++		# Ждём обрыва соединения - сервис сам его закроет.
++		wait "$_runner" 2>/dev/null
++		log "туннель: соединение закрыто, поднимаю заново"
++		sleep 5
++	done
++}
++
++# --- команды ----------------------------------------------------------------
++
++cmd_start() {
++	_svc="${1:-}"
++	[ -n "$_svc" ] || _svc="$(cfg service)"
++	[ -n "$_svc" ] || _svc="serveo.net"
++
++	if [ ! -f "$KEY" ]; then
++		keygen >/dev/null 2>&1 || {
++			echo "не удалось создать ключ для туннеля"
++			return 1
++		}
++	fi
++
++	# Старый туннель - в сторону.
++	"$INIT" stop >/dev/null 2>&1
++	state_clear
++
++	"$INIT" start >/dev/null 2>&1
++
++	_i=0
++	while [ "$_i" -lt "$WAIT_PORT" ]; do
++		_p="$(state_get port)"
++		[ -n "$_p" ] && break
++		sleep 1
++		_i=$((_i + 1))
++	done
++
++	_p="$(state_get port)"
++	if [ -z "$_p" ]; then
++		echo "туннель не поднялся за $WAIT_PORT с (сервис $_svc)"
++		_tail_log
++		return 1
++	fi
++
++	_h="$(state_get host)"
++	[ -n "$_h" ] || _h="$_svc"
++	echo "service=$_svc"
++	echo "host=$_h"
++	echo "port=$_p"
++	echo "since=$(state_get since)"
++	return 0
++}
++
++cmd_stop() {
++	"$INIT" stop >/dev/null 2>&1
++	_pid="$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)"
++	[ -n "$_pid" ] && kill "$_pid" 2>/dev/null
++	rm -f "$TUN_DIR/dbclient.pid" 2>/dev/null
++	state_clear
++	echo "туннель остановлен"
++	return 0
++}
++
++cmd_status() {
++	_p="$(state_get port)"
++	if [ -z "$_p" ]; then
++		echo "туннель не поднят"
++		return 1
++	fi
++	_pid="$(state_get pid)"
++	if [ -n "$_pid" ] && [ ! -d "/proc/$_pid" ]; then
++		echo "туннель не поднят (процесс $_pid не жив)"
++		return 1
++	fi
++	echo "service=$(state_get service)"
++	echo "host=$(state_get host)"
++	echo "port=$_p"
++	echo "since=$(state_get since)"
++	return 0
++}
++
++_tail_log() {
++	[ -f "$LOG" ] || return 0
++	tail -n 12 "$LOG" 2>/dev/null | sed 's/^/  /'
++}
++
++case "${1:-}" in
++keygen) keygen ;;
++pubkey) pubkey ;;
++parse) shift; parse_banner "$@" ;;
++daemon) shift; cmd_daemon "$@" ;;
++start) shift; cmd_start "$@" ;;
++stop) cmd_stop ;;
++status) cmd_status ;;
++*)
++	echo "usage: $0 {keygen|pubkey|parse <файл>|daemon|start [сервис]|stop|status}" >&2
++	exit 2
++	;;
++esac
+-- 
+2.39.5
+
