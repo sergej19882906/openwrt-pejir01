@@ -48,7 +48,7 @@ for f in "$SAVE" "$RESTORE" "$GUARD" "$KEEP" "$TG"; do
 	[ -f "$f" ] || { echo "FAIL: нет файла $f"; exit 1; }
 done
 
-WORK="\${PEJIR_RESTORE_TEST:-/tmp/pejir-restore-test}"
+WORK="${PEJIR_RESTORE_TEST:-/tmp/pejir-restore-test}"
 rm -rf "$WORK"
 mkdir -p "$WORK/bin" "$WORK/config" "$WORK/backup"
 
