@@ -1,1 +1,0 @@
-config dhcp 'lte'\n\toption interface 'lte'\n
