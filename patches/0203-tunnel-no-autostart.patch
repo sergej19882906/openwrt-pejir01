@@ -1,0 +1,144 @@
+From 4de60dded8b68e5ba56ca6343af67add5b1620c9 Mon Sep 17 00:00:00 2001
+From: pejir <pejir@local>
+Date: Sat, 05 Dec 2026 23:16:39 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INGC0YPQvdC90LXQu9GMINC90LUg0L/QvtC00L3Q?=
+ =?utf-8?b?uNC80LDQtdGC0YHRjyDRgdCw0LwsINC60LvRjtGHINGA0LDQt9Cx0LjRgNCw0LXR?=
+ =?utf-8?b?gtGB0Y8g0L/RgNCw0LLQuNC70YzQvdC+ICjQv9Cw0YLRhyAwMjAzKQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Туннель больше не лезет наружу сам: init-скрипт поднимает
+надзиратель только если лежит метка /etc/pejir/tunnel/wanted.
+Метку создаёт /tunnel start и снимает /tunnel stop - так туннель живёт
+ровно пока его просили, а после перезагрузки сам не возвращается.
+Опция autostart из конфига убрана: она ничего не делала и только
+вводила в заблуждение (казалось, что автозапуск выключен, а
+надзиратель стартовал всегда).
+
+Починка /tunnel key: остаток команды для "/tunnel key" равен
+"key", и команда без ключа уходила в ветку addkey. Теперь аргумент
+берётся только из того, что идёт после "key ", а команда без
+аргумента показывает публичный ключ роутера, как и раньше.
+---
+ .../root/etc/config/pejir_tunnel              |  5 +++--
+ .../root/etc/init.d/pejir-tunnel              | 19 +++++++++++++++++--
+ .../pejir-telegram/root/usr/libexec/pejir-tg  |  9 ++++++++-
+ .../root/usr/libexec/pejir-tunnel             | 12 ++++++++++++
+ 4 files changed, 40 insertions(+), 5 deletions(-)
+
+diff --git a/package/pejir-telegram/root/etc/config/pejir_tunnel b/package/pejir-telegram/root/etc/config/pejir_tunnel
+index 396d622d..355a730f 100644
+--- a/package/pejir-telegram/root/etc/config/pejir_tunnel
++++ b/package/pejir-telegram/root/etc/config/pejir_tunnel
+@@ -3,9 +3,10 @@
+ # service  - внешний SSH-сервис (serveo.net или ssh.localhost.run);
+ # user     - имя пользователя на сервисе (пусто - не задавать);
+ # port     - какой порт роутера пробрасываем (22 = SSH самого роутера);
+-# autostart - поднимать туннель при старте прошивки (0/1).
++#
++# Туннель НЕ поднимается автоматически при загрузке прошивки:
++# он живёт только пока его запросили командой /tunnel start.
+ config pejir_tunnel 'main'
+ 	option service 'localhost.run'
+ 	option user ''
+ 	option port '22'
+-	option autostart '0'
+diff --git a/package/pejir-telegram/root/etc/init.d/pejir-tunnel b/package/pejir-telegram/root/etc/init.d/pejir-tunnel
+index bdd88f04..9226432e 100644
+--- a/package/pejir-telegram/root/etc/init.d/pejir-tunnel
++++ b/package/pejir-telegram/root/etc/init.d/pejir-tunnel
+@@ -1,7 +1,15 @@
+ #!/bin/sh /etc/rc.common
+ # Надзиратель SSH-туннеля: держит соединение с внешним сервисом живым.
+-# Сам туннель поднимает helper pejir-tunnel (daemon), а этот скрипт его
+-# запускает и останавливает.
++#
++# ВАЖНО: туннель НЕ поднимается сам при загрузке прошивки. Надзиратель
++# стартует только по явной команде (/tunnel start в чате или
++# /etc/init.d/pejir-tunnel start в консоли) и держит соединение, пока
++# живёт. При старте прошивки туннель не появляется - иначе роутер сам
++# ходит наружу без спроса.
++#
++# Состояние хранится в /etc/pejir/tunnel: если там лежит файл
++# "wanted", туннель нужен (его подняли вручную) - и только тогда
++# надзиратель стартует вместе с системой.
+ #
+ # В OpenWrt функция start_service() вызывается ТОЛЬКО при USE_PROCD=1,
+ # иначе rc.common выполняет собственный пустой start().
+@@ -11,8 +19,15 @@ STOP=10
+ USE_PROCD=1
+ 
+ TUN_DIR=/etc/pejir/tunnel
++WANTED="$TUN_DIR/wanted"
+ 
+ start_service() {
++	# Туннель поднимается только если его явно запросили: без файла
++	# "wanted" стартуем с прошивкой не должны.
++	if [ ! -f "$WANTED" ]; then
++		return 0
++	fi
++
+ 	mkdir -p "$TUN_DIR" 2>/dev/null
+ 	procd_open_instance
+ 	procd_set_param command /usr/libexec/pejir-tunnel daemon
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 9138e19c..4a832379 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -822,7 +822,14 @@ exec_command() {
+ 			# С ключом - добавляем его в список доверенных (вход без
+ 			# пароля). Без ключа - показываем публичный ключ роутера.
+ 			_pub="$("$TUNNEL_BIN" pubkey 2>/dev/null | grep -m1 '^ssh-')"
+-			if [ -n "$_rest" ]; then
++			# Аргумент - только то, что идёт после "key ". Сам остаток
++			# команды для "/tunnel key" равен "key", и без такой проверки
++			# команда без ключа уходила бы в ветку addkey.
++			_arg=""
++			case "$_rest" in
++			"key "*) _arg="${_rest#key }" ;;
++			esac
++			if [ -n "$_arg" ]; then
+ 				# Команда с ключом требует защитного кода. Ключ берём из
+ 				# команды БЕЗ кода - иначе код попадёт в сам ключ и тот
+ 				# перестанет быть ключом.
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index 03c543e7..0fb3e709 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -37,6 +37,9 @@ KEY="${PEJIR_TUN_KEY:-$TUN_DIR/id_dropbear}"
+ STATE="${PEJIR_TUN_STATE:-$TUN_DIR/state}"
+ LOG="${PEJIR_TUN_LOG:-$TUN_DIR/log}"
+ INIT="${PEJIR_TUN_INIT:-/etc/init.d/pejir-tunnel}"
++# Метка "туннель нужен": без неё init-скрипт при загрузке
++# прошивки надзиратель не поднимает.
++WANTED="${PEJIR_TUN_WANTED:-$TUN_DIR/wanted}"
+ DBCLIENT="${PEJIR_TUN_DBCLIENT:-dbclient}"
+ KEYGEN="${PEJIR_TUN_KEYGEN:-dropbearkey}"
+ CONF_FILE="${PEJIR_TUN_CONF:-/etc/config/pejir_tunnel}"
+@@ -310,6 +313,12 @@ cmd_start() {
+ 	"$INIT" stop >/dev/null 2>&1
+ 	state_clear
+ 
++	# Метка "туннель нужен": без неё init-скрипт при загрузке
++	# прошивки надзиратель не поднимает - туннель живёт только
++	# пока его запросили.
++	mkdir -p "$TUN_DIR" 2>/dev/null
++	: > "$WANTED" 2>/dev/null
++
+ 	"$INIT" start >/dev/null 2>&1
+ 
+ 	_i=0
+@@ -342,6 +351,9 @@ cmd_stop() {
+ 	[ -n "$_pid" ] && kill "$_pid" 2>/dev/null
+ 	rm -f "$TUN_DIR/dbclient.pid" 2>/dev/null
+ 	state_clear
++	# Метку снимаем: туннель больше не нужен, и при следующей
++	# загрузке прошивки надзиратель сам не поднимется.
++	rm -f "$WANTED" 2>/dev/null
+ 	echo "туннель остановлен"
+ 	return 0
+ }
+-- 
+2.39.5
+

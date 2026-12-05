@@ -191,6 +191,8 @@ jobs:
           sh tests/test-telegram-tunnel-service.sh
           sh tests/test-bot-ota-reset.sh
           sh tests/test-bot-format.sh
+          sh tests/test-tunnel-no-autostart.sh
+          sh tests/test-bot-long-help.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

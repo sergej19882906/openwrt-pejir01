@@ -1,0 +1,439 @@
+From a2b5c8600ebadcaffb7592d63e100d8aa5f7c13b Mon Sep 17 00:00:00 2001
+From: pejir <pejir@local>
+Date: Sat, 05 Dec 2026 23:31:18 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6IC9oZWxwINGA0LDQsdC+0YLQsNC10YIsINC00LvQ?=
+ =?utf-8?b?uNC90L3Ri9C1INGB0L7QvtCx0YnQtdC90LjRjyDQvdC1INGC0LXRgNGP0Y7RgtGB?=
+ =?utf-8?b?0Y8sINC+0YLQstC10YLRiyDQvtGE0L7RgNC80LvQtdC90Ysg0LrQsNGA0YLQvtGH?=
+ =?utf-8?b?0LrQsNC80LggKNC/0LDRgtGHIDAyMDQp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 204 ++++++++++++++++--
+ .../root/usr/libexec/pejir-tg-fmt             |  78 ++++++-
+ .../root/usr/libexec/pejir-tg-send            |   9 +-
+ 3 files changed, 274 insertions(+), 17 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 4a832379..0694fcab 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -204,7 +204,18 @@ tg_send() {
+ 		PEJIR_TG_SEND_CHAT="$_chat" \
+ 		PEJIR_TG_SEND_API="$API" \
+ 		PEJIR_TG_SEND_WGET="$WGET" \
+-			"$SEND_BIN" html "$_html" >/dev/null 2>&1 && return 0
++		# Ответ helper-а пишем в журнал: по нему видно, ПОЧЕМУ Telegram
++		# отверг сообщение (например, не смог разобрать разметку). Раньше
++		# причина терялась, а сообщение просто не появлялось.
++		_err="$(PEJIR_TG_SEND_TOKEN="$_token" \
++			PEJIR_TG_SEND_CHAT="$_chat" \
++			PEJIR_TG_SEND_API="$API" \
++			PEJIR_TG_SEND_WGET="$WGET" \
++				"$SEND_BIN" html "$_html" 2>&1 >/dev/null)"
++		if [ -z "$_err" ]; then
++			return 0
++		fi
++		log "разметку отвергли: $_err"
+ 		# Старый helper без поддержки html - отправляем обычным текстом.
+ 		PEJIR_TG_SEND_TOKEN="$_token" \
+ 		PEJIR_TG_SEND_CHAT="$_chat" \
+@@ -234,9 +245,12 @@ tg_send() {
+ 	return 1
+ }
+ 
+-# Отправить готовую разметку (карточки, заголовки). Текст НЕ
+-# экранируется - его собрали сами, вместе с тегами.
+-tg_send_html() {
++# Отправить одну порцию разметки.
++#
++# Если Telegram разметку отверг (неизвестный тег, битая сущность) -
++# отправляем тот же текст БЕЗ разметки: лучше обычный текст, чем
++# сообщение, которое молча пропало.
++tg_send_html_one() {
+ 	_html="$1"
+ 	[ -n "$_html" ] || return 1
+ 
+@@ -251,13 +265,115 @@ tg_send_html() {
+ 		PEJIR_TG_SEND_CHAT="$_chat" \
+ 		PEJIR_TG_SEND_API="$API" \
+ 		PEJIR_TG_SEND_WGET="$WGET" \
+-			"$SEND_BIN" html "$_html" >/dev/null 2>&1
+-		return $?
++			"$SEND_BIN" html "$_html" >/dev/null 2>&1 && return 0
++
++		# Запасной путь: тот же текст без тегов.
++		_plain="$(printf '%s' "$_html" | sed -e 's/<[^>]*>//g' \
++			-e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g')"
++		[ -n "$_plain" ] || _plain="$_html"
++		PEJIR_TG_SEND_TOKEN="$_token" \
++		PEJIR_TG_SEND_CHAT="$_chat" \
++		PEJIR_TG_SEND_API="$API" \
++		PEJIR_TG_SEND_WGET="$WGET" \
++			"$SEND_BIN" text "$_plain" >/dev/null 2>&1 && return 0
+ 	fi
+ 
++	log "не удалось отправить сообщение"
+ 	return 1
+ }
+ 
++# Отправить готовую разметку (карточки, заголовки). Текст НЕ
++# экранируется - его собрали сами, вместе с тегами.
++#
++# Telegram не принимает сообщение длиннее 4096 символов. Длинную
++# разметку режем на части ПО ЦЕЛЫМ СТРОКАМ: строка карточки - это
++# законченный набор тегов, разорвать его нельзя.
++HTML_MAX=3500
++
++tg_send_html() {
++	_html="$1"
++	[ -n "$_html" ] || return 1
++
++	if [ "${#_html}" -le "$HTML_MAX" ]; then
++		tg_send_html_one "$_html"
++		return $?
++	fi
++
++	# Блок <pre> нельзя разрезать пополам - отправляем как есть
++	# (в крайнем случае уйдёт без разметки).
++	case "$_html" in
++	*'<pre>'*)
++		tg_send_html_one "$_html"
++		return $?
++		;;
++	esac
++
++	_tmp="${TMPDIR:-/tmp}/pejir-tg-split.$$"
++	printf '%s\n' "$_html" | awk -v max="$HTML_MAX" '
++	{
++		if (n > 0 && length(buf) + length($0) + 1 > max) {
++			print buf
++			print "%%%SPLIT%%%"
++			buf = ""
++			n = 0
++		}
++		buf = (buf == "" ? $0 : buf "\n" $0)
++		n += length($0) + 1
++	}
++	END { if (buf != "") print buf }
++	' > "$_tmp" 2>/dev/null
++
++	_rc=0
++	_chunk=""
++	while IFS= read -r _line; do
++		if [ "$_line" = "%%%SPLIT%%%" ]; then
++			tg_send_html_one "$_chunk" || _rc=1
++			_chunk=""
++		else
++			if [ -z "$_chunk" ]; then
++				_chunk="$_line"
++			else
++				_chunk="$_chunk
++\$_line"
++			fi
++		fi
++	done < "$_tmp"
++	[ -n "$_chunk" ] && { tg_send_html_one "$_chunk" || _rc=1; }
++
++	rm -f "$_tmp" 2>/dev/null
++	return $_rc
++}
++
++# Отправить несколько блоков разметки отдельными сообщениями.
++# Блоки разделены строкой "%%%SPLIT%%%".
++tg_send_blocks() {
++	_text="$1"
++	[ -n "$_text" ] || return 1
++
++	_tmp="${TMPDIR:-/tmp}/pejir-tg-blocks.$$"
++	printf '%s\n' "$_text" > "$_tmp" 2>/dev/null
++
++	_rc=0
++	_chunk=""
++	while IFS= read -r _line; do
++		if [ "$_line" = "%%%SPLIT%%%" ]; then
++			[ -n "$_chunk" ] && { tg_send_html "$_chunk" || _rc=1; }
++			_chunk=""
++		else
++			if [ -z "$_chunk" ]; then
++				_chunk="$_line"
++			else
++				_chunk="$_chunk
++\$_line"
++			fi
++		fi
++	done < "$_tmp"
++	[ -n "$_chunk" ] && { tg_send_html "$_chunk" || _rc=1; }
++
++	rm -f "$_tmp" 2>/dev/null
++	return $_rc
++}
++
+ # Экранирование текста для HTML. Если helper оформления не
+ # установлен (частичное обновление пакета) - отдаём текст как есть:
+ # лишние "&amp;" лучше, чем потерянное сообщение.
+@@ -356,10 +472,44 @@ run_locked() {
+ 	return $_rc
+ }
+ 
+-# Ответ на команду: результат системного helper'а уходит в чат.
++# Заголовок карточки по команде.
++cmd_title() {
++	case "${1:-}" in
++	signal) echo "📶 Уровень сигнала" ;;
++	uptime) echo "⏱ Время работы" ;;
++	battery) echo "🔋 Батарея" ;;
++	mwan) echo "🌐 Multi-WAN" ;;
++	extroot) echo "💾 Extroot" ;;
++	disk) echo "💽 Диск и swap" ;;
++	net) echo "🌐 Сеть и маршруты" ;;
++	modem) echo "📡 Модем" ;;
++	ping) echo "🔌 Проверка узла" ;;
++	traceroute) echo "🧭 Трассировка" ;;
++	dns) echo "🔎 DNS" ;;
++	log) echo "📄 Журнал" ;;
++	smslist) echo "💬 SMS" ;;
++	wifi) echo "📶 Wi-Fi" ;;
++	lte) echo "📶 LTE" ;;
++	status) echo "📊 Состояние" ;;
++	led) echo "💡 Индикаторы" ;;
++	*) echo "ℹ️ ${1:-вывод}" ;;
++	esac
++}
++
++# Ответ на команду: результат системного helper'а уходит в чат
++# оформленной карточкой (а не голым текстом).
+ reply_sys() {
+ 	_out="$("$@" 2>&1 | head -40)"
+ 	[ -n "$_out" ] || _out="готово"
++	_sub="${2:-}"
++	[ -n "$_sub" ] || _sub="${1##*/}"
++	_title="$(cmd_title "$_sub")"
++	if [ -x "$FMT_BIN" ]; then
++		_html="$(printf '%s\n' "$_out" | "$FMT_BIN" report "$_title" 2>/dev/null)"
++		case "$_html" in
++		'<b>'*) tg_send_html "$_html" && return 0 ;;
++		esac
++	fi
+ 	tg_send "$_out"
+ }
+ 
+@@ -477,17 +627,23 @@ status_text() {
+ 	_up="нет"
+ 	[ -n "$_lte" ] && [ -d "/sys/class/net/$_lte" ] && _up="да"
+ 
+-	printf 'PEJIR01 %s\n' "${_ver:-версия неизвестна}"
+-	printf 'модем: AT-порт %s, семейство %s\n' "${_port:-не определён}" "${_fam:-не определено}"
+-	printf 'LTE: интерфейс %s, поднят: %s\n' "${_lte:-не задан}" "$_up"
+-	printf 'SMS: входящих %s, неудачных %s\n' \
++	printf 'версия|PEJIR01 %s\n' "${_ver:-неизвестна}"
++	printf 'модем|AT-порт %s, семейство %s\n' "${_port:-не определён}" "${_fam:-не определено}"
++	printf 'LTE|интерфейс %s, поднят: %s\n' "${_lte:-не задан}" "$_up"
++	printf 'SMS|входящих %s, неудачных %s\n' \
+ 		"$(ls -1 "$SPOOL" 2>/dev/null | wc -l | tr -d ' ')" \
+ 		"$(ls -1 /var/spool/sms/failed 2>/dev/null | wc -l | tr -d ' ')"
+ }
+ 
+ help_text() {
+ 	if [ -x "$FMT_BIN" ]; then
+-		"$FMT_BIN" card "🤖 Команды бота PEJIR01" <<'PEJIR_HELP_EOF'
++		# Справка не помещается в одно сообщение Telegram (лимит 4096
++		# символов), поэтому она идёт ДВУМЯ карточками. Раньше она была
++		# одной - сообщение резалось посреди HTML-тега, и Telegram
++		# отвергал его целиком: пользователь не видел ничего.
++		{
++			"$FMT_BIN" card "🤖 Команды бота PEJIR01 (1/2)" <<'PEJIR_HELP_EOF'
++
+ /device|карточка состояния роутера
+ /status|состояние моста
+ /modem|подробно о модеме (сеть, диапазон, SINR)
+@@ -505,6 +661,9 @@ help_text() {
+ /led <имя> <цвет>|индикаторы (например /led 2 g)
+ /led off|погасить все индикаторы
+ /sms list [N]|последние входящие SMS
++PEJIR_HELP_EOF
++			printf '%s\n' '%%%SPLIT%%%'
++			"$FMT_BIN" card "🤖 Команды бота PEJIR01 (2/2)" <<'PEJIR_HELP_EOF'
+ /sms <номер> <текст> <код>|отправить SMS
+ /wifi status|состояние Wi-Fi
+ /wifi radio <radio0> on|off <код>|выключить радио
+@@ -527,10 +686,11 @@ help_text() {
+ 
+ Опасные команды требуют защитный код последним словом.
+ PEJIR_HELP_EOF
++		}
+ 		return 0
+ 	fi
+ 
+-	printf 'Команды:\n/status - состояние модема\n/modem - подробно о модеме (сеть, диапазон, SINR)\n/signal - уровень сигнала\n/uptime - время работы и память\n/battery - заряд батареи\n/mwan - состояние multi-WAN\n/extroot - флешка и внешний overlay\n/disk - свободное место и swap\n/net - адреса и маршруты\n/ping <хост> - проверить доступность узла\n/traceroute <хост> - путь до узла\n/dns <имя> - разрешить имя\n/log [N] - последние N строк журнала\n/led <имя> <цвет> - индикаторы (например /led 2 g)\n/led off - погасить все\n/sms list [N] - последние входящие SMS\n/sms <номер> <текст> <код> - отправить SMS\n/wifi status - состояние Wi-Fi\n/wifi radio <radio0> on|off <код> - выключить радио\n/wifi ssid <имя> on|off <код> - выключить сеть\n/lte status - состояние LTE\n/lte apn <apn> <код> - сменить APN и перезапустить LTE\n/lte restart <код> - перезапустить LTE\n/file <путь> <код> - прислать файл (из /tmp и /www)\n/backup <код> - прислать резервную копию настроек\n/ota status|check|backup|install <код> - обновление прошивки\n/reset net <код> - сетевые настройки к заводским\n/reset all RESET <код> - полный сброс\n/restore saved <код> - настройки из копии на флешке\n/restore file <код> - настройки из присланного файла\n/tunnel start <код> - поднять SSH-туннель наружу (в чат придёт порт и команда подключения)\n/tunnel status - состояние туннеля\n/tunnel stop <код> - остановить туннель\n/tunnel key - публичный ключ роутера\n/web <url> <код> - прислать страницу\n/reboot <код> - перезагрузить роутер\n/chatid - показать ID этого чата\n/help - эта справка\n\n\nОпасные команды требуют защитный код последним словом.'
++	printf 'Команды:'
+ }
+ 
+ # Секунды -> "3 ч 12 мин".
+@@ -604,7 +764,7 @@ exec_command() {
+ 		# увидит теги вместо оформления.
+ 		_h="$(help_text)"
+ 		case "$_h" in
+-		'<b>'*) tg_send_html "$_h" ;;
++		'<b>'*) tg_send_blocks "$_h" ;;
+ 		*) tg_send "$_h" ;;
+ 		esac
+ 		;;
+@@ -612,7 +772,14 @@ exec_command() {
+ 		tg_send "ID этого чата: $_chat"
+ 		;;
+ 	/status*)
+-		tg_send "$(status_text)"
++		_st="$(status_text)"
++		if [ -x "$FMT_BIN" ]; then
++			_html="$(printf '%s\n' "$_st" | "$FMT_BIN" card "📡 Мост PEJIR01" 2>/dev/null)"
++			case "$_html" in
++			'<b>'*) tg_send_html "$_html" && break ;;
++			esac
++		fi
++		tg_send "$_st"
+ 		;;
+ 	/signal*|/uptime*|/battery*)
+ 		reply_sys "$SYS_BIN" "${_cmd#/}"
+@@ -1204,6 +1371,13 @@ cmd_ota_report() {
+ cmd_tunnel_report() {
+ 	[ -x "$TUNNEL_BIN" ] || return 0
+ 
++	# Туннель, который пользователь не просил (или сам остановил), - не
++	# наша забота: молчим. Раньше бот присылал "Туннель не поднялся"
++	# в ответ на команду остановки - пользователь думал, что она не
++	# сработала.
++	_want="$("$TUNNEL_BIN" wanted 2>/dev/null)"
++	[ "$_want" = "yes" ] || return 0
++
+ 	_st="$("$TUNNEL_BIN" status 2>/dev/null)"
+ 	_port="$(printf '%s\n' "$_st" | sed -n 's/^port=//p' | head -1)"
+ 	if [ -z "$_port" ]; then
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg-fmt b/package/pejir-telegram/root/usr/libexec/pejir-tg-fmt
+index 69e8e313..a3b683b2 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg-fmt
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg-fmt
+@@ -18,6 +18,12 @@
+ #   kv <ключ> <значение>     <code>ключ</code>: значение;
+ #   card <заголовок>         карточка: заголовок, разделитель и строки
+ #                            "ключ|значение" из stdin (строки с "#" -
++#                            моноширинный блок, собираются вместе);
++#   report <заголовок>       карточка из обычного вывода команды:
++#                            строки "ключ: значение" становятся
++#                            <code>ключ</code>: значение, строки с отступом -
++#                            моноширинным блоком <pre>.
++#                            "ключ|значение" из stdin (строки с "#" -
+ #                            моноширинный блок, собираются вместе).
+ #
+ # Пути переопределяются переменными окружения - для тестов.
+@@ -46,6 +52,76 @@ kv)
+ 	shift
+ 	printf '<code>%s</code>: %s\n' "$(esc "${1:-}")" "$(esc "${2:-}")"
+ 	;;
++pairs)
++
++	# Строки "ключ: значение" превращаются в "ключ|значение":
++
++	# карточка покажет ключ моноширинным, значение обычным текстом.
++
++	# Строки без двоеточия идут как есть.
++
++	awk '
++
++	{
++
++		line = $0
++
++		i = index(line, ": ")
++
++		if (i > 0) {
++
++			k = substr(line, 1, i - 1)
++
++			v = substr(line, i + 2)
++
++			gsub(/^[ \t]+|[ \t]+$/, "", k)
++
++			if (k != "") { print k "|" v; next }
++
++		}
++
++		print line
++
++	}
++
++	'
++
++	;;
++report)
++	shift
++	printf '<b>%s</b>\n%s\n' "$(esc "${1:-}")" "$HR"
++	_buf="$TMPFMT/pejir-tg-rep.$$"
++	cat > "$_buf"
++	awk '
++function esc(s) {
++	gsub(/&/, "\\&amp;", s)
++	gsub(/</, "\\&lt;", s)
++	gsub(/>/, "\\&gt;", s)
++	return s
++}
++{
++	line = $0
++	# отступ - продолжение предыдущего блока (вывод команды)
++	if (line ~ /^[ \t]/ || inpre) {
++		if (!inpre) { printf "<pre>"; inpre = 1 }
++		printf "%s\n", esc(line)
++		next
++	}
++	if (inpre) { printf "</pre>\n"; inpre = 0 }
++	if (line == "") { printf "\n"; next }
++	i = index(line, ": ")
++	if (i > 0) {
++		k = substr(line, 1, i - 1)
++		v = substr(line, i + 2)
++		printf "<code>%s</code>: %s\n", esc(k), esc(v)
++		next
++	}
++	printf "%s\n", esc(line)
++}
++END { if (inpre) printf "</pre>\n" }
++' "$_buf"
++	rm -f "$_buf" 2>/dev/null
++;;
+ card)
+ 	shift
+ 	printf '<b>%s</b>\n%s\n' "$(esc "${1:-}")" "$HR"
+@@ -80,7 +156,7 @@ END { if (inpre) printf "</pre>\n" }
+ 	rm -f "$_buf" 2>/dev/null
+ 	;;
+ *)
+-	echo "usage: $0 {esc|b|i|c|pre|hr|head|kv|card}" >&2
++	echo "usage: $0 {esc|b|i|c|pre|hr|head|kv|pairs|card|report}" >&2
+ 	exit 2
+ 	;;
+ esac
+\ No newline at end of file
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg-send b/package/pejir-telegram/root/usr/libexec/pejir-tg-send
+index dd2b41da..6611400f 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg-send
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg-send
+@@ -99,7 +99,14 @@ cmd_html() {
+ 	[ -n "$CHAT" ] || { echo "не задан chat ID"; return 1; }
+ 
+ 	_len="${#_text}"
+-	[ "$_len" -gt "$TEXT_MAX" ] && _text="$(printf '%s' "$_text" | cut -c1-"$TEXT_MAX")..."
++	if [ "$_len" -gt "$TEXT_MAX" ]; then
++		# Разметку резать нельзя: разрыв тега (или сущности) делает
++		# сообщение невалидным, и Telegram отвергает его целиком -
++		# пользователь не видит ничего. Разбить на части должен тот,
++		# кто собирает сообщение (мост), и прислать готовое.
++		echo "разметка длиннее $TEXT_MAX символов"
++		return 3
++	fi
+ 
+ 	_reply="$(http_post "$API/bot$TOKEN/sendMessage" \
+ 		"chat_id=$(urlencode "$CHAT")&parse_mode=HTML&text=$(urlencode "$_text")")"
+-- 
+2.39.5
+

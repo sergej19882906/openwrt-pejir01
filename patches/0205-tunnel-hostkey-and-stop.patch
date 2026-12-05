@@ -1,0 +1,136 @@
+From cbbe401bdd71f3bbc22741d8f2f48cac03fbfa7c Mon Sep 17 00:00:00 2001
+From: pejir <pejir@local>
+Date: Sat, 05 Dec 2026 23:31:18 GMT
+Subject: =?utf-8?b?U1NILdGC0YPQvdC90LXQu9GMOiBkYmNsaWVudCDQsdC10Lcg0LLQvtC/0YDQvtGB?=
+ =?utf-8?b?0LAg0L4g0LrQu9GO0YfQtSDRhdC+0YHRgtCwLCAvdHVubmVsIHN0b3Ag0YDQtdCw?=
+ =?utf-8?b?0LvRjNC90L4g0L7RgdGC0LDQvdCw0LLQu9C40LLQsNC10YIgKNC/0LDRgtGHIDAy?=
+ =?utf-8?b?MDUp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../root/etc/init.d/pejir-tunnel              |  5 ++
+ .../root/usr/libexec/pejir-tunnel             | 48 ++++++++++++++++---
+ 2 files changed, 46 insertions(+), 7 deletions(-)
+
+diff --git a/package/pejir-telegram/root/etc/init.d/pejir-tunnel b/package/pejir-telegram/root/etc/init.d/pejir-tunnel
+index 9226432e..a2fe80e8 100644
+--- a/package/pejir-telegram/root/etc/init.d/pejir-tunnel
++++ b/package/pejir-telegram/root/etc/init.d/pejir-tunnel
+@@ -43,5 +43,10 @@ stop_service() {
+ 		kill "$(cat "$TUN_DIR/dbclient.pid")" 2>/dev/null
+ 		rm -f "$TUN_DIR/dbclient.pid" 2>/dev/null
+ 	fi
++	# Надзиратель: без этого он продолжит поднимать туннель.
++	if [ -f "$TUN_DIR/daemon.pid" ]; then
++		kill "$(cat "$TUN_DIR/daemon.pid")" 2>/dev/null
++		rm -f "$TUN_DIR/daemon.pid" 2>/dev/null
++	fi
+ 	return 0
+ }
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index 0fb3e709..57b04715 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -213,7 +213,19 @@ cmd_daemon() {
+ 	mkdir -p "$TUN_DIR" 2>/dev/null
+ 	keygen >/dev/null 2>&1
+ 
++	# Свой pid: по нему /tunnel stop убьёт надзиратель. Раньше он
++	# оставался жить и снова поднимал туннель - поэтому команда
++	# "остановить" не останавливала.
++	echo $$ > "$TUN_DIR/daemon.pid" 2>/dev/null
++	trap 'rm -f "$TUN_DIR/daemon.pid" 2>/dev/null' EXIT INT TERM
++
+ 	while :; do
++		# Метка "туннель нужен" снята - работать не над чем.
++		if [ ! -f "$WANTED" ]; then
++			log "туннель: метка снята, надзиратель выходит"
++			break
++		fi
++
+ 		for _svc in $(services_list); do
+ 			[ -n "$_only" ] && [ "$_svc" != "$_only" ] && continue
+ 			_out="$TUN_DIR/out"
+@@ -222,10 +234,10 @@ cmd_daemon() {
+ 
+ 			(
+ 				if [ -n "$_user" ]; then
+-					"$DBCLIENT" -i "$KEY" -N -l "$_user" \
++					"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N -l "$_user" \
+ 						-R "0:127.0.0.1:$_port" "$_svc" >> "$_out" 2>&1 &
+ 				else
+-					"$DBCLIENT" -i "$KEY" -N \
++					"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N \
+ 						-R "0:127.0.0.1:$_port" "$_svc" >> "$_out" 2>&1 &
+ 				fi
+ 				echo $! > "$TUN_DIR/dbclient.pid"
+@@ -315,7 +327,8 @@ cmd_start() {
+ 
+ 	# Метка "туннель нужен": без неё init-скрипт при загрузке
+ 	# прошивки надзиратель не поднимает - туннель живёт только
+-	# пока его запросили.
++	# пока его запросили. Метка создаётся ДО старта init-скрипта:
++	# иначе надзиратель сразу выходит, увидев, что метки нет.
+ 	mkdir -p "$TUN_DIR" 2>/dev/null
+ 	: > "$WANTED" 2>/dev/null
+ 
+@@ -346,14 +359,31 @@ cmd_start() {
+ }
+ 
+ cmd_stop() {
++	# Метку снимаем ПЕРВОЙ: надзиратель, увидев её отсутствие,
++	# выходит сам и не поднимает туннель заново.
++	rm -f "$WANTED" 2>/dev/null
++
+ 	"$INIT" stop >/dev/null 2>&1
++
++	# Надзиратель (его запускает init-скрипт).
++	_dpid="$(cat "$TUN_DIR/daemon.pid" 2>/dev/null)"
++	if [ -n "$_dpid" ]; then
++		kill "$_dpid" 2>/dev/null
++		_s=0
++		while [ "$_s" -lt 5 ] && [ -d "/proc/$_dpid" ]; do
++			sleep 1
++			_s=$((_s + 1))
++		done
++		[ -d "/proc/$_dpid" ] && kill -9 "$_dpid" 2>/dev/null
++		rm -f "$TUN_DIR/daemon.pid" 2>/dev/null
++	fi
++
++	# Клиент SSH.
+ 	_pid="$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)"
+ 	[ -n "$_pid" ] && kill "$_pid" 2>/dev/null
+ 	rm -f "$TUN_DIR/dbclient.pid" 2>/dev/null
++
+ 	state_clear
+-	# Метку снимаем: туннель больше не нужен, и при следующей
+-	# загрузке прошивки надзиратель сам не поднимется.
+-	rm -f "$WANTED" 2>/dev/null
+ 	echo "туннель остановлен"
+ 	return 0
+ }
+@@ -384,6 +414,10 @@ _tail_log() {
+ }
+ 
+ case "${1:-}" in
++wanted)
++	# Нужен ли туннель сейчас: есть метка wanted - да, нет - нет.
++	if [ -f "$WANTED" ]; then echo yes; else echo no; fi
++	;;
+ keygen) keygen ;;
+ pubkey) pubkey ;;
+ parse) shift; parse_banner "$@" ;;
+@@ -394,7 +428,7 @@ status) cmd_status ;;
+ services) services_list ;;
+ addkey) shift; cmd_addkey "$@" ;;
+ *)
+-	echo "usage: $0 {keygen|pubkey|parse <файл>|daemon|start [сервис]|stop|status|services|addkey <ключ>}" >&2
++	echo "usage: $0 {keygen|pubkey|parse <файл>|daemon|start [сервис]|stop|status|wanted|services|addkey <ключ>}" >&2
+ 	exit 2
+ 	;;
+ esac
+-- 
+2.39.5
+
