@@ -1,6 +1,6 @@
-From e733d3989699feaf09cdbfb76971ba118f537534 Mon Sep 17 00:00:00 2001
+From 895be10ff9a2a9565601def2f9da0d1adae5ea79 Mon Sep 17 00:00:00 2001
 From: t <t@l>
-Date: Sat, 05 Dec 2026 20:10:37 GMT
+Date: Sat, 05 Dec 2026 20:19:38 GMT
 Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INC+0YTQvtGA0LzQu9C10L3QuNC1INGB0L7QvtCx?=
  =?utf-8?b?0YnQtdC90LjQuSAoSFRNTCk6INC60LDRgNGC0L7Rh9C60LgsINC30LDQs9C+0LvQ?=
  =?utf-8?b?vtCy0LrQuCwg0Y3QutGA0LDQvdC40YDQvtCy0LDQvdC40LU=?=
@@ -13,10 +13,10 @@ Content-Transfer-Encoding: 8bit
 работали бы вслепую. Теперь каждое присваивание на своей строке.
 ---
  package/pejir-telegram/Makefile               |   1 +
- .../pejir-telegram/root/usr/libexec/pejir-tg  | 170 +++++++++++++++++-
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 179 +++++++++++++++++-
  .../root/usr/libexec/pejir-tg-fmt             |  86 +++++++++
  .../root/usr/libexec/pejir-tg-send            |  25 +++
- 4 files changed, 281 insertions(+), 1 deletion(-)
+ 4 files changed, 289 insertions(+), 2 deletions(-)
  create mode 100755 package/pejir-telegram/root/usr/libexec/pejir-tg-fmt
 
 diff --git a/package/pejir-telegram/Makefile b/package/pejir-telegram/Makefile
@@ -32,7 +32,7 @@ index e70df1b1..73edaa11 100644
  	$(INSTALL_BIN) ./root/usr/libexec/pejir-tunnel $(1)/usr/libexec/pejir-tunnel
  	$(INSTALL_BIN) ./root/etc/init.d/pejir-tunnel $(1)/etc/init.d/pejir-tunnel
 diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
-index fe4f68cb..9e636ec6 100755
+index fe4f68cb..8a24c409 100755
 --- a/package/pejir-telegram/root/usr/libexec/pejir-tg
 +++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
 @@ -50,6 +50,8 @@ SEND_BIN="${PEJIR_TG_SEND:-/usr/libexec/pejir-tg-send}"
@@ -251,6 +251,22 @@ index fe4f68cb..9e636ec6 100755
  # Выполнить команду из чата. $1 - текст команды, $2 - chat id.
  exec_command() {
  	_cmd="$1"
+@@ -431,7 +599,14 @@ exec_command() {
+ 
+ 	case "$_cmd" in
+ 	/help*|/start*)
+-		tg_send "$(help_text)"
++		# Справка собирается как карточка (HTML), поэтому её нельзя
++		# гнать через tg_send - тот экранирует разметку, и пользователь
++		# увидит теги вместо оформления.
++		_h="$(help_text)"
++		case "$_h" in
++		'<b>'*) tg_send_html "$_h" ;;
++		*) tg_send "$_h" ;;
++		esac
+ 		;;
+ 	/chatid*)
+ 		tg_send "ID этого чата: $_chat"
 diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg-fmt b/package/pejir-telegram/root/usr/libexec/pejir-tg-fmt
 new file mode 100755
 index 00000000..69e8e313
