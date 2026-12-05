@@ -95,6 +95,32 @@ else
 	fail "сервис по умолчанию не localhost.run"
 fi
 
+# Сервис из конфига должен читаться: конфиг в формате uci
+# ("option service '...'"), а не "service=...". Раньше читался только
+# второй вид, и на устройстве выбор сервиса молча игнорировался.
+_cat="$TMP/cfg-uci"
+cat > "$_cat" <<'CFGEOF'
+config pejir_tunnel 'main'
+	option service 'telebit.io'
+	option port '22'
+CFGEOF
+_svc2="$(PEJIR_TUN_CONF="$_cat" sh "$TUN" services 2>/dev/null)"
+case " $_svc2 " in
+*" telebit.io "*)
+	ok "сервис из конфига (uci-формат) читается: $_svc2" ;;
+*)
+	fail "сервис из конфига не прочитан: '$_svc2'" ;;
+esac
+
+# localhost.run должен идти первым: сохранённый в конфиге устаревший
+# serveo.net не должен снова оказываться первым.
+_first="$(PEJIR_TUN_CONF="$_cat" sh "$TUN" services 2>/dev/null | cut -d' ' -f1)"
+if [ "$_first" = "localhost.run" ]; then
+	ok "первым в списке идёт рабочий сервис localhost.run"
+else
+	fail "первым в списке идёт '$_first' (ожидался localhost.run)"
+fi
+
 # --- 76) добавление доверенного ключа --------------------------------------
 
 _auth="$TMP/authorized_keys"
