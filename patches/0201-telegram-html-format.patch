@@ -1,6 +1,6 @@
-From 604a9afcfe3d926f27ea42993b51bd9f49bc0ae3 Mon Sep 17 00:00:00 2001
-From: t <t@l>
-Date: Sat, 05 Dec 2026 20:19:38 GMT
+From 384ae842ebaa44b05fed37f7d93f9b1de178d06a Mon Sep 17 00:00:00 2001
+From: pejir <pejir@local>
+Date: Sat, 05 Dec 2026 20:34:03 GMT
 Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INC+0YTQvtGA0LzQu9C10L3QuNC1INGB0L7QvtCx?=
  =?utf-8?b?0YnQtdC90LjQuSAoSFRNTCk6INC60LDRgNGC0L7Rh9C60LgsINC30LDQs9C+0LvQ?=
  =?utf-8?b?vtCy0LrQuCwg0Y3QutGA0LDQvdC40YDQvtCy0LDQvdC40LU=?=
@@ -11,12 +11,24 @@ Content-Transfer-Encoding: 8bit
 Присваивания FMT_BIN, OTA_BIN и RESTORE_DIR слиплись с комментарием -
 переменные оказывались не заданы, и /ota, /restore и карточки
 работали бы вслепую. Теперь каждое присваивание на своей строке.
+
+Справка /help собирается как карточка, поэтому отправляется через
+tg_send_html: обычный tg_send экранирует разметку, и пользователь
+увидел бы теги вместо оформления.
+
+Починка ключа: при /tunnel key <ключ> защитный код попадал в сам
+ключ, и ключ переставал быть ключом. Теперь код вырезается из команды
+до извлечения ключа.
+
+Починка приёма файлов: файл из чата принимается только из
+разрешённого чата - иначе любой, кто знает токен бота, подсунул бы
+свой архив для восстановления настроек.
 ---
  package/pejir-telegram/Makefile               |   1 +
- .../pejir-telegram/root/usr/libexec/pejir-tg  | 179 +++++++++++++++++-
- .../root/usr/libexec/pejir-tg-fmt             |  86 +++++++++
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 192 +++++++++++++++++-
+ .../root/usr/libexec/pejir-tg-fmt             |  86 ++++++++
  .../root/usr/libexec/pejir-tg-send            |  25 +++
- 4 files changed, 289 insertions(+), 2 deletions(-)
+ 4 files changed, 299 insertions(+), 5 deletions(-)
  create mode 100755 package/pejir-telegram/root/usr/libexec/pejir-tg-fmt
 
 diff --git a/package/pejir-telegram/Makefile b/package/pejir-telegram/Makefile
@@ -32,7 +44,7 @@ index e70df1b1..73edaa11 100644
  	$(INSTALL_BIN) ./root/usr/libexec/pejir-tunnel $(1)/usr/libexec/pejir-tunnel
  	$(INSTALL_BIN) ./root/etc/init.d/pejir-tunnel $(1)/etc/init.d/pejir-tunnel
 diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
-index fe4f68cb..8a24c409 100755
+index fe4f68cb..9138e19c 100755
 --- a/package/pejir-telegram/root/usr/libexec/pejir-tg
 +++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
 @@ -50,6 +50,8 @@ SEND_BIN="${PEJIR_TG_SEND:-/usr/libexec/pejir-tg-send}"
@@ -267,6 +279,37 @@ index fe4f68cb..8a24c409 100755
  		;;
  	/chatid*)
  		tg_send "ID этого чата: $_chat"
+@@ -647,13 +822,17 @@ exec_command() {
+ 			# С ключом - добавляем его в список доверенных (вход без
+ 			# пароля). Без ключа - показываем публичный ключ роутера.
+ 			_pub="$("$TUNNEL_BIN" pubkey 2>/dev/null | grep -m1 '^ssh-')"
+-			_key="${_rest#key }"
+-			_key="$(printf '%s' "$_key" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+-			if [ -n "$_key" ]; then
++			if [ -n "$_rest" ]; then
++				# Команда с ключом требует защитного кода. Ключ берём из
++				# команды БЕЗ кода - иначе код попадёт в сам ключ и тот
++				# перестанет быть ключом.
+ 				if ! protect_ok "$_cmd"; then
+ 					tg_send "Нужен защитный код (последнее слово команды)."
+ 					return 0
+ 				fi
++				_key="$(strip_protect "$_cmd")"
++				_key="${_key#* key }"
++				_key="$(printf '%s' "$_key" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+ 				_out="$(run_locked "$TUNNEL_BIN" addkey "$_key" 2>&1)"
+ 				tg_send "${_out:-ключ добавлен}"
+ 			elif [ -n "$_pub" ]; then
+@@ -835,6 +1014,9 @@ cmd_commands() {
+ 		# Файл, присланный в чат: сохраняем его - из него потом
+ 		# делается восстановление настроек (/restore file).
+ 		if [ -z "$_txt" ] && [ -n "$_fid" ]; then
++			# Файл принимаем только из разрешённого чата - иначе любой,
++			# кто знает токен бота, подсунул бы свой архив.
++			[ "$_cid" = "$_chat_cfg" ] || continue
+ 			cmd_seen_has "$_uid" && continue
+ 			cmd_seen_add "$_uid"
+ 			cmd_document "$_fid"
 diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg-fmt b/package/pejir-telegram/root/usr/libexec/pejir-tg-fmt
 new file mode 100755
 index 00000000..69e8e313
