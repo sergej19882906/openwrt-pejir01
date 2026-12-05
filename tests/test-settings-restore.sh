@@ -25,7 +25,7 @@
 
 set -u
 
-if [ -n "\${OW_TEST:-}" ]; then
+if [ -n "${OW_TEST:-}" ]; then
 	DEFAULT_TREE="$OW_TEST"
 	[ -d "$DEFAULT_TREE" ] || { echo "FAIL: нет дерева OpenWrt $DEFAULT_TREE"; exit 1; }
 else

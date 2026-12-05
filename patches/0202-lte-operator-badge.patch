@@ -1,0 +1,87 @@
+From 0b507e47b0aa72f5ba2c6fa84bcc5b2efacfdc51 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sat, 05 Dec 2026 20:10:37 GMT
+Subject: =?utf-8?b?0JIg0YjQsNC/0LrQtSBMdUNJINC30L3QsNGH0L7QuiDQvtC/0LXRgNCw0YLQvtGA?=
+ =?utf-8?b?0LAg0YDRj9C00L7QvCDRgdC+INC30L3QsNGH0LrQvtC8IExURS8zRw==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../luci-static/resources/lte-indicator.js    | 53 +++++++++++++++++++
+ 1 file changed, 53 insertions(+)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/lte-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/lte-indicator.js
+index 96404890..9b8c9e21 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/lte-indicator.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/lte-indicator.js
+@@ -30,6 +30,58 @@ var COLORS = {
+ 	'none': '#757575'
+ };
+ 
++/*
++ * Значок оператора рядом со значком сети: маленький бейдж с коротким
++ * названием оператора, в фирменном цвете.
++ *
++ * Откуда название: модем отдаёт его в AT+COPS ("+COPS: 0,0,\"A1 BY\",7"),
++ * демон pejir-signal кладёт его в файл состояния (operator=A1 BY), и
++ * индикатор читает оттуда. Логотипы операторов в образе не хранятся:
++ * это лишние файлы и вопрос лицензий - поэтому рисуем бейдж цветом и
++ * коротким именем (A1, MTS, BEE, Tele2, life, Kcell).
++ */
++var OPERATORS = [
++	{ re: /^A1/i,                label: 'A1',    bg: '#e2001a', fg: '#ffffff' },
++	{ re: /^(MTS|MegaFon|МегаФон|МТС)/i, label: 'MTS', bg: '#8cc63f', fg: '#ffffff' },
++	{ re: /^(Beeline|BeeLine|Велайн|BEE)/i, label: 'BEE', bg: '#fcd116', fg: '#000000' },
++	{ re: /^Tele2/i,             label: 'Tele2', bg: '#2196f3', fg: '#ffffff' },
++	{ re: /^life/i,              label: 'life',  bg: '#7cb342', fg: '#ffffff' },
++	{ re: /^Kcell/i,             label: 'Kcell', bg: '#d6001c', fg: '#ffffff' }
++];
++
++function operatorBadge(op) {
++	if (!op)
++		return '';
++
++	var o = null, i;
++
++	for (i = 0; i < OPERATORS.length; i++) {
++		if (OPERATORS[i].re.test(op)) {
++			o = OPERATORS[i];
++			break;
++		}
++	}
++
++	var label, bg, fg;
++
++	if (o) {
++		label = o.label;
++		bg = o.bg;
++		fg = o.fg;
++	}
++	else {
++		/* Оператор неизвестен - показываем первые буквы названия серым. */
++		label = String(op).split(/\s+/)[0].substring(0, 6);
++		bg = '#607d8b';
++		fg = '#ffffff';
++	}
++
++	return '<span style="display:inline-block;padding:0 5px;border-radius:3px;' +
++		'margin-left:3px;color:' + fg + ';background:' + bg + ';' +
++		'font-size:85%;font-weight:bold;vertical-align:middle" title="' +
++		escapeHtml(op) + '">' + escapeHtml(label) + '</span>';
++}
++
+ function parseState(text) {
+ 	var st = {};
+ 
+@@ -124,6 +176,7 @@ function render(el, st) {
+ 		'<span style="display:inline-block;padding:0 5px;border-radius:3px;' +
+ 		'color:#fff;background:' + (COLORS[net] || COLORS.none) + ';' +
+ 		'font-size:85%;font-weight:bold;vertical-align:middle">' + escapeHtml(label) + '</span>' +
++		operatorBadge(op) +
+ 		'<span style="margin-left:3px">' + barsSvg(pct) + '</span>';
+ 
+ 	el.setAttribute('title', title);
+-- 
+2.39.5
+

@@ -222,11 +222,15 @@ fi
 cat > "$TMP/fake-send" <<EOF
 #!/bin/sh
 # fake pejir-tg-send: печатает текст сообщения в файл
-if [ "\$1" = "text" ]; then
+# С релиза .90 мост шлёт сообщения как HTML (parse_mode=HTML),
+# поэтому принимаем и "text", и "html".
+case "\$1" in
+text|html)
 	shift
 	printf '%s\n' "\$*" >> "$TMP/sent.txt"
 	exit 0
-fi
+	;;
+esac
 exit 0
 EOF
 chmod +x "$TMP/fake-send"

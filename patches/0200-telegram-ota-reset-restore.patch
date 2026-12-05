@@ -1,0 +1,417 @@
+From 141fc3b1dec8f9fdbbbb764b9a7ffc302323d5af Mon Sep 17 00:00:00 2001
+From: pejir <pejir@local>
+Date: Sat, 05 Dec 2026 20:00:21 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6IE9UQSwg0YHQsdGA0L7RgSDQuCDQstC+0YHRgdGC?=
+ =?utf-8?b?0LDQvdC+0LLQu9C10L3QuNC1INC90LDRgdGC0YDQvtC10Log0LjQtyDRh9Cw0YLQ?=
+ =?utf-8?b?sA==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ package/pejir-ota/Makefile                    |   3 +
+ package/pejir-ota/files/pejir-factory-reset   |  19 ++
+ package/pejir-ota/files/pejir-reset-net       |  26 +++
+ package/pejir-ota/files/pejir-restore-file    |  64 ++++++
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 201 +++++++++++++++++-
+ 5 files changed, 311 insertions(+), 2 deletions(-)
+ create mode 100755 package/pejir-ota/files/pejir-factory-reset
+ create mode 100755 package/pejir-ota/files/pejir-reset-net
+ create mode 100755 package/pejir-ota/files/pejir-restore-file
+
+diff --git a/package/pejir-ota/Makefile b/package/pejir-ota/Makefile
+index b5ebb517..a3c34215 100644
+--- a/package/pejir-ota/Makefile
++++ b/package/pejir-ota/Makefile
+@@ -41,6 +41,9 @@ define Package/pejir-ota/install
+ 	$(INSTALL_BIN) ./files/pejir-upgrade-purge $(1)/usr/bin/pejir-upgrade-purge
+ 	$(INSTALL_BIN) ./files/pejir-save-settings $(1)/usr/bin/pejir-save-settings
+ 	$(INSTALL_BIN) ./files/pejir-restore-settings $(1)/usr/bin/pejir-restore-settings
++	$(INSTALL_BIN) ./files/pejir-reset-net $(1)/usr/bin/pejir-reset-net
++	$(INSTALL_BIN) ./files/pejir-factory-reset $(1)/usr/bin/pejir-factory-reset
++	$(INSTALL_BIN) ./files/pejir-restore-file $(1)/usr/bin/pejir-restore-file
+ 	$(INSTALL_DIR) $(1)/usr/lib/pejir
+ 	$(INSTALL_DATA) ./files/version $(1)/usr/lib/pejir/version
+ 	$(INSTALL_DIR) $(1)/etc/init.d
+diff --git a/package/pejir-ota/files/pejir-factory-reset b/package/pejir-ota/files/pejir-factory-reset
+new file mode 100755
+index 00000000..3be3ede9
+--- /dev/null
++++ b/package/pejir-ota/files/pejir-factory-reset
+@@ -0,0 +1,19 @@
++#!/bin/sh
++# Полный сброс к заводским настройкам (firstboot).
++#
++# ВНИМАНИЕ: стирается верхний слой (overlay). Если включён extroot -
++# стирается он, а вместе с ним очередь SMS и сохранённые настройки.
++# Также пропадает токен Telegram-бота: до восстановления конфига бот
++# отвечать не будет.
++
++set -u
++
++logger -t pejir-factory-reset "полный сброс по команде из чата"
++
++# firstboot стирает содержимое overlay и просит систему перезагрузиться.
++firstboot -y >/dev/null 2>&1
++
++sleep 2
++reboot
++
++exit 0
+\ No newline at end of file
+diff --git a/package/pejir-ota/files/pejir-reset-net b/package/pejir-ota/files/pejir-reset-net
+new file mode 100755
+index 00000000..5b57b96a
+--- /dev/null
++++ b/package/pejir-ota/files/pejir-reset-net
+@@ -0,0 +1,26 @@
++#!/bin/sh
++# Вернуть сетевые настройки к заводским (network, firewall, dhcp).
++#
++# Что делает: копирует конфиги из образа (/rom) в /etc/config и
++# перезапускает сеть и файрвол. Остальное НЕ трогает: extroot,
++# очередь SMS, токен Telegram-бота, настройки multi-WAN.
++#
++# ВНИМАНИЕ: после сброса адрес LAN снова станет 192.168.1.1 -
++# телефон с подсетью 192.168.2.x роутер не увидит.
++
++set -u
++
++CONFIGS="${PEJIR_RESET_CONFIGS:-network firewall dhcp}"
++ROM="${PEJIR_RESET_ROM:-/rom/etc/config}"
++
++for c in $CONFIGS; do
++	[ -f "$ROM/$c" ] || continue
++	cp -f "$ROM/$c" "/etc/config/$c" 2>/dev/null || continue
++	echo "возвращён $c"
++done
++
++/etc/init.d/network restart >/dev/null 2>&1
++/etc/init.d/firewall restart >/dev/null 2>&1
++/etc/init.d/dnsmasq restart >/dev/null 2>&1
++
++exit 0
+\ No newline at end of file
+diff --git a/package/pejir-ota/files/pejir-restore-file b/package/pejir-ota/files/pejir-restore-file
+new file mode 100755
+index 00000000..817e26de
+--- /dev/null
++++ b/package/pejir-ota/files/pejir-restore-file
+@@ -0,0 +1,64 @@
++#!/bin/sh
++# Восстановить настройки из файла бэкапа (tar.gz, сделанного sysupgrade -b).
++#
++# Использование: pejir-restore-file <путь-к-файлу>
++#
++# Как работает: архив распаковывается во временный каталог, ищется
++# каталог с конфигами (etc/config или overlay/upper/etc/config),
++# и его файлы копируются в /etc/config. Если верхний слой лежит на
++# extroot - конфиги копируются и туда, иначе после прошивки они
++# снова пропадут. Потом перезапускаются сеть, файрвол и dnsmasq.
++
++set -u
++
++FILE="${1:-}"
++TMP="${PEJIR_RESTORE_TMP:-/tmp/pejir-restore-extract}"
++
++if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
++	echo "файл бэкапа не найден: ${FILE:-<пусто>}"
++	exit 1
++fi
++
++rm -rf "$TMP" 2>/dev/null
++mkdir -p "$TMP" 2>/dev/null || { echo "не удалось создать $TMP"; exit 1; }
++
++if ! tar -xzf "$FILE" -C "$TMP" 2>/dev/null; then
++	echo "не удалось распаковать $FILE"
++	exit 1
++fi
++
++# Ищем каталог с конфигами: etc/config или overlay/upper/etc/config.
++_cfgdir=""
++for _d in "$TMP/etc/config" "$TMP/overlay/upper/etc/config"; do
++	if [ -f "$_d/network" ]; then
++		_cfgdir="$_d"
++		break
++	fi
++done
++
++if [ -z "$_cfgdir" ]; then
++	_cfgdir="$(find "$TMP" -type f -name network 2>/dev/null | head -1 | xargs -r dirname 2>/dev/null)"
++fi
++
++if [ -z "$_cfgdir" ] || [ ! -d "$_cfgdir" ]; then
++	echo "в архиве нет файлов конфигурации"
++	exit 1
++fi
++
++for _f in "$_cfgdir"/*; do
++	[ -f "$_f" ] || continue
++	_n="${_f##*/}"
++	cp -f "$_f" "/etc/config/$_n" 2>/dev/null || continue
++	# Тот же конфиг - в верхний слой (extroot), иначе после прошивки
++	# настройки снова пропадут.
++	if [ -d /overlay/upper/etc/config ]; then
++		cp -f "$_f" "/overlay/upper/etc/config/$_n" 2>/dev/null || true
++	fi
++	echo "восстановлен $_n"
++done
++
++/etc/init.d/network restart >/dev/null 2>&1
++/etc/init.d/firewall restart >/dev/null 2>&1
++/etc/init.d/dnsmasq restart >/dev/null 2>&1
++
++exit 0
+\ No newline at end of file
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index f43e2995..fe4f68cb 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -50,6 +50,12 @@ SEND_BIN="${PEJIR_TG_SEND:-/usr/libexec/pejir-tg-send}"
+ EVENTS_BIN="${PEJIR_TG_EVENTS:-/usr/libexec/pejir-tg-events}"
+ # Хелпер SSH-туннеля: поднимает туннель наружу и отдаёт его параметры.
+ TUNNEL_BIN="${PEJIR_TUN_BIN:-/usr/libexec/pejir-tunnel}"
++# Хелпер обновления прошивки: проверка, установка, бэкап настроек.
++OTA_BIN="${PEJIR_TG_OTA:-/usr/bin/pejir-ota}"
++# Куда складываем бэкап, присланный в чат файлом.
++RESTORE_DIR="${PEJIR_TG_RESTORE_DIR:-/tmp/pejir-restore}"
++# Файл состояния фоновой установки образа (helper pejir-ota).
++OTA_STATE="${PEJIR_TG_OTA_STATE:-/tmp/pejir-ota.state}"
+ LOCK_FILE="${PEJIR_TG_LOCK:-/tmp/pejir-tg.lock}"
+ 
+ cfg() {
+@@ -151,7 +157,13 @@ function unesc(s,   out, i, c, n) {
+ 			txt = unesc(out)
+ 		}
+ 
+-		if (uid != "") print uid "\t" cid "\t" txt
++		fid = ""
++		t = chunk
++		if (match(t, /"file_id":"[^"]*"/)) {
++			fid = substr(t, RSTART + 11, RLENGTH - 12)
++		}
++
++		if (uid != "") print uid "\t" cid "\t" txt "\t" fid
+ 	}
+ }'
+ }
+@@ -655,6 +667,130 @@ exec_command() {
+ 			;;
+ 		esac
+ 		;;
++	/device*)
++		_out="$(device_card)"
++		[ -n "$_out" ] && tg_send_html "$_out"
++		;;
++	/ota*)
++		if [ "$(cfg commands)" != "1" ]; then
++			tg_send "Команды выключены - включите их на странице SMS."
++			return 0
++		fi
++		_rest="${_cmd#* }"
++		[ "$_rest" = "$_cmd" ] && _rest=""
++		_sub="${_rest%% *}"
++		[ -n "$_sub" ] || _sub="status"
++		case "$_sub" in
++		status)
++			reply_sys "$OTA_BIN" status
++			;;
++		check)
++			reply_sys "$OTA_BIN" check
++			;;
++		backup)
++			run_locked "$OTA_BIN" backup >/dev/null 2>&1
++			_f="$(ls -1t /www/pejir-backup-*.tar.gz 2>/dev/null | head -1)"
++			if [ -n "$_f" ]; then
++				run_locked "$SEND_BIN" file "$_f" "резервная копия настроек" >/dev/null 2>&1
++				tg_send "Бэкап настроек создан и отправлен файлом."
++			else
++				tg_send "Бэкап не создан."
++			fi
++			;;
++		install)
++			if ! protect_ok "$_cmd"; then
++				tg_send "Нужен защитный код (последнее слово команды)."
++				return 0
++			fi
++			run_locked "$OTA_BIN" install >"${TMPDIR:-/tmp}/pejir-ota-install.log" 2>&1 &
++			tg_send "Запустил загрузку и установку образа. Отчёт придёт отдельным сообщением."
++			;;
++		*)
++			tg_send "Формат: /ota status|check|backup|install <код>"
++			;;
++		esac
++		;;
++	/reset*)
++		if [ "$(cfg commands)" != "1" ]; then
++			tg_send "Команды выключены - включите их на странице SMS."
++			return 0
++		fi
++		_rest="${_cmd#* }"
++		[ "$_rest" = "$_cmd" ] && _rest=""
++		_sub="${_rest%% *}"
++		[ -n "$_sub" ] || _sub="net"
++		case "$_sub" in
++		net)
++			if ! protect_ok "$_cmd"; then
++				tg_send "Нужен защитный код (последнее слово команды)."
++				return 0
++			fi
++			tg_send "Возвращаю сетевые настройки к заводским. LAN станет 192.168.1.1, интерфейсы lte/lte6 и DHCP на LTE пропадут. Extroot и токен бота останутся."
++			run_locked /usr/bin/pejir-reset-net >/dev/null 2>&1
++			;;
++		all)
++			if ! protect_ok "$_cmd"; then
++				tg_send "Нужен защитный код (последнее слово команды)."
++				return 0
++			fi
++			_cmd2="$(strip_protect "$_cmd")"
++			case "$_cmd2" in
++			*RESET*) ;;
++			*)
++				tg_send "ПОЛНЫЙ СБРОС сотрёт всё: верхний слой (вместе с extroot и очередью SMS) и токен бота - после сброса бот отвечать не будет. Если это точно, повторите: /reset all RESET <код>"
++				return 0
++				;;
++			esac
++			tg_send "Делаю полный сброс: стираю верхний слой и перезагружаюсь. Бот до восстановления настроек отвечать не будет."
++		
++un_locked /usr/bin/pejir-factory-reset >/dev/null 2>&1
++			;;
++		*)
++			tg_send "Формат: /reset net <код> - вернуть сетевые настройки к заводским; /reset all RESET <код> - полный сброс"
++			;;
++		esac
++		;;
++	/restore*)
++		if [ "$(cfg commands)" != "1" ]; then
++			tg_send "Команды выключены - включите их на странице SMS."
++			return 0
++		fi
++		_rest="${_cmd#* }"
++		[ "$_rest" = "$_cmd" ] && _rest=""
++		_sub="${_rest%% *}"
++		[ -n "$_sub" ] || _sub="saved"
++		case "$_sub" in
++		saved)
++			if ! protect_ok "$_cmd"; then
++				tg_send "Нужен защитный код (последнее слово команды)."
++				return 0
++			fi
++			_out="$(run_locked /usr/bin/pejir-restore-settings 2>&1)"
++			if [ -n "$_out" ]; then
++				tg_send "Настройки из резервной копии на флешке:"
++				tg_send "$_out"
++			else
++				tg_send "Резервная копия на флешке не найдена - настройки не менялись."
++			fi
++			;;
++		file)
++			if ! protect_ok "$_cmd"; then
++				tg_send "Нужен защитный код (последнее слово команды)."
++				return 0
++			fi
++			_f="$RESTORE_DIR/backup.tar.gz"
++			if [ ! -f "$_f" ]; then
++				tg_send "Файл бэкапа не найден. Пришлите его в чат файлом (например backup.tar.gz) и повторите команду."
++				return 0
++			fi
++			tg_send "Восстанавливаю настройки из присланного файла, сеть будет перезапущена."
++			run_locked /usr/bin/pejir-restore-file "$_f" >/dev/null 2>&1
++			;;
++		*)
++			tg_send "Формат: /restore saved <код> - настройки из копии на флешке; /restore file <код> - из присланного файла"
++			;;
++		esac
++		;;
+ 	/reboot*)
+ 		if [ "$(cfg commands)" != "1" ]; then
+ 			tg_send "Команды выключены - включите их на странице SMS."
+@@ -693,9 +829,18 @@ cmd_commands() {
+ 	esac
+ 
+ 	_max="$_offset"
+-	printf '%s' "$_json" | parse_updates | while IFS="$(printf '\t')" read -r _uid _cid _txt; do
++	printf '%s' "$_json" | parse_updates | while IFS="$(printf '\t')" read -r _uid _cid _txt _fid; do
+ 		[ -n "$_uid" ] || continue
+ 		[ -n "$_cid" ] || continue
++		# Файл, присланный в чат: сохраняем его - из него потом
++		# делается восстановление настроек (/restore file).
++		if [ -z "$_txt" ] && [ -n "$_fid" ]; then
++			cmd_seen_has "$_uid" && continue
++			cmd_seen_add "$_uid"
++			cmd_document "$_fid"
++			continue
++		fi
++
+ 		[ -n "$_txt" ] || continue
+ 
+ 		# только из разрешённого чата
+@@ -816,6 +961,57 @@ cmd_events() {
+ # Порт туннеля мог появиться или смениться (сервис переподключился) -
+ # сообщаем об этом в чат. Тогда команда /tunnel start отвечает сразу, а
+ # параметры туннеля приходят отдельным сообщением.
++# Файл, присланный в чат: скачиваем его в RESTORE_DIR. Из этого
++# файла потом делается восстановление настроек (/restore file).
++cmd_document() {
++	_fid="${1:-}"
++	[ -n "$_fid" ] || return 0
++
++	_token="$(cfg token)"
++	[ -n "$_token" ] || return 0
++
++	_json="$(http_get "$API/bot$_token/getFile?file_id=$_fid")"
++	_path="$(printf '%s' "$_json" | sed -n 's/.*"file_path":"\([^"]*\)".*/\1/p' | head -1)"
++	if [ -z "$_path" ]; then
++		tg_send "Не удалось получить файл из Telegram."
++		return 0
++	fi
++
++	mkdir -p "$RESTORE_DIR" 2>/dev/null
++	"$WGET" -qO "$RESTORE_DIR/backup.tar.gz" "$API/bot$_token/file$_path" 2>/dev/null
++	_sz="$(wc -c < "$RESTORE_DIR/backup.tar.gz" 2>/dev/null | tr -d ' \t')"
++	case "$_sz" in
++	''|*[!0-9]*)
++		rm -f "$RESTORE_DIR/backup.tar.gz" 2>/dev/null
++		tg_send "Файл не скачался."
++		return 0
++		;;
++	esac
++
++	tg_send "Файл получен ($_sz байт). Для восстановления настроек отправьте: /restore file <код>"
++}
++# Отчёт об обновлении прошивки: состояние меняется - сообщаем в чат.
++cmd_ota_report() {
++	_st="$(cat "$OTA_STATE" 2>/dev/null)"
++	[ -n "$_st" ] || return 0
++
++	_last="$(cat "$STATE_DIR/tg-ota-state" 2>/dev/null)"
++	[ "$_st" = "$_last" ] && return 0
++	mkdir -p "$STATE_DIR" 2>/dev/null
++	printf '%s\n' "$_st" >"$STATE_DIR/tg-ota-state" 2>/dev/null
++
++	case "$_st" in
++	running)
++		tg_send "Обновление прошивки идёт: образ скачивается и проверяется."
++		;;
++	rebooting)
++		tg_send "Обновление установлено, роутер перезагружается."
++		;;
++	failed)
++		tg_send "Обновление не удалось. Подробности: /ota status"
++		;;
++	esac
++}
+ cmd_tunnel_report() {
+ 	[ -x "$TUNNEL_BIN" ] || return 0
+ 
+@@ -865,6 +1061,7 @@ cmd_watch() {
+ 		cmd_commands >/dev/null 2>&1
+ 		cmd_events >/dev/null 2>&1
+ 		cmd_tunnel_report >/dev/null 2>&1
++		cmd_ota_report >/dev/null 2>&1
+ 		sleep "$_interval"
+ 	done
+ }
+-- 
+2.39.5
+

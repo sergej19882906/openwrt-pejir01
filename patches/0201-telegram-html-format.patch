@@ -1,0 +1,392 @@
+From e733d3989699feaf09cdbfb76971ba118f537534 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sat, 05 Dec 2026 20:10:37 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INC+0YTQvtGA0LzQu9C10L3QuNC1INGB0L7QvtCx?=
+ =?utf-8?b?0YnQtdC90LjQuSAoSFRNTCk6INC60LDRgNGC0L7Rh9C60LgsINC30LDQs9C+0LvQ?=
+ =?utf-8?b?vtCy0LrQuCwg0Y3QutGA0LDQvdC40YDQvtCy0LDQvdC40LU=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Присваивания FMT_BIN, OTA_BIN и RESTORE_DIR слиплись с комментарием -
+переменные оказывались не заданы, и /ota, /restore и карточки
+работали бы вслепую. Теперь каждое присваивание на своей строке.
+---
+ package/pejir-telegram/Makefile               |   1 +
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 170 +++++++++++++++++-
+ .../root/usr/libexec/pejir-tg-fmt             |  86 +++++++++
+ .../root/usr/libexec/pejir-tg-send            |  25 +++
+ 4 files changed, 281 insertions(+), 1 deletion(-)
+ create mode 100755 package/pejir-telegram/root/usr/libexec/pejir-tg-fmt
+
+diff --git a/package/pejir-telegram/Makefile b/package/pejir-telegram/Makefile
+index e70df1b1..73edaa11 100644
+--- a/package/pejir-telegram/Makefile
++++ b/package/pejir-telegram/Makefile
+@@ -37,6 +37,7 @@ define Package/pejir-telegram/install
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-tg $(1)/usr/libexec/pejir-tg
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-sys $(1)/usr/libexec/pejir-sys
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-tg-send $(1)/usr/libexec/pejir-tg-send
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-tg-fmt $(1)/usr/libexec/pejir-tg-fmt
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-tg-events $(1)/usr/libexec/pejir-tg-events
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-tunnel $(1)/usr/libexec/pejir-tunnel
+ 	$(INSTALL_BIN) ./root/etc/init.d/pejir-tunnel $(1)/etc/init.d/pejir-tunnel
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index fe4f68cb..9e636ec6 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -50,6 +50,8 @@ SEND_BIN="${PEJIR_TG_SEND:-/usr/libexec/pejir-tg-send}"
+ EVENTS_BIN="${PEJIR_TG_EVENTS:-/usr/libexec/pejir-tg-events}"
+ # Хелпер SSH-туннеля: поднимает туннель наружу и отдаёт его параметры.
+ TUNNEL_BIN="${PEJIR_TUN_BIN:-/usr/libexec/pejir-tunnel}"
++# Хелпер оформления сообщений (HTML): экранирование, карточки, заголовки.
++FMT_BIN="${PEJIR_TG_FMT:-/usr/libexec/pejir-tg-fmt}"
+ # Хелпер обновления прошивки: проверка, установка, бэкап настроек.
+ OTA_BIN="${PEJIR_TG_OTA:-/usr/bin/pejir-ota}"
+ # Куда складываем бэкап, присланный в чат файлом.
+@@ -164,6 +166,7 @@ function unesc(s,   out, i, c, n) {
+ 		}
+ 
+ 		if (uid != "") print uid "\t" cid "\t" txt "\t" fid
++
+ 	}
+ }'
+ }
+@@ -174,6 +177,15 @@ function unesc(s,   out, i, c, n) {
+ #
+ # Отправкой занимается отдельный helper pejir-tg-send: там же живёт
+ # отправка файлов (multipart). Здесь - только маршрутизация.
++# Отправить текст в чат. $1 - текст. Возвращает 0 при успехе.
++#
++# Отправкой занимается отдельный helper pejir-tg-send: там же живёт
++# отправка файлов (multipart). Здесь - только маршрутизация.
++#
++# Сообщения идут как HTML (parse_mode=HTML): Telegram умеет <b>,
++# <i>, <code>, <pre>. Поэтому текст, пришедший от устройства (логи,
++# SMS, вывод модема), обязательно экранируется - иначе "<" будет
++# принят за начало тега, и сообщение просто не покажется.
+ tg_send() {
+ 	_text="$1"
+ 	[ -n "$_text" ] || return 1
+@@ -184,8 +196,16 @@ tg_send() {
+ 	[ -n "$_chat" ] || { log "не задан chat ID"; return 1; }
+ 	[ -n "$_token" ] || { log "не задан токен бота"; return 1; }
+ 
++	_html="$(fmt_esc "$_text")"
++
+ 	# Основной путь - отдельный helper (там же отправка файлов).
+ 	if [ -x "$SEND_BIN" ]; then
++		PEJIR_TG_SEND_TOKEN="$_token" \
++		PEJIR_TG_SEND_CHAT="$_chat" \
++		PEJIR_TG_SEND_API="$API" \
++		PEJIR_TG_SEND_WGET="$WGET" \
++			"$SEND_BIN" html "$_html" >/dev/null 2>&1 && return 0
++		# Старый helper без поддержки html - отправляем обычным текстом.
+ 		PEJIR_TG_SEND_TOKEN="$_token" \
+ 		PEJIR_TG_SEND_CHAT="$_chat" \
+ 		PEJIR_TG_SEND_API="$API" \
+@@ -214,6 +234,51 @@ tg_send() {
+ 	return 1
+ }
+ 
++# Отправить готовую разметку (карточки, заголовки). Текст НЕ
++# экранируется - его собрали сами, вместе с тегами.
++tg_send_html() {
++	_html="$1"
++	[ -n "$_html" ] || return 1
++
++	_chat="$(cfg chat)"
++	_token="$(cfg token)"
++
++	[ -n "$_chat" ] || { log "не задан chat ID"; return 1; }
++	[ -n "$_token" ] || { log "не задан токен бота"; return 1; }
++
++	if [ -x "$SEND_BIN" ]; then
++		PEJIR_TG_SEND_TOKEN="$_token" \
++		PEJIR_TG_SEND_CHAT="$_chat" \
++		PEJIR_TG_SEND_API="$API" \
++		PEJIR_TG_SEND_WGET="$WGET" \
++			"$SEND_BIN" html "$_html" >/dev/null 2>&1
++		return $?
++	fi
++
++	return 1
++}
++
++# Экранирование текста для HTML. Если helper оформления не
++# установлен (частичное обновление пакета) - отдаём текст как есть:
++# лишние "&amp;" лучше, чем потерянное сообщение.
++fmt_esc() {
++	if [ -x "$FMT_BIN" ]; then
++		_out="$("$FMT_BIN" esc "$1" 2>/dev/null)"
++		[ -n "$_out" ] && { printf '%s' "$_out"; return 0; }
++	fi
++	printf '%s' "$1"
++}
++
++# Собрать карточку. Строки читаются из stdin, формат - "ключ|значение".
++fmt_card() {
++	_title="$1"
++	if [ -x "$FMT_BIN" ]; then
++		"$FMT_BIN" card "$_title"
++	else
++		printf '%s\n' "$_title"
++		sed 's/|/: /'
++	fi
++}
+ # --- безопасность -----------------------------------------------------------
+ 
+ # Защитный код - последнее слово команды. Если оно совпало с кодом,
+@@ -421,9 +486,112 @@ status_text() {
+ }
+ 
+ help_text() {
+-	printf 'Команды:\n/status - состояние модема\n/modem - подробно о модеме (сеть, диапазон, SINR)\n/signal - уровень сигнала\n/uptime - время работы и память\n/battery - заряд батареи\n/mwan - состояние multi-WAN\n/extroot - флешка и внешний overlay\n/disk - свободное место и swap\n/net - адреса и маршруты\n/ping <хост> - проверить доступность узла\n/traceroute <хост> - путь до узла\n/dns <имя> - разрешить имя\n/log [N] - последние N строк журнала\n/led <имя> <цвет> - индикаторы (например /led 2 g)\n/led off - погасить все\n/sms list [N] - последние входящие SMS\n/sms <номер> <текст> <код> - отправить SMS\n/wifi status - состояние Wi-Fi\n/wifi radio <radio0> on|off <код> - выключить радио\n/wifi ssid <имя> on|off <код> - выключить сеть\n/lte status - состояние LTE\n/lte apn <apn> <код> - сменить APN и перезапустить LTE\n/lte restart <код> - перезапустить LTE\n/file <путь> <код> - прислать файл (из /tmp и /www)\n/backup <код> - прислать резервную копию настроек\n/tunnel start <код> - поднять SSH-туннель наружу (в чат придёт порт и команда подключения)\n/tunnel status - состояние туннеля\n/tunnel stop <код> - остановить туннель\n/tunnel key - публичный ключ роутера\n/web <url> <код> - прислать страницу\n/reboot <код> - перезагрузить роутер\n/chatid - показать ID этого чата\n/help - эта справка\n\nОпасные команды требуют защитный код последним словом.'
++	if [ -x "$FMT_BIN" ]; then
++		"$FMT_BIN" card "🤖 Команды бота PEJIR01" <<'PEJIR_HELP_EOF'
++/device|карточка состояния роутера
++/status|состояние моста
++/modem|подробно о модеме (сеть, диапазон, SINR)
++/signal|уровень сигнала
++/uptime|время работы и память
++/battery|заряд батареи
++/mwan|состояние multi-WAN
++/extroot|флешка и внешний overlay
++/disk|свободное место и swap
++/net|адреса и маршруты
++/ping <хост>|проверить доступность узла
++/traceroute <хост>|путь до узла
++/dns <имя>|разрешить имя
++/log [N]|последние N строк журнала
++/led <имя> <цвет>|индикаторы (например /led 2 g)
++/led off|погасить все индикаторы
++/sms list [N]|последние входящие SMS
++/sms <номер> <текст> <код>|отправить SMS
++/wifi status|состояние Wi-Fi
++/wifi radio <radio0> on|off <код>|выключить радио
++/wifi ssid <имя> on|off <код>|выключить сеть
++/lte status|состояние LTE
++/lte apn <apn> <код>|сменить APN и перезапустить LTE
++/lte restart <код>|перезапустить LTE
++/file <путь> <код>|прислать файл (из /tmp и /www)
++/backup <код>|прислать резервную копию настроек
++/ota status|check|backup|install <код>|обновление прошивки
++/reset net <код>|сетевые настройки к заводским
++/reset all RESET <код>|полный сброс (стирает extroot и токен бота)
++/restore saved <код>|настройки из копии на флешке
++/restore file <код>|настройки из присланного файла
++/tunnel start|status|stop|key|SSH-туннель наружу
++/web <url> <код>|прислать страницу
++/reboot <код>|перезагрузить роутер
++/chatid|ID этого чата
++/help|эта справка
++
++Опасные команды требуют защитный код последним словом.
++PEJIR_HELP_EOF
++		return 0
++	fi
++
++	printf 'Команды:\n/status - состояние модема\n/modem - подробно о модеме (сеть, диапазон, SINR)\n/signal - уровень сигнала\n/uptime - время работы и память\n/battery - заряд батареи\n/mwan - состояние multi-WAN\n/extroot - флешка и внешний overlay\n/disk - свободное место и swap\n/net - адреса и маршруты\n/ping <хост> - проверить доступность узла\n/traceroute <хост> - путь до узла\n/dns <имя> - разрешить имя\n/log [N] - последние N строк журнала\n/led <имя> <цвет> - индикаторы (например /led 2 g)\n/led off - погасить все\n/sms list [N] - последние входящие SMS\n/sms <номер> <текст> <код> - отправить SMS\n/wifi status - состояние Wi-Fi\n/wifi radio <radio0> on|off <код> - выключить радио\n/wifi ssid <имя> on|off <код> - выключить сеть\n/lte status - состояние LTE\n/lte apn <apn> <код> - сменить APN и перезапустить LTE\n/lte restart <код> - перезапустить LTE\n/file <путь> <код> - прислать файл (из /tmp и /www)\n/backup <код> - прислать резервную копию настроек\n/ota status|check|backup|install <код> - обновление прошивки\n/reset net <код> - сетевые настройки к заводским\n/reset all RESET <код> - полный сброс\n/restore saved <код> - настройки из копии на флешке\n/restore file <код> - настройки из присланного файла\n/tunnel start <код> - поднять SSH-туннель наружу (в чат придёт порт и команда подключения)\n/tunnel status - состояние туннеля\n/tunnel stop <код> - остановить туннель\n/tunnel key - публичный ключ роутера\n/web <url> <код> - прислать страницу\n/reboot <код> - перезагрузить роутер\n/chatid - показать ID этого чата\n/help - эта справка\n\n\nОпасные команды требуют защитный код последним словом.'
++}
++
++# Секунды -> "3 ч 12 мин".
++fmt_dur() {
++	_s="${1:-0}"
++	case "$_s" in ''|*[!0-9]*) _s=0 ;; esac
++	_d=$((_s / 86400))
++	_h=$(((_s % 86400) / 3600))
++	_m=$(((_s % 3600) / 60))
++	_out=""
++	if [ "$_d" -gt 0 ]; then
++		_out="${_d} д ";
++	fi
++	if [ "$_h" -gt 0 ]; then
++		_out="${_out}${_h} ч ";
++	fi
++	_out="${_out}${_m} мин"
++	printf '%s' "$_out"
+ }
+ 
++# Карточка состояния роутера - команда /device.
++device_card() {
++	_ver="$(cat /usr/lib/pejir/version 2>/dev/null | tr -d '\r\n')"
++	_sig="$(cat /tmp/pejir-signal 2>/dev/null)"
++	_net="$(printf '%s' "$_sig" | sed -n 's/.*net=\([^ ]*\).*/\1/p')"
++	_op="$(printf '%s' "$_sig" | sed -n 's/.*operator=\([^ ]*\).*/\1/p')"
++	_pct="$(printf '%s' "$_sig" | sed -n 's/.*pct=\([^ ]*\).*/\1/p')"
++	_rssi="$(printf '%s' "$_sig" | sed -n 's/.*rssi=\([^ ]*\).*/\1/p')"
++	_lan="$(uci -q get network.lan.ipaddr 2>/dev/null | sed 's|/.*||')"
++	_up="$(fmt_dur "$(cut -d' ' -f1 /proc/uptime 2>/dev/null)")"
++	_mem="$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo 2>/dev/null)"
++	if [ -n "$_mem" ]; then
++		_mem="$((_mem / 1024)) МБ";
++	else
++		_mem="неизвестно";
++	fi
++	_ssid="$(uci -q get wireless.@wifi[0].ssid 2>/dev/null)"
++	_ext="встроенный overlay"
++	_o="$(sed -n 's|^\([^ ]*\) .* /overlay .*|\1|p' /proc/mounts 2>/dev/null | head -1)"
++	case "$_o" in
++	*/sd*) _ext="extroot ($_o)" ;;
++	*/ubi*) _ext="overlay NAND ($_o)" ;;
++	esac
++	_swap="нет"
++	if grep -q '/swap' /proc/swaps 2>/dev/null; then
++		_swap="подключён";
++	fi
++	{
++		printf 'версия|%s\n' "${_ver:-неизвестна}"
++		printf 'аптайм|%s\n' "$_up"
++		printf 'память|%s свободно\n' "$_mem"
++		if [ -n "$_pct" ]; then printf 'батарея|%s%%\n' "$_pct"; fi
++		if [ -n "$_net" ]; then printf 'сеть|%s\n' "$_net"; fi
++		if [ -n "$_op" ]; then printf 'оператор|%s\n' "$_op"; fi
++		if [ -n "$_rssi" ]; then printf 'сигнал (RSSI)|%s\n' "$_rssi"; fi
++		if [ -n "$_lan" ]; then printf 'LAN|%s\n' "$_lan"; fi
++		if [ -n "$_ssid" ]; then printf 'Wi-Fi|%s\n' "$_ssid"; fi
++		printf 'overlay|%s\n' "$_ext"
++		printf 'своп|%s\n' "$_swap"
++	} | fmt_card "📊 Роутер PEJIR01"
++}
+ # Выполнить команду из чата. $1 - текст команды, $2 - chat id.
+ exec_command() {
+ 	_cmd="$1"
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg-fmt b/package/pejir-telegram/root/usr/libexec/pejir-tg-fmt
+new file mode 100755
+index 00000000..69e8e313
+--- /dev/null
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg-fmt
+@@ -0,0 +1,86 @@
++#!/bin/sh
++# Оформление сообщений Telegram (HTML).
++#
++# Мост отправляет сообщения в HTML: <b> - жирный, <i> - курсив,
++# <code> и <pre> - моноширинный блок. Всё, что приходит от
++# устройства (логи, SMS, имена файлов, вывод модема), обязано быть
++# экранировано: & -> &amp;, < -> &lt;, > -> &gt;.
++# Иначе Telegram примет "<" за начало тега и не покажет сообщение.
++#
++# Подкоманды:
++#   esc <текст>              экранированный текст;
++#   b <текст>                <b>текст</b>;
++#   i <текст>                <i>текст</i>;
++#   c <текст>                <code>текст</code>;
++#   pre <текст>              <pre>текст</pre>;
++#   hr                       разделитель;
++#   head <эмодзи> <текст>    <b>эмодзи текст</b> + разделитель;
++#   kv <ключ> <значение>     <code>ключ</code>: значение;
++#   card <заголовок>         карточка: заголовок, разделитель и строки
++#                            "ключ|значение" из stdin (строки с "#" -
++#                            моноширинный блок, собираются вместе).
++#
++# Пути переопределяются переменными окружения - для тестов.
++
++set -u
++
++HR="────────────────────"
++TMPFMT="${PEJIR_TG_FMT_TMP:-/tmp}"
++
++esc() {
++	printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
++}
++
++case "${1:-}" in
++esc) shift; esc "$*" ;;
++b) shift; printf '<b>%s</b>\n' "$(esc "$*")" ;;
++i) shift; printf '<i>%s</i>\n' "$(esc "$*")" ;;
++c) shift; printf '<code>%s</code>\n' "$(esc "$*")" ;;
++pre) shift; printf '<pre>%s</pre>\n' "$(esc "$*")" ;;
++hr) printf '%s\n' "$HR" ;;
++head)
++	shift
++	printf '<b>%s %s</b>\n%s\n' "$(esc "${1:-}")" "$(esc "${2:-}")" "$HR"
++	;;
++kv)
++	shift
++	printf '<code>%s</code>: %s\n' "$(esc "${1:-}")" "$(esc "${2:-}")"
++	;;
++card)
++	shift
++	printf '<b>%s</b>\n%s\n' "$(esc "${1:-}")" "$HR"
++	_buf="$TMPFMT/pejir-tg-fmt.$$"
++	cat > "$_buf"
++	awk '
++function esc(s) {
++	gsub(/&/, "\\&amp;", s)
++	gsub(/</, "\\&lt;", s)
++	gsub(/>/, "\\&gt;", s)
++	return s
++}
++{
++	line = $0
++	if (line ~ /^#/) {
++		if (!inpre) { printf "<pre>"; inpre = 1 }
++		sub(/^#/, "", line)
++		printf "%s\n", esc(line)
++		next
++	}
++	if (inpre) { printf "</pre>\n"; inpre = 0 }
++	if (line == "") { printf "\n"; next }
++	i = index(line, "|")
++	if (i > 0) {
++		printf "<code>%s</code>: %s\n", esc(substr(line, 1, i - 1)), esc(substr(line, i + 1))
++		next
++	}
++	printf "%s\n", esc(line)
++}
++END { if (inpre) printf "</pre>\n" }
++' "$_buf"
++	rm -f "$_buf" 2>/dev/null
++	;;
++*)
++	echo "usage: $0 {esc|b|i|c|pre|hr|head|kv|card}" >&2
++	exit 2
++	;;
++esac
+\ No newline at end of file
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg-send b/package/pejir-telegram/root/usr/libexec/pejir-tg-send
+index 7a11dfdc..dd2b41da 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg-send
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg-send
+@@ -89,6 +89,30 @@ cmd_text() {
+ 	return 1
+ }
+ 
++# То же, но с разметкой HTML: Telegram понимает <b>, <i>, <code>, <pre>.
++# Текст должен быть уже экранирован (см. helper pejir-tg-fmt): не
++# экранированные "<" и "&" Telegram примет за теги.
++cmd_html() {
++	_text="${1:-}"
++	[ -n "$_text" ] || { echo "пустое сообщение"; return 2; }
++	[ -n "$TOKEN" ] || { echo "не задан токен бота"; return 1; }
++	[ -n "$CHAT" ] || { echo "не задан chat ID"; return 1; }
++
++	_len="${#_text}"
++	[ "$_len" -gt "$TEXT_MAX" ] && _text="$(printf '%s' "$_text" | cut -c1-"$TEXT_MAX")..."
++
++	_reply="$(http_post "$API/bot$TOKEN/sendMessage" \
++		"chat_id=$(urlencode "$CHAT")&parse_mode=HTML&text=$(urlencode "$_text")")"
++
++	if check_reply "$_reply" >/dev/null; then
++		return 0
++	fi
++
++	log "отправка не удалась: $_reply"
++	check_reply "$_reply"
++	return 1
++}
++
+ # Путь разрешён, если он внутри одного из корней (/tmp и /www).
+ path_allowed() {
+ 	_p="${1:-}"
+@@ -170,6 +194,7 @@ cmd_file() {
+ 
+ case "${1:-}" in
+ text) shift; cmd_text "$@" ;;
++html) shift; cmd_html "$@" ;;
+ file) shift; cmd_file "$@" ;;
+ *)
+ 	echo "usage: pejir-tg-send {text <строка>|file <путь> [подпись]}" >&2
+-- 
+2.39.5
+

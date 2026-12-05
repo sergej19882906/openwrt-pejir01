@@ -188,6 +188,9 @@ jobs:
           sh tests/test-be-i18n.sh
           sh tests/test-menu-i18n.sh
           sh tests/test-mwan-counters.sh
+          sh tests/test-telegram-tunnel-service.sh
+          sh tests/test-bot-ota-reset.sh
+          sh tests/test-bot-format.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый
