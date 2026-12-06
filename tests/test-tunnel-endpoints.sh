@@ -55,9 +55,9 @@ fi
 
 case " $_ep " in
 *" localhost.run:443:nokey "*)
-	ok "есть запасная точка localhost.run:443 с логином nokey" ;;
+	fail "точка localhost.run:443 осталась: на 443 сервис не слушает вовсе" ;;
 *)
-	fail "нет точки localhost.run:443 с логином nokey" ;;
+	ok "localhost.run только на порту 22 (на 443 сервиса нет)" ;;
 esac
 
 case " $_ep " in
@@ -78,10 +78,10 @@ case " $_svc " in
 esac
 
 case " $_ep " in
-*" pinggy.io:443:free "*)
-	ok "pinggy.io подключается через 443 как free" ;;
+*" pinggy.io:443:tcp "*)
+	ok "pinggy.io подключается через 443 в TCP-режиме (логин tcp)" ;;
 *)
-	fail "нет точки pinggy.io:443:free" ;;
+	fail "нет точки pinggy.io:443:tcp" ;;
 esac
 
 # --- 88) вызов dbclient с портом и логином --------------------------------

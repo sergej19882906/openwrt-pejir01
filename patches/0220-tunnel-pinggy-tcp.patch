@@ -1,0 +1,87 @@
+From 2b58b1b0f9d21dfea63b103da9d98f04b0259a47 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 15:09:07 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTU6IFNTSC3RgtGD0L3QvdC10LvRjCDRh9C10YDQtdC3IHBp?=
+ =?utf-8?b?bmdneS5pbyDQsiBUQ1At0YDQtdC20LjQvNC1ICjQu9C+0LPQuNC9IHRjcCkgLSDQ?=
+ =?utf-8?b?v9C10YfQsNGC0LDQtdGCIHRjcDovL2hvc3Q6cG9ydCwg0LDQutC60LDRg9C90YIg?=
+ =?utf-8?b?0L3QtSDQvdGD0LbQtdC9ICjQv9Cw0YLRhyAwMjIwKQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../root/usr/libexec/pejir-tunnel             | 50 +++++++++++--------
+ 1 file changed, 28 insertions(+), 22 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index 15081df6..de1a81ba 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -85,7 +85,7 @@ services_list() {
+ 	# Сначала рабочие сервисы по умолчанию: localhost.run первым. Выбор
+ 	# из конфига идёт следом - иначе сохранённый в конфиге устаревший
+ 	# serveo.net снова оказывался бы первым, а он не работает.
+-	for _s in localhost.run ssh.localhost.run pinggy.io telebit.io serveo.net "$(cfg service)"; do
++	for _s in pinggy.io localhost.run ssh.localhost.run telebit.io serveo.net "$(cfg service)"; do
+ 		[ -n "$_s" ] || continue
+ 		case " $_l " in *" $_s "*) continue ;; esac
+ 		_l="$_l $_s"
+@@ -101,28 +101,34 @@ services_list() {
+ #  - порт 22 у внешних сервисов часто закрыт для домашних сетей, поэтому
+ #    идёт запасной вариант через 443 (тот же SSH на "человеческом" порту);
+ #  - pinggy.io работает через 443 и тоже анонимно ("free@...").
+-endpoints_list() {
+-	_u="$(cfg user)"
+-	[ -n "$_u" ] || _u="nokey"
+-	_e=""
+-	for _s in $(services_list); do
+-		case "$_s" in
+-		localhost.run|ssh.localhost.run)
+-			_e="$_e $_s:22:nokey $_s:443:nokey"
+-			;;
+-		pinggy.io|a.pinggy.io)
+-			_e="$_e $_s:443:free"
+-			;;
+-		telebit.io)
+-			_e="$_e $_s:22:nokey $_s:443:nokey"
+-			;;
+-		*)
+-			_e="$_e $_s:22:$_u"
+-			;;
+-		esac
+-	done
++	endpoints_list() {
++		_u="$(cfg user)"
++		[ -n "$_u" ] || _u="nokey"
++		_e=""
++		for _s in $(services_list); do
++			case "$_s" in
++				pinggy.io|a.pinggy.io)
++					# Логин "tcp" включает СЫРОЙ TCP-режим: сервис печатает
++					# "tcp://host:port" - это ровно то, что нужно для входа по
++					# SSH снаружи. С логином "free" сервис даёт только HTTP-ссылку
++					# (для веб-интерфейса), а не порт для SSH.
++					_e="$_e $_s:443:tcp"
++				;;
++				localhost.run|ssh.localhost.run)
++					# localhost.run на порту 443 не слушает вовсе (соединение
++					# закрывается сразу), поэтому только 22.
++					_e="$_e $_s:22:nokey"
++				;;
++				telebit.io)
++					_e="$_e $_s:22:nokey"
++				;;
++				*)
++					_e="$_e $_s:22:$_u"
++				;;
++			esac
++		done
+ 	printf '%s\n' "$_e"
+-}
++	}
+ # --- ключ -------------------------------------------------------------------
+ 
+ # Публичный ключ в формате OpenSSH (его можно положить в authorized_keys).
+-- 
+2.39.5
+

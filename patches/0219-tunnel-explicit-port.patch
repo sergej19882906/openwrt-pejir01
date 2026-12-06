@@ -1,0 +1,72 @@
+From 986269023c8244c6151de3e8d17f7b5244b082d3 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 15:05:33 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTU6INGC0YPQvdC90LXQu9GMINGB0L3QsNGH0LDQu9CwINC/?=
+ =?utf-8?b?0YDQvtGB0LjRgiDRj9Cy0L3Ri9C5INGD0LTQsNC70ZHQvdC90YvQuSDQv9C+0YDR?=
+ =?utf-8?b?giAtINGB0LXRgNCy0LjRgdGLINC90LUg0L/RgNC40L3QuNC80LDRjtGCICLQtNCw?=
+ =?utf-8?b?0Lkg0LvRjtCx0L7QuSDQv9C+0YDRgiIgKDApICjQv9Cw0YLRhyAwMjE5KQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../root/usr/libexec/pejir-tunnel             | 31 ++++++++++++-------
+ 1 file changed, 19 insertions(+), 12 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index 2ce595d5..15081df6 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -283,6 +283,7 @@ cmd_daemon() {
+ 		_ok=""
+ 		_tried=""
+ 		_lasterr=""
++		_rtry=0
+ 
+ 		for _ep in $(endpoints_list); do
+ 			_ehost="$(printf '%s' "$_ep" | cut -d: -f1)"
+@@ -303,23 +304,29 @@ cmd_daemon() {
+ 			#  3) то же, но с явным удалённым портом: некоторые сервисы
+ 			#     не понимают "порт 0" (его смысл - попросить случайный).
+ 			for _v in 1 2 3; do
++				_rtry=$((_rtry + 1))
+ 				: > "$_out" 2>/dev/null
+ 				log "туннель: подключаюсь к $_euser@$_ehost:$_eport (вариант $_v)"
+ 				(
+-					case "$_v" in
+-					1)
+-						"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N -p "$_eport" \
+-							-R "0:127.0.0.1:$_port" "$_euser@$_ehost" >> "$_out" 2>&1 &
++										case "$_v" in
++						1)
++							# Явный удалённый порт - ПЕРВЫМ. Сервисы не принимают
++							# запрос "дай любой порт" (0): ssh отвечает "remote port
++							# forwarding failed for listen port 0" и закрывает соединение.
++							_rport=$(( 20000 + (_rtry % 20000) ))
++							"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -T -p "$_eport" \
++								-R "$_rport:127.0.0.1:$_port" "$_euser@$_ehost" <&8 >> "$_out" 2>&1 &
+ 						;;
+-					2|3)
+-						if [ "$_v" = "3" ]; then
+-							_rport=$(( 20000 + $$ % 20000 ))
+-							_rarg="$_rport:127.0.0.1:$_port"
+-						else
+-							_rarg="0:127.0.0.1:$_port"
+-							fi
++						2)
++							# Сессия и "порт 0" - на случай, если сервис умеет сам.
+ 							"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -T -p "$_eport" \
+-								-R "$_rarg" "$_euser@$_ehost" <&8 >> "$_out" 2>&1 &
++								-R "0:127.0.0.1:$_port" "$_euser@$_ehost" <&8 >> "$_out" 2>&1 &
++						;;
++						3)
++							# Без сессии (-N): адрес туннеля печатать некуда, но вдруг
++							# сервис отдаст порт в ответе на запрос проброса.
++							"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N -p "$_eport" \
++								-R "0:127.0.0.1:$_port" "$_euser@$_ehost" >> "$_out" 2>&1 &
+ 						;;
+ 					esac
+ 						echo $! > "$TUN_DIR/dbclient.pid"
+-- 
+2.39.5
+

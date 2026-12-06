@@ -112,13 +112,14 @@ case " $_svc2 " in
 	fail "сервис из конфига не прочитан: '$_svc2'" ;;
 esac
 
-# localhost.run должен идти первым: сохранённый в конфиге устаревший
-# serveo.net не должен снова оказываться первым.
-_first="$(PEJIR_TUN_CONF="$_cat" sh "$TUN" services 2>/dev/null | cut -d' ' -f1)"
-if [ "$_first" = "localhost.run" ]; then
-	ok "первым в списке идёт рабочий сервис localhost.run"
+# Первым должен идти сервис, который реально работает. С 25.12.6-pejir01.95
+# это pinggy.io в TCP-режиме: localhost.run не принимает запрос проброса
+# порта, telebit обрывает соединение, serveo требует аккаунт.
+_first="$(PEJIR_TUN_CONF="$_cat" sh "$TUN" services 2>/dev/null | awk '{print $1}')"
+if [ "$_first" = "pinggy.io" ]; then
+	ok "первым в списке идёт рабочий сервис pinggy.io"
 else
-	fail "первым в списке идёт '$_first' (ожидался localhost.run)"
+	fail "первым в списке идёт '$_first' (ожидался pinggy.io)"
 fi
 
 # --- 76) добавление доверенного ключа --------------------------------------
