@@ -1,0 +1,211 @@
+From ba2f9d5d22d71f616c50344dea70ac6617596b1d Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 07:20:53 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INC30LDQstC40YHRiNC40LkgaGVscGVyINCx0L7Q?=
+ =?utf-8?b?u9GM0YjQtSDQvdC1INGD0LHQuNCy0LDQtdGCINCx0L7RgtCwICjQv9Cw0YLRhyAw?=
+ =?utf-8?b?MjA5KQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+У пользователя бот перестал отвечать на все команды сразу после
+/tunnel start: ни ответа на /tunnel start, ни на /tunnel status.
+
+Мост не падал: в init-скрипте стоит respawn (procd перезапускает ТОЛЬКО
+упавший процесс), значит он завис. Висит он мог на любом блокирующем
+вызове: uci (если держит блокировку после сохранения настроек в
+веб-интерфейсе), helper модема, сеть.
+
+Что сделано:
+
+- круг работы моста выполняется отдельным процессом под таймаутом
+  (timeout 240 "$0" step): зависший helper снимает только круг, бот
+  продолжает работать;
+- чтение опций конфига идёт через uci_get() с таймаутом 5 с;
+- вызовы внешних helper'ов ограничены по времени (модем, туннель,
+  оповещения, отправка в Telegram).
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 65 ++++++++++++-------
+ 1 file changed, 43 insertions(+), 22 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index f46afa5a..e0c3aaa2 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -65,7 +65,14 @@ cfg() {
+ 		sed -n "s/^$1=//p" "$CONF_FILE" 2>/dev/null | head -1
+ 		return 0
+ 	fi
+-	uci -q get "$CFG.$SEC.$1" 2>/dev/null
++	uci_get "$CFG.$SEC.$1" 2>/dev/null
++}
++
++# Чтение опции из конфига с таймаутом. Если uci завис (например, держит
++# блокировку после сохранения настроек в веб-интерфейсе), мост не должен
++# висеть вечно - иначе он перестаёт отвечать сразу на ВСЕ команды.
++uci_get() {
++	timeout 5 uci -q get "$1" 2>/dev/null
+ }
+ 
+ log() {
+@@ -501,7 +508,9 @@ cmd_title() {
+ # Ответ на команду: результат системного helper'а уходит в чат
+ # оформленной карточкой (а не голым текстом).
+ reply_sys() {
+-	_out="$("$@" 2>&1 | head -40)"
++	# Таймаут обязателен: если helper (модем, сеть) завис, мост не должен
++	# висеть на этой команде вечно - иначе он перестаёт отвечать совсем.
++	_out="$(timeout 30 "$@" 2>&1 | head -40)"
+ 	[ -n "$_out" ] || _out="готово"
+ 	_sub="${2:-}"
+ 	[ -n "$_sub" ] || _sub="${1##*/}"
+@@ -517,7 +526,7 @@ reply_sys() {
+ 
+ # Опасная операция: выполняется ОДИН раз под замком, результат - в чат.
+ reply_sys_locked() {
+-	_out="$(run_locked "$@" 2>&1 | head -40)"
++	_out="$(run_locked timeout 30 "$@" 2>&1 | head -40)"
+ 	[ -n "$_out" ] || _out="готово"
+ 	tg_send "$_out"
+ }
+@@ -576,7 +585,7 @@ cmd_forward() {
+ 		_date=""
+ 		_text=""
+ 		if [ -x "$SYS_BIN" ]; then
+-			_parsed="$("$SYS_BIN" smsparse "$f" 2>/dev/null)"
++			_parsed="$(timeout 15 "$SYS_BIN" smsparse "$f" 2>/dev/null)"
+ 			_rc=$?
+ 			if [ "$_rc" -eq 2 ]; then
+ 				# файл не похож на сообщение - пропускаем и запоминаем,
+@@ -624,8 +633,8 @@ status_text() {
+ 	_port="$(cat /etc/pejir/at-port 2>/dev/null | head -1)"
+ 	_fam="$(cat /etc/pejir/modem-family 2>/dev/null | tr -d '\r\n')"
+ 	_ver="$(cat /usr/lib/pejir/version 2>/dev/null | tr -d '\r\n')"
+-	_lte="$(uci -q get network.lte.ifname)"
+-	[ -n "$_lte" ] || _lte="$(uci -q get network.lte.device)"
++	_lte="$(uci_get network.lte.ifname)"
++	[ -n "$_lte" ] || _lte="$(uci_get network.lte.device)"
+ 	_up="нет"
+ 	[ -n "$_lte" ] && [ -d "/sys/class/net/$_lte" ] && _up="да"
+ 
+@@ -756,7 +765,7 @@ device_card() {
+ 	_sigpct="$(printf '%s' "$_sig" | sed -n 's/.*pct=\([^ ]*\).*/\1/p')"
+ 	_bat="$(battery_pct)"
+ 	_rssi="$(printf '%s' "$_sig" | sed -n 's/.*rssi=\([^ ]*\).*/\1/p')"
+-	_lan="$(uci -q get network.lan.ipaddr 2>/dev/null | sed 's|/.*||')"
++	_lan="$(uci_get network.lan.ipaddr 2>/dev/null | sed 's|/.*||')"
+ 	_up="$(fmt_dur "$(cut -d' ' -f1 /proc/uptime 2>/dev/null)")"
+ 	_mem="$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo 2>/dev/null)"
+ 	if [ -n "$_mem" ]; then
+@@ -764,7 +773,7 @@ device_card() {
+ 	else
+ 		_mem="неизвестно";
+ 	fi
+-	_ssid="$(uci -q get wireless.@wifi[0].ssid 2>/dev/null)"
++	_ssid="$(uci_get wireless.@wifi[0].ssid 2>/dev/null)"
+ 	_ext="встроенный overlay"
+ 	_o="$(overlay_src)"
+ 	case "$_o" in
+@@ -1018,9 +1027,9 @@ exec_command() {
+ 				# Поднимаем в фоне: ждать порт здесь нельзя - цикл моста
+ 				# однопоточный, и пока ждём, бот не отвечает ни на что.
+ 				# Порт придёт отдельным сообщением из цикла (cmd_tunnel_report).
+-				run_locked "$TUNNEL_BIN" start >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 &
++				run_locked timeout 180 "$TUNNEL_BIN" start >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 &
+ 				tg_send "Поднимаю SSH-туннель. Порт и команду подключения пришлю через несколько секунд."
+-				_pub="$("$TUNNEL_BIN" pubkey 2>/dev/null | grep -m1 '^ssh-')"
++				_pub="$(timeout 15 "$TUNNEL_BIN" pubkey 2>/dev/null | grep -m1 '^ssh-')"
+ 				[ -n "$_pub" ] && tg_send "Публичный ключ роутера (на случай, если сервис его попросит): ${_pub}"
+ 				;;
+ 			stop)
+@@ -1032,7 +1041,7 @@ exec_command() {
+ 		key)
+ 			# С ключом - добавляем его в список доверенных (вход без
+ 			# пароля). Без ключа - показываем публичный ключ роутера.
+-			_pub="$("$TUNNEL_BIN" pubkey 2>/dev/null | grep -m1 '^ssh-')"
++			_pub="$(timeout 15 "$TUNNEL_BIN" pubkey 2>/dev/null | grep -m1 '^ssh-')"
+ 			# Аргумент - только то, что идёт после "key ". Сам остаток
+ 			# команды для "/tunnel key" равен "key", и без такой проверки
+ 			# команда без ключа уходила бы в ветку addkey.
+@@ -1333,11 +1342,11 @@ cmd_events() {
+ 	[ -x "$EVENTS_BIN" ] || return 0
+ 
+ 	_lte_dev="${PEJIR_TG_LTE_DEV:-}"
+-	[ -n "$_lte_dev" ] || _lte_dev="$(uci -q get network.lte.ifname 2>/dev/null)"
+-	[ -n "$_lte_dev" ] || _lte_dev="$(uci -q get network.lte.device 2>/dev/null)"
++	[ -n "$_lte_dev" ] || _lte_dev="$(uci_get network.lte.ifname 2>/dev/null)"
++	[ -n "$_lte_dev" ] || _lte_dev="$(uci_get network.lte.device 2>/dev/null)"
+ 
+ 	_wan_dev="${PEJIR_TG_WAN_DEV:-}"
+-	[ -n "$_wan_dev" ] || _wan_dev="$(uci -q get network.wan.device 2>/dev/null)"
++	[ -n "$_wan_dev" ] || _wan_dev="$(uci_get network.wan.device 2>/dev/null)"
+ 
+ 	_low="$(cfg battery_low)"
+ 	case "$_low" in
+@@ -1347,7 +1356,7 @@ cmd_events() {
+ 	_out="$(PEJIR_TG_EVENTS_LOW_BATT="$_low" \
+ 		PEJIR_TG_EVENTS_LTE_DEV="$_lte_dev" \
+ 		PEJIR_TG_EVENTS_WAN_DEV="$_wan_dev" \
+-		"$EVENTS_BIN" 2>/dev/null)"
++		timeout 60 "$EVENTS_BIN" 2>/dev/null)"
+ 	[ -n "$_out" ] || return 0
+ 
+ 	# Каждое изменение - отдельным сообщением.
+@@ -1419,10 +1428,10 @@ cmd_tunnel_report() {
+ 	# наша забота: молчим. Раньше бот присылал "Туннель не поднялся"
+ 	# в ответ на команду остановки - пользователь думал, что она не
+ 	# сработала.
+-	_want="$("$TUNNEL_BIN" wanted 2>/dev/null)"
++	_want="$(timeout 15 "$TUNNEL_BIN" wanted 2>/dev/null)"
+ 	[ "$_want" = "yes" ] || return 0
+ 
+-	_st="$("$TUNNEL_BIN" status 2>/dev/null)"
++	_st="$(timeout 15 "$TUNNEL_BIN" status 2>/dev/null)"
+ 	_port="$(printf '%s\n' "$_st" | sed -n 's/^port=//p' | head -1)"
+ 	if [ -z "$_port" ]; then
+ 		# Туннель не поднялся - сообщаем почему (раньше бот молчал,
+@@ -1450,6 +1459,16 @@ cmd_tunnel_report() {
+ 	tg_send "Подключение: ssh -p ${_port} root@${_host}"
+ }
+ 
++# Один круг работы моста: всё, что делается за цикл.
++cmd_step() {
++	cmd_forward >/dev/null 2>&1
++	cmd_commands >/dev/null 2>&1
++	cmd_events >/dev/null 2>&1
++	cmd_tunnel_report >/dev/null 2>&1
++	cmd_ota_report >/dev/null 2>&1
++	return 0
++}
++
+ cmd_watch() {
+ 	_interval="$(cfg interval)"
+ 	case "$_interval" in ''|*[!0-9]*) _interval=60 ;; esac
+@@ -1463,17 +1482,19 @@ cmd_watch() {
+ 		exit 0
+ 	fi
+ 
++	# Один круг цикла - отдельным процессом под таймаутом. Если какой-нибудь
++	# helper завис (модем не отвечает, uci держит блокировку, сеть пропала),
++	# круг не должен блокировать мост навсегда: он снимается по таймауту,
++	# и бот снова начинает отвечать. Раньше мост мог зависнуть целиком -
++	# и не отвечал ни на одну команду.
+ 	while :; do
+-		cmd_forward >/dev/null 2>&1
+-		cmd_commands >/dev/null 2>&1
+-		cmd_events >/dev/null 2>&1
+-		cmd_tunnel_report >/dev/null 2>&1
+-		cmd_ota_report >/dev/null 2>&1
++		timeout 240 "$0" step >/dev/null 2>&1
+ 		sleep "$_interval"
+ 	done
+ }
+ 
+ case "$1" in
++step)     cmd_step ;;
+ forward)  cmd_forward ;;
+ commands) cmd_commands ;;
+ watch)    cmd_watch ;;
+-- 
+2.39.5
+

@@ -1,0 +1,87 @@
+From 0b46ea0150fe2aed70f25649f525af65802f4619 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 07:15:12 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INC60LDRgNGC0L7Rh9C60LAgL2RldmljZSDQv9C+?=
+ =?utf-8?b?0LrQsNC30YvQstCw0LXRgiDQvdCw0YHRgtC+0Y/RidC40LUg0LfQvdCw0YfQtdC9?=
+ =?utf-8?b?0LjRjyAo0L/QsNGC0YcgMDIwNyk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Карточка /device врала в трёх местах:
+
+- аптайм всегда был "0 мин": /proc/uptime отдаёт "12345.67", а fmt_dur
+  отбрасывал всё значение из-за дробной части (в pejir-sys тот же приём
+  уже был - _sec="${_up%%.*}");
+- overlay всегда показывался как "встроенный overlay": строка искалась
+  регуляркой ' .* /overlay ', но между полями в /proc/mounts ровно один
+  пробел, поэтому регулярка не срабатывала никогда;
+- своп всегда показывался как "нет": проверялась подстрока '/swap' в
+  /proc/swaps, но имя раздела подкачки это '/dev/sda2' - подстроки
+  '/swap' там нет.
+
+Разбор вынесен в функции overlay_src() и swap_desc() (с файлом на входе,
+чтобы их можно было проверить тестом), аптайм считает fmt_dur.
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 26 ++++++++++++++++---
+ 1 file changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index d1248453..6fa5392a 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -698,6 +698,9 @@ PEJIR_HELP_EOF
+ # Секунды -> "3 ч 12 мин".
+ fmt_dur() {
+ 	_s="${1:-0}"
++	# /proc/uptime отдаёт "12345.67" - дробная часть не нужна, но
++	# из-за неё всё значение уходило в "0 мин" (аптайм всегда был 0).
++	_s="${_s%%.*}"
+ 	case "$_s" in ''|*[!0-9]*) _s=0 ;; esac
+ 	_d=$((_s / 86400))
+ 	_h=$(((_s % 86400) / 3600))
+@@ -713,6 +716,22 @@ fmt_dur() {
+ 	printf '%s' "$_out"
+ }
+ 
++# Устройство, смонтированное в /overlay: на PEJIR01 это флешка (extroot),
++# без extroot - встроенный overlay на NAND.
++# Раньше строка искалась регуляркой ' .* /overlay ', но между полями в
++# /proc/mounts ровно один пробел - регулярка не срабатывала никогда, и
++# карточка всегда показывала "встроенный overlay".
++overlay_src() {
++	awk '$2=="/overlay"{print $1; exit}' "${1:-/proc/mounts}" 2>/dev/null
++}
++
++# Активный раздел подкачки: "устройство, размер в МБ".
++# Раньше искалась подстрока '/swap' в /proc/swaps, но там её нет -
++# имя раздела подкачки это '/dev/sda2', а не путь с подстрокой '/swap'.
++swap_desc() {
++	awk 'NR>1 && NF {printf "%s, %d МБ", $1, int(($3+512)/1024); exit}' "${1:-/proc/swaps}" 2>/dev/null
++}
++
+ # Карточка состояния роутера - команда /device.
+ device_card() {
+ 	_ver="$(cat /usr/lib/pejir/version 2>/dev/null | tr -d '\r\n')"
+@@ -731,14 +750,15 @@ device_card() {
+ 	fi
+ 	_ssid="$(uci -q get wireless.@wifi[0].ssid 2>/dev/null)"
+ 	_ext="встроенный overlay"
+-	_o="$(sed -n 's|^\([^ ]*\) .* /overlay .*|\1|p' /proc/mounts 2>/dev/null | head -1)"
++	_o="$(overlay_src)"
+ 	case "$_o" in
+ 	*/sd*) _ext="extroot ($_o)" ;;
+ 	*/ubi*) _ext="overlay NAND ($_o)" ;;
+ 	esac
+ 	_swap="нет"
+-	if grep -q '/swap' /proc/swaps 2>/dev/null; then
+-		_swap="подключён";
++	_sw="$(swap_desc)"
++	if [ -n "$_sw" ]; then
++		_swap="подключён ($_sw)";
+ 	fi
+ 	{
+ 		printf 'версия|%s\n' "${_ver:-неизвестна}"
+-- 
+2.39.5
+

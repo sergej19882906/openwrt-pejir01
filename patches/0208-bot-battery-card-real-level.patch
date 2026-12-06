@@ -1,0 +1,83 @@
+From 8d97e827eee3d8849ca8425205f10f20179f5f9b Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 07:16:22 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INCyINC60LDRgNGC0L7Rh9C60LUgL2RldmljZSDQ?=
+ =?utf-8?b?sdCw0YLQsNGA0LXRjyAtINGN0YLQviDQsdCw0YLQsNGA0LXRjywg0LAg0L3QtSDQ?=
+ =?utf-8?b?v9GA0L7RhtC10L3RgiDRgdC40LPQvdCw0LvQsCAo0L/QsNGC0YcgMDIwOCk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+В карточке /device строка 'батарея' бралась из поля pct файла
+/tmp/pejir-signal. Но это не заряд: в pejir-signal pct считается как
+rssi*100/31, то есть это процент СИГНАЛА LTE (при RSSI 17 получалось
+55 % и подписывалось как 'батарея: 55 %').
+
+Настоящий заряд лежит в файле состояния STM32 /tmp/pejir-battery
+(поле BatLev), который пишет демон pejir-signal. Карточка теперь
+читает его через battery_pct(), а процент сигнала показывает рядом
+с RSSI: 'сигнал (RSSI): 17 (55 %)'.
+
+Если STM32 не ответил, уровень не выдумывается - строка про��ается.
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 28 +++++++++++++++++--
+ 1 file changed, 25 insertions(+), 3 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 6fa5392a..f46afa5a 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -716,6 +716,21 @@ fmt_dur() {
+ 	printf '%s' "$_out"
+ }
+ 
++# Уровень батареи из файла состояния STM32 (его пишет демон pejir-signal).
++# ВНИМАНИЕ: в /tmp/pejir-signal поле pct - это процент СИГНАЛА LTE
++# (считается как rssi*100/31), а не батарея. Раньше карточка подписывала
++# его как "батарея" - и показывала неверное значение.
++battery_pct() {
++	_f="${1:-/tmp/pejir-battery}"
++	[ -r "$_f" ] || return 0
++	_raw="$(cat "$_f" 2>/dev/null)"
++	case "$_raw" in *OK*) ;; *) return 0 ;; esac
++	_p="$(printf '%s' "$_raw" | tr ' ' '\n' | sed -n 's/^BatLev=//p' | head -1)"
++	_p="${_p%%\%*}"
++	case "$_p" in ''|*[!0-9]*) return 0 ;; esac
++	printf '%s' "$_p"
++}
++
+ # Устройство, смонтированное в /overlay: на PEJIR01 это флешка (extroot),
+ # без extroot - встроенный overlay на NAND.
+ # Раньше строка искалась регуляркой ' .* /overlay ', но между полями в
+@@ -738,7 +753,8 @@ device_card() {
+ 	_sig="$(cat /tmp/pejir-signal 2>/dev/null)"
+ 	_net="$(printf '%s' "$_sig" | sed -n 's/.*net=\([^ ]*\).*/\1/p')"
+ 	_op="$(printf '%s' "$_sig" | sed -n 's/.*operator=\([^ ]*\).*/\1/p')"
+-	_pct="$(printf '%s' "$_sig" | sed -n 's/.*pct=\([^ ]*\).*/\1/p')"
++	_sigpct="$(printf '%s' "$_sig" | sed -n 's/.*pct=\([^ ]*\).*/\1/p')"
++	_bat="$(battery_pct)"
+ 	_rssi="$(printf '%s' "$_sig" | sed -n 's/.*rssi=\([^ ]*\).*/\1/p')"
+ 	_lan="$(uci -q get network.lan.ipaddr 2>/dev/null | sed 's|/.*||')"
+ 	_up="$(fmt_dur "$(cut -d' ' -f1 /proc/uptime 2>/dev/null)")"
+@@ -764,10 +780,16 @@ device_card() {
+ 		printf 'версия|%s\n' "${_ver:-неизвестна}"
+ 		printf 'аптайм|%s\n' "$_up"
+ 		printf 'память|%s свободно\n' "$_mem"
+-		if [ -n "$_pct" ]; then printf 'батарея|%s%%\n' "$_pct"; fi
++		if [ -n "$_bat" ]; then printf 'батарея|%s%%\n' "$_bat"; fi
+ 		if [ -n "$_net" ]; then printf 'сеть|%s\n' "$_net"; fi
+ 		if [ -n "$_op" ]; then printf 'оператор|%s\n' "$_op"; fi
+-		if [ -n "$_rssi" ]; then printf 'сигнал (RSSI)|%s\n' "$_rssi"; fi
++		if [ -n "$_rssi" ]; then
++			if [ -n "$_sigpct" ]; then
++				printf 'сигнал (RSSI)|%s (%s%%)\n' "$_rssi" "$_sigpct"
++			else
++				printf 'сигнал (RSSI)|%s\n' "$_rssi"
++			fi
++		fi
+ 		if [ -n "$_lan" ]; then printf 'LAN|%s\n' "$_lan"; fi
+ 		if [ -n "$_ssid" ]; then printf 'Wi-Fi|%s\n' "$_ssid"; fi
+ 		printf 'overlay|%s\n' "$_ext"
+-- 
+2.39.5
+

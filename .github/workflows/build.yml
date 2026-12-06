@@ -196,6 +196,9 @@ jobs:
           sh tests/test-bot-help-send.sh
           sh tests/test-bot-cards-content.sh
           sh tests/test-tunnel-config-clean.sh
+          sh tests/test-bot-device-card.sh
+          sh tests/test-bot-battery-card.sh
+          sh tests/test-bot-watchdog.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый
