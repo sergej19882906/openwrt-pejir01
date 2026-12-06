@@ -1,0 +1,102 @@
+From b97730d21aca6d97f1f5bb9196d37f6d26c83bd7 Mon Sep 17 00:00:00 2001
+From: MCode <mcode@local>
+Date: Sun, 06 Dec 2026 18:05:13 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTc6INC60L7QvdGE0LjQsyDRgtGD0L3QvdC10LvRjyDQv9GA?=
+ =?utf-8?b?0LjQstC+0LTQuNGC0YHRjyDQuiDQstC40LTRgyDRgtC10LrRg9GJ0LXQuSDQv9GA?=
+ =?utf-8?b?0L7RiNC40LLQutC4IC0g0LTQvtCx0LDQstC70Y/QtdGC0YHRjyDQvtC/0YbQuNGP?=
+ =?utf-8?b?IHdlYnBvcnQsINGD0YHRgtCw0YDQtdCy0YjQuNC5INGB0LXRgNCy0LjRgSBsb2Nh?=
+ =?utf-8?b?bGhvc3QucnVuINC80LXQvdGP0LXRgtGB0Y8g0L3QsCBwaW5nZ3kuaW8gKNC/0LDR?=
+ =?utf-8?b?gtGHIDAyMjIp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ package/pejir-telegram/Makefile               |  1 +
+ .../root/etc/config/pejir_tunnel              |  5 ++-
+ .../etc/uci-defaults/51-pejir-tunnel-webport  | 39 +++++++++++++++++++
+ 3 files changed, 43 insertions(+), 2 deletions(-)
+ create mode 100755 package/pejir-telegram/root/etc/uci-defaults/51-pejir-tunnel-webport
+
+diff --git a/package/pejir-telegram/Makefile b/package/pejir-telegram/Makefile
+index 60134922..a103e8cd 100644
+--- a/package/pejir-telegram/Makefile
++++ b/package/pejir-telegram/Makefile
+@@ -44,6 +44,7 @@ define Package/pejir-telegram/install
+ 	$(INSTALL_DIR) $(1)/etc/uci-defaults
+ 	$(INSTALL_BIN) ./root/etc/uci-defaults/49-pejir-tg-events $(1)/etc/uci-defaults/49-pejir-tg-events
+ 	$(INSTALL_BIN) ./root/etc/uci-defaults/50-pejir-tunnel-clean $(1)/etc/uci-defaults/50-pejir-tunnel-clean
++	$(INSTALL_BIN) ./root/etc/uci-defaults/51-pejir-tunnel-webport $(1)/etc/uci-defaults/51-pejir-tunnel-webport
+ 	$(INSTALL_DIR) $(1)/etc/config
+ 	$(INSTALL_CONF) ./root/etc/config/pejir_telegram $(1)/etc/config/pejir_telegram
+ 	$(INSTALL_CONF) ./root/etc/config/pejir_tunnel $(1)/etc/config/pejir_tunnel
+diff --git a/package/pejir-telegram/root/etc/config/pejir_tunnel b/package/pejir-telegram/root/etc/config/pejir_tunnel
+index 105c424d..dc24eba7 100644
+--- a/package/pejir-telegram/root/etc/config/pejir_tunnel
++++ b/package/pejir-telegram/root/etc/config/pejir_tunnel
+@@ -1,6 +1,7 @@
+ # Настройки SSH-туннеля, которым роутер подключается наружу.
+ #
+-# service  - внешний SSH-сервис (serveo.net или ssh.localhost.run);
++# service  - внешний SSH-сервис (по умолчанию pinggy.io). Надзиратель всё
++#            равно пробует сервисы по очереди, pinggy.io идёт первым;
+ # user     - имя пользователя на сервисе (пусто - не задавать);
+ # port     - какой порт роутера пробрасываем (22 = SSH самого роутера);
+ # webport  - какой порт пробрасываем в веб-режиме (80 = веб-интерфейс);
+@@ -8,7 +9,7 @@
+ # Туннель НЕ поднимается автоматически при загрузке прошивки:
+ # он живёт только пока его запросили командой /tunnel start.
+ config pejir_tunnel 'main'
+-	option service 'localhost.run'
++	option service 'pinggy.io'
+ 	option user ''
+ 	option port '22'
+ 	option webport '80'
+diff --git a/package/pejir-telegram/root/etc/uci-defaults/51-pejir-tunnel-webport b/package/pejir-telegram/root/etc/uci-defaults/51-pejir-tunnel-webport
+new file mode 100755
+index 00000000..73df12cd
+--- /dev/null
++++ b/package/pejir-telegram/root/etc/uci-defaults/51-pejir-tunnel-webport
+@@ -0,0 +1,39 @@
++#!/bin/sh
++# Приводит конфиг туннеля к виду, который ожидает текущая прошивка.
++#
++# Зачем. /etc/config/pejir_tunnel объявлен conffile - он переживает
++# обновление прошивки, поэтому в нём остаются опции от прежних версий:
++#
++#  - webport появилась в .96 (веб-режим туннеля). У того, кто обновлялся
++#    с более старой версии, её в конфиге нет: код подставляет 80 сам,
++#    но в конфиге опция выглядит незаданной (и проверка релиза ругается
++#    на неё, хотя поведение правильное);
++#  - service раньше по умолчанию был localhost.run. Надзиратель пробует
++#    сервисы по очереди, и pinggy.io идёт ПЕРВЫМ, а значение из конфига
++#    подставляется последним - то есть в конфиге оно только мешает и
++#    попадает в текст ошибки ("сервис localhost.run"), хотя пробовали
++#    pinggy.io.
++#
++# Скрипт выполняется один раз после установки пакета.
++
++set -u
++
++_cfg=pejir_tunnel.main
++
++# 1) Порт веб-интерфейса для веб-режима.
++_webport="$(uci -q get $_cfg.webport 2>/dev/null)"
++case "$_webport" in
++	''|*[!0-9]*)
++		uci -q set $_cfg.webport='80' && uci commit pejir_tunnel
++		echo "pejir-tunnel: добавлена опция webport '80'"
++		;;
++esac
++
++# 2) Устаревший выбор сервиса меняем на тот, что пробуется первым.
++_service="$(uci -q get $_cfg.service 2>/dev/null)"
++if [ "$_service" = "localhost.run" ]; then
++	uci -q set $_cfg.service='pinggy.io' && uci commit pejir_tunnel
++	echo "pejir-tunnel: сервис туннеля переключён с localhost.run на pinggy.io"
++fi
++
++exit 0
+-- 
+2.39.5
+

@@ -3,7 +3,7 @@
 #
 # Что проверяем:
 #
-# 105) первым идёт pinggy.io в TCP-режиме (логин "tcp"): сервис
+# 105) первым идёт a.pinggy.io в TCP-режиме (логин "tcp"): сервис
 #      печатает "tcp://host:port" - это ровно то, что нужно для входа
 #      по SSH снаружи, и аккаунт для этого не нужен;
 # 106) localhost.run остаётся только на порту 22: на 443 он не
@@ -41,17 +41,17 @@ _ep="$(PEJIR_TUN_CONF="$TREE/none" sh "$TUN" endpoints 2>/dev/null)"
 # --- 105) pinggy.io в TCP-режиме первым ------------------------------------
 
 case " $_ep " in
-*" pinggy.io:443:tcp "*)
-	ok "есть точка pinggy.io:443:tcp" ;;
+*" a.pinggy.io:443:tcp "*)
+	ok "есть точка a.pinggy.io:443:tcp" ;;
 *)
-	fail "нет точки pinggy.io:443:tcp: $_ep" ;;
+	fail "нет точки a.pinggy.io:443:tcp: $_ep" ;;
 esac
 
 _first="$(printf '%s\n' "$_ep" | awk '{print $1}')"
-if [ "$_first" = "pinggy.io:443:tcp" ]; then
-	ok "первой точкой идёт pinggy.io:443:tcp"
+if [ "$_first" = "a.pinggy.io:443:tcp" ]; then
+	ok "первой точкой идёт a.pinggy.io:443:tcp"
 else
-	fail "первая точка '$_first' (ожидался pinggy.io:443:tcp)"
+	fail "первая точка '$_first' (ожидался a.pinggy.io:443:tcp)"
 fi
 
 # --- 106) localhost.run только на 22 ----------------------------------------

@@ -1,0 +1,101 @@
+From 4830e2607ce9cd2d64b84ee173d55a3053ce11fc Mon Sep 17 00:00:00 2001
+From: MCode <mcode@local>
+Date: Sun, 06 Dec 2026 18:19:36 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTc6INCy0LXQsS3RgNC10LbQuNC8INGC0YPQvdC90LXQu9GP?=
+ =?utf-8?b?INC90LDQutC+0L3QtdGGINCy0LrQu9GO0YfQsNC10YLRgdGPIC0g0YDQtdC20LjQ?=
+ =?utf-8?b?vCDQv9C40YjQtdGC0YHRjyDQtNC+INGB0YLQsNGA0YLQsCDQvdCw0LTQt9C40YDQ?=
+ =?utf-8?b?sNGC0LXQu9GPLCDQv9GA0LjRh9C40L3QsCDQvdC10YPQtNCw0YfQuCDQv9C+0L/Q?=
+ =?utf-8?b?sNC00LDQtdGCINCyINGB0L7RgdGC0L7Rj9C90LjQtSDQuCDQtdGRINC/0YDQuNGB?=
+ =?utf-8?b?0YvQu9Cw0LXRgiDQsdC+0YIgKNC/0LDRgtGHIDAyMjMp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../root/usr/libexec/pejir-tunnel             | 49 +++++++++++++------
+ 1 file changed, 34 insertions(+), 15 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index cc07facc..693ec1c8 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -296,18 +296,6 @@ state_error() {
+ # гасим его и пробуем следующий, а в чат уходит сообщение об ошибке.
+ cmd_daemon() {
+ 	_only="${1:-}"
+-	# Режим туннеля: ssh (доступ по SSH снаружи) или web (публичная
+-	# ссылка прямо на веб-интерфейс роутера).
+-	_mode="$(cat "$MODE_FILE" 2>/dev/null)"
+-	case "$_mode" in web) ;; *) _mode=ssh ;; esac
+-	if [ "$_mode" = "web" ]; then
+-		# Веб-режим: пробрасываем порт веб-интерфейса (uhttpd).
+-		_port="$(cfg webport)"
+-		case "$_port" in ''|*[!0-9]*) _port=80 ;; esac
+-	else
+-		_port="$(cfg port)"
+-		case "$_port" in ''|*[!0-9]*) _port="$TUN_PORT" ;; esac
+-	fi
+ 
+ 	mkdir -p "$TUN_DIR" 2>/dev/null
+ 	keygen >/dev/null 2>&1
+@@ -338,9 +326,27 @@ cmd_daemon() {
+ 	trap 'rm -f "$TUN_DIR/daemon.pid" 2>/dev/null' EXIT INT TERM
+ 
+ 	while :; do
+-		# Режим работы запоминаем: надзиратель читает его при старте.
+-	mkdir -p "$TUN_DIR" 2>/dev/null
+-	printf '%s\n' "$_mode" > "$MODE_FILE" 2>/dev/null
++		# Режим туннеля: ssh (доступ по SSH снаружи) или web (публичная
++		# ссылка прямо на веб-интерфейс роутера).
++		#
++		# Режим выбирает команда (/tunnel web или /tunnel start) и пишет
++		# его в файл ДО старта надзирателя. Читать его надо каждый круг:
++		# раньше режим читался только при старте надзирателя, а писал его
++		# сам надзиратель - уже выбрав свой, старый. Из-за этого /tunnel web
++		# всегда работал как обычный SSH-туннель: файл режима был пуст,
++		# и веб-ссылка не появлялась никогда.
++		_mode="$(cat "$MODE_FILE" 2>/dev/null)"
++		case "$_mode" in web) ;; *) _mode=ssh ;; esac
++		if [ "$_mode" = "web" ]; then
++			# Веб-режим: пробрасываем порт веб-интерфейса (uhttpd).
++			_port="$(cfg webport)"
++			case "$_port" in ''|*[!0-9]*) _port=80 ;; esac
++		else
++			_port="$(cfg port)"
++			case "$_port" in ''|*[!0-9]*) _port="$TUN_PORT" ;; esac
++		fi
++		mkdir -p "$TUN_DIR" 2>/dev/null
++		printf '%s\n' "$_mode" > "$MODE_FILE" 2>/dev/null
+ 
+ 	# Метка "туннель нужен" снята - работать не над чем.
+ 		if [ ! -f "$WANTED" ]; then
+@@ -525,6 +531,13 @@ cmd_start() {
+ 	"$INIT" stop >/dev/null 2>&1
+ 	state_clear
+ 
++	# Режим (ssh или web) записываем ДО старта надзирателя: он читает
++	# этот файл. Раньше режим писал только сам надзиратель - уже
++	# выбрав свой, старый, - поэтому /tunnel web всегда работал как
++	# обычный SSH-туннель, а веб-ссылка не появлялась никогда.
++	mkdir -p "$TUN_DIR" 2>/dev/null
++	printf '%s\n' "$_mode" > "$MODE_FILE" 2>/dev/null
++
+ 	# Метка "туннель нужен": без неё init-скрипт при загрузке
+ 	# прошивки надзиратель не поднимает - туннель живёт только
+ 	# пока его запросили. Метка создаётся ДО старта init-скрипта:
+@@ -544,6 +557,12 @@ cmd_start() {
+ 
+ 	_p="$(state_get port)"
+ 	if [ -z "$_p" ]; then
++		# Причину пишем в состояние: её пришлёт бот (cmd_tunnel_report).
++		# Раньше причина оставалась только в журнале, и в чате было
++		# тихо - "туннель не поднялся" без объяснения.
++		_why="$(tail -n 3 "$LOG" 2>/dev/null | tr '\n' ' ')"
++		[ -n "$_why" ] || _why="нет ответа от сервиса"
++		state_error "$_svc" "туннель не поднялся за $START_WAIT с: $_why"
+ 		echo "туннель не поднялся за $WAIT_PORT с (сервис $_svc)"
+ 		_tail_log
+ 		return 1
+-- 
+2.39.5
+

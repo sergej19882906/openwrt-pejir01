@@ -89,10 +89,12 @@ else
 	fail "в списке сервисов всего один - падать нечему"
 fi
 
-if [ -f "$CONF" ] && grep -q "option service 'localhost.run'" "$CONF"; then
-	ok "сервис по умолчанию - localhost.run"
+# С .97 сервисом по умолчанию выбран рабочий pinggy (localhost.run
+# закрывает соединение сразу и порта не даёт).
+if [ -f "$CONF" ] && grep -q "option service 'pinggy.io'" "$CONF"; then
+	ok "сервис по умолчанию - pinggy.io"
 else
-	fail "сервис по умолчанию не localhost.run"
+	fail "сервис по умолчанию не pinggy.io"
 fi
 
 # Сервис из конфига должен читаться: конфиг в формате uci
@@ -113,13 +115,13 @@ case " $_svc2 " in
 esac
 
 # Первым должен идти сервис, который реально работает. С 25.12.6-pejir01.95
-# это pinggy.io в TCP-режиме: localhost.run не принимает запрос проброса
+# это a.pinggy.io в TCP-режиме: localhost.run не принимает запрос проброса
 # порта, telebit обрывает соединение, serveo требует аккаунт.
 _first="$(PEJIR_TUN_CONF="$_cat" sh "$TUN" services 2>/dev/null | awk '{print $1}')"
-if [ "$_first" = "pinggy.io" ]; then
-	ok "первым в списке идёт рабочий сервис pinggy.io"
+if [ "$_first" = "a.pinggy.io" ]; then
+	ok "первым в списке идёт рабочий сервис pinggy (a.pinggy.io)"
 else
-	fail "первым в списке идёт '$_first' (ожидался pinggy.io)"
+	fail "первым в списке идёт '$_first' (ожидался a.pinggy.io)"
 fi
 
 # --- 76) добавление доверенного ключа --------------------------------------

@@ -211,6 +211,9 @@ jobs:
           sh tests/test-tunnel-explicit-port.sh
           sh tests/test-tunnel-pinggy-tcp.sh
           sh tests/test-tunnel-web-mode.sh
+          sh tests/test-tunnel-webport-default.sh
+          sh tests/test-tunnel-web-mode-file.sh
+          sh tests/test-tunnel-pinggy-host.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

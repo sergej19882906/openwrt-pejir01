@@ -1,0 +1,108 @@
+From 0d1d80a9e1a50d91572039f4423b59eff105cb4f Mon Sep 17 00:00:00 2001
+From: MCode <mcode@local>
+Date: Sun, 06 Dec 2026 18:24:20 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTc6INGA0LDQsdC+0YfQuNC5INGF0L7RgdGCIHBpbmdneSAt?=
+ =?utf-8?b?IGEucGluZ2d5LmlvIChwaW5nZ3kuaW8gLSDRjdGC0L4g0YHQsNC50YIsIFNTSC3Q?=
+ =?utf-8?b?sdCw0L3QvdC10YDQsCDQvdC10YIsINC/0L7RjdGC0L7QvNGDINGC0YPQvdC90LXQ?=
+ =?utf-8?b?u9GMINC80L7Qu9GH0LDQuyk7INC60L7QvNCw0L3QtNGLINCx0LXQtyDQstC10LTR?=
+ =?utf-8?b?g9GJ0LXQs9C+INGB0LvRjdGI0LAg0LHQvtC70YzRiNC1INC90LUg0L/Rg9GC0LDR?=
+ =?utf-8?b?jtGC0YHRjyDRgSDQvdC10LjQt9Cy0LXRgdGC0L3Ri9C80LggKNC/0LDRgtGHIDAy?=
+ =?utf-8?b?MjQp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 17 ++++++++++
+ .../root/usr/libexec/pejir-tunnel             | 33 ++++++++++++++-----
+ 2 files changed, 41 insertions(+), 9 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 63bff88f..879b6fa3 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -812,6 +812,23 @@ exec_command() {
+ 	_cmd="$1"
+ 	_chat="$2"
+ 
++	# Команда может прийти без ведущего слэша: Telegram в группах
++	# присылает иногда две копии одного сообщения - одну со слэшем,
++	# одну без. Раньше копия без слэша попадала в ветку "не понимаю
++	# команду", и в чат приходило лишнее сообщение ("Не понимаю
++	# команду") в ответ на нормальную команду. Теперь такой текст
++	# приводится к обычному виду - слэш просто добавляется.
++	case "$_cmd" in
++	/*) ;;
++	*)
++		case "${_cmd%% *}" in
++		tunnel|device|status|help|start|chatid|signal|uptime|battery|sms|wifi|lte|file|web|mwan|extroot|disk|net|modem|ping|traceroute|dns|log|backup|ota|reset|restore|reboot)
++			_cmd="/$_cmd"
++			;;
++		esac
++		;;
++	esac
++
+ 	case "$_cmd" in
+ 	/help*|/start*)
+ 		# Справка собирается как карточка (HTML), поэтому её нельзя
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index 693ec1c8..cd815b52 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -89,7 +89,7 @@ services_list() {
+ 	# Сначала рабочие сервисы по умолчанию: localhost.run первым. Выбор
+ 	# из конфига идёт следом - иначе сохранённый в конфиге устаревший
+ 	# serveo.net снова оказывался бы первым, а он не работает.
+-	for _s in pinggy.io localhost.run ssh.localhost.run telebit.io serveo.net "$(cfg service)"; do
++	for _s in a.pinggy.io free.pinggy.io localhost.run ssh.localhost.run telebit.io serveo.net "$(cfg service)"; do
+ 		[ -n "$_s" ] || continue
+ 		case " $_l " in *" $_s "*) continue ;; esac
+ 		_l="$_l $_s"
+@@ -111,13 +111,28 @@ services_list() {
+ 		_e=""
+ 		for _s in $(services_list); do
+ 			case "$_s" in
+-				pinggy.io|a.pinggy.io)
+-					# Логин "tcp" включает СЫРОЙ TCP-режим: сервис печатает
+-					# "tcp://host:port" - это ровно то, что нужно для входа по
+-					# SSH снаружи. С логином "free" сервис даёт только HTTP-ссылку
+-					# (для веб-интерфейса), а не порт для SSH.
+-					_e="$_e $_s:443:tcp"
+-				;;
++				# ВАЖНО: хост именно a.pinggy.io. Собственно pinggy.io -
++			# это сайт (HTTPS): TCP-соединение устанавливается, но
++			# сервер не отдаёт SSH-баннер, и клиент молчит до таймаута.
++			# Именно поэтому туннель через pinggy не поднимался, а в
++			# журнале не было ни слова об ошибке.
++						a.pinggy.io)
++				# Логин "tcp" включает СЫРОЙ TCP-режим: сервис печатает
++				# "tcp://host:port" - это ровно то, что нужно для входа по
++				# SSH снаружи. С логином "free" сервис даёт только HTTP-ссылку
++				# (для веб-интерфейса), а не порт для SSH.
++				_e="$_e a.pinggy.io:443:tcp"
++			;;
++			free.pinggy.io)
++				# Тоже рабочий SSH-эндпоинт (по документации pinggy:
++				# ssh -p 443 -R0:localhost:PORT tcp@free.pinggy.io), поэтому
++				# ведёт на себя, а не дублирует a.pinggy.io.
++				_e="$_e free.pinggy.io:443:tcp"
++			;;
++			pinggy.io)
++				# Имя из конфига: ведём на рабочий хост (см. выше).
++				_e="$_e a.pinggy.io:443:tcp"
++			;;
+ 				localhost.run|ssh.localhost.run)
+ 					# localhost.run на порту 443 не слушает вовсе (соединение
+ 					# закрывается сразу), поэтому только 22.
+@@ -151,7 +166,7 @@ pubkey() {
+ 	# "https://xxx.free.pinggy.net" - это готовая ссылка на наш LuCI.
+ 	endpoints_list_web() {
+ 		_e=""
+-		for _s in pinggy.io a.pinggy.io; do
++		for _s in a.pinggy.io; do
+ 			_e="$_e $_s:443:free"
+ 		done
+ 	printf '%s\n' "$_e"
+-- 
+2.39.5
+
