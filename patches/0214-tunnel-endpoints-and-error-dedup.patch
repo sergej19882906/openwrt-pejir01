@@ -1,0 +1,295 @@
+From 24c8847eb16e934f6f479d44e174e73419b5f1ca Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 13:57:37 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTU6INGC0YPQvdC90LXQu9GMINC/0L7QtNC90LjQvNCw0LXR?=
+ =?utf-8?b?gtGB0Y8g0YfQtdGA0LXQtyBub2tleUBsb2NhbGhvc3QucnVuINC4INC/0L7RgNGC?=
+ =?utf-8?b?IDQ0MyAo0LfQsNC/0LDRgdC90YvQtSDRgdC10YDQstC40YHRiyksINCx0L7RgiDQ?=
+ =?utf-8?b?vdC1INGB0YvQv9C10YIg0L7RiNC40LHQutCw0LzQuCDQv9C+INC60YDRg9Cz0YMg?=
+ =?utf-8?b?KNC/0LDRgtGHIDAyMTQp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  |  15 +-
+ .../root/usr/libexec/pejir-tunnel             | 136 +++++++++++++-----
+ 2 files changed, 110 insertions(+), 41 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 5d932d9b..7379a922 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -1443,11 +1443,17 @@ cmd_tunnel_report() {
+ 		# и было непонятно, что происходит).
+ 		_err="$(printf '%s\n' "$_st" | sed -n 's/^error=//p' | head -1)"
+ 		[ -n "$_err" ] || return 0
+-		_lasterr="$(cat "$STATE_DIR/tg-tunnel-err" 2>/dev/null)"
+-		[ "$_err" = "$_lasterr" ] && return 0
++		# Ключ дедупликации - список точек, которые не дали порт. Сама
++		# последняя ошибка меняется от попытки к попытке, и раньше бот
++		# слал в чат сообщение по одному на сервис - по кругу, каждые
++		# несколько минут. Теперь одно сообщение на одну причину.
++		_key="$(printf '%s' "$_err" | sed 's/ (последняя ошибка:.*$//')"
++		_lastkey="$(cat "$STATE_DIR/tg-tunnel-errkey" 2>/dev/null)"
++		[ "$_key" = "$_lastkey" ] && return 0
+ 		mkdir -p "$STATE_DIR" 2>/dev/null
++		printf '%s\n' "$_key" >"$STATE_DIR/tg-tunnel-errkey" 2>/dev/null
+ 		printf '%s\n' "$_err" >"$STATE_DIR/tg-tunnel-err" 2>/dev/null
+-		tg_send "Туннель не поднялся: ${_err}"
++		tg_send "Туннель не поднялся: $(printf '%s' "$_err" | cut -c1-300)"
+ 		return 0
+ 	fi
+ 
+@@ -1456,6 +1462,9 @@ cmd_tunnel_report() {
+ 
+ 	mkdir -p "$STATE_DIR" 2>/dev/null
+ 	printf '%s\n' "$_port" >"$STATE_DIR/tg-tunnel-port" 2>/dev/null
++	# Туннель поднялся - прежняя ошибка забывается, чтобы следующая
++	# неудача снова была сообщена.
++	rm -f "$STATE_DIR/tg-tunnel-errkey" 2>/dev/null
+ 
+ 	_host="$(printf '%s\n' "$_st" | sed -n 's/^host=//p' | head -1)"
+ 	_svc="$(printf '%s\n' "$_st" | sed -n 's/^service=//p' | head -1)"
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index 57b04715..3b10ac77 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -50,7 +50,10 @@ AUTH="${PEJIR_TUN_AUTH:-/etc/dropbear/authorized_keys}"
+ WAIT_PORT="${PEJIR_TUN_WAIT:-25}"
+ # Сколько ждём порт при старте: надзиратель пробует сервисы по очереди,
+ # на каждый уходит WAIT_PORT секунд.
+-START_WAIT="${PEJIR_TUN_START_WAIT:-90}"
++START_WAIT="${PEJIR_TUN_START_WAIT:-120}"
++# Пауза между кругами, если ни один сервис не дал порт: не долбим
++# сервисы и не засоряем журнал.
++RETRY_WAIT="${PEJIR_TUN_RETRY_WAIT:-60}"
+ # Порт, который пробрасываем (SSH самого роутера).
+ TUN_PORT="${PEJIR_TUN_PORT:-22}"
+ 
+@@ -82,13 +85,44 @@ services_list() {
+ 	# Сначала рабочие сервисы по умолчанию: localhost.run первым. Выбор
+ 	# из конфига идёт следом - иначе сохранённый в конфиге устаревший
+ 	# serveo.net снова оказывался бы первым, а он не работает.
+-	for _s in localhost.run ssh.localhost.run telebit.io serveo.net "$(cfg service)"; do
++	for _s in localhost.run ssh.localhost.run pinggy.io telebit.io serveo.net "$(cfg service)"; do
+ 		[ -n "$_s" ] || continue
+ 		case " $_l " in *" $_s "*) continue ;; esac
+ 		_l="$_l $_s"
+ 	done
+ 	printf '%s\n' "${_l# }"
+ }
++
++# Точки подключения: "хост:порт:пользователь" на строку.
++#
++# У сервисов есть особенности, из-за которых туннель не поднимался:
++#  - localhost.run пускает анонимно, но логин должен быть "nokey".
++#    С логином root сервер отвечает "No auth methods could be used";
++#  - порт 22 у внешних сервисов часто закрыт для домашних сетей, поэтому
++#    идёт запасной вариант через 443 (тот же SSH на "человеческом" порту);
++#  - pinggy.io работает через 443 и тоже анонимно ("free@...").
++endpoints_list() {
++	_u="$(cfg user)"
++	[ -n "$_u" ] || _u="nokey"
++	_e=""
++	for _s in $(services_list); do
++		case "$_s" in
++		localhost.run|ssh.localhost.run)
++			_e="$_e $_s:22:nokey $_s:443:nokey"
++			;;
++		pinggy.io|a.pinggy.io)
++			_e="$_e $_s:443:free"
++			;;
++		telebit.io)
++			_e="$_e $_s:22:nokey $_s:443:nokey"
++			;;
++		*)
++			_e="$_e $_s:22:$_u"
++			;;
++		esac
++	done
++	printf '%s\n' "$_e"
++}
+ # --- ключ -------------------------------------------------------------------
+ 
+ # Публичный ключ в формате OpenSSH (его можно положить в authorized_keys).
+@@ -125,34 +159,36 @@ parse_banner() {
+ 	_f="${1:-}"
+ 	[ -f "$_f" ] || return 1
+ 
+-	# localhost.run: "forwarded from tcp://xxxx.localthunder.io:42123"
+-	_h="$(sed -n 's|.*forwarded from tcp://\([^ :]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
+-	_p="$(sed -n 's|.*forwarded from tcp://[^ :]*:\([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++	_h=""
++	_p=""
+ 
+-	# telebit и подобные: "remote port at tcp://x.telebit.io:1234"
+-	if [ -z "$_h" ]; then
+-		_h="$(sed -n 's|.*[Rr]emote port at tcp://\([^ :]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
+-	fi
+-	if [ -z "$_p" ]; then
+-		_p="$(sed -n 's|.*[Rr]emote port at tcp://[^ :]*:\([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++	# Общий вид "tcp://host:port" (localhost.run, pinggy.io).
++	_m="$(sed -n 's|.*tcp://\([^ :/]*\):\([0-9][0-9]*\).*|\1 \2|p' "$_f" 2>/dev/null | head -1)"
++	if [ -n "$_m" ]; then
++		_h="$(printf '%s' "$_m" | cut -d' ' -f1)"
++		_p="$(printf '%s' "$_m" | cut -d' ' -f2)"
+ 	fi
+ 
+-	# serveo: "Forwarding remote port 42123"
++	# serveo: "Forwarding remote port 42123".
+ 	if [ -z "$_p" ]; then
+-		_p="$(sed -n 's|.*Forwarding remote port \([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++		_p="$(sed -n 's|.*[Ff]orwarding remote port \([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
+ 	fi
+ 
+-	# общий вид: "remote port at tcp://host:port" / "listening on port N"
++	# Общий вид: "remote port at tcp://host:port" / "listening on port N".
+ 	if [ -z "$_p" ]; then
+ 		_p="$(sed -n 's|.*[Rr]emote port.*[ :t]\([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
+ 	fi
+ 	if [ -z "$_p" ]; then
+-		_p="$(sed -n 's|.*listening on port \([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++		_p="$(sed -n 's|.*[Ll]istening on port \([0-9][0-9]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++	fi
++
++	# Хост - из любой ссылки в ответе ("https://host/...").
++	if [ -z "$_h" ]; then
++		_h="$(sed -n 's|.*https\{0,1\}://\([^ :/]*\).*|\1|p' "$_f" 2>/dev/null | head -1)"
+ 	fi
+ 
+ 	[ -n "$_p" ] || return 1
+ 	[ -n "$_h" ] || _h="$(cfg service)"
+-	[ -n "$_h" ] || _h="serveo.net"
+ 	printf '%s %s\n' "$_h" "$_p"
+ 	return 0
+ }
+@@ -208,7 +244,6 @@ cmd_daemon() {
+ 	_only="${1:-}"
+ 	_port="$(cfg port)"
+ 	case "$_port" in ''|*[!0-9]*) _port="$TUN_PORT" ;; esac
+-	_user="$(cfg user)"
+ 
+ 	mkdir -p "$TUN_DIR" 2>/dev/null
+ 	keygen >/dev/null 2>&1
+@@ -226,19 +261,27 @@ cmd_daemon() {
+ 			break
+ 		fi
+ 
+-		for _svc in $(services_list); do
+-			[ -n "$_only" ] && [ "$_svc" != "$_only" ] && continue
++		_ok=""
++		_tried=""
++		_lasterr=""
++
++		for _ep in $(endpoints_list); do
++			_ehost="$(printf '%s' "$_ep" | cut -d: -f1)"
++			_eport="$(printf '%s' "$_ep" | cut -d: -f2)"
++			_euser="$(printf '%s' "$_ep" | cut -d: -f3)"
++			[ -n "$_only" ] && [ "$_ehost" != "$_only" ] && continue
++
+ 			_out="$TUN_DIR/out"
+ 			: > "$_out" 2>/dev/null
+-			log "туннель: подключаюсь к $_svc (порт $_port)"
++			log "туннель: подключаюсь к $_euser@$_ehost:$_eport (порт $_port)"
+ 
+ 			(
+-				if [ -n "$_user" ]; then
+-					"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N -l "$_user" \
+-						-R "0:127.0.0.1:$_port" "$_svc" >> "$_out" 2>&1 &
++				if [ -n "$_euser" ]; then
++				"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N -p "$_eport" \
++					-R "0:127.0.0.1:$_port" "$_euser@$_ehost" >> "$_out" 2>&1 &
+ 				else
+-					"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N \
+-						-R "0:127.0.0.1:$_port" "$_svc" >> "$_out" 2>&1 &
++				"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N -p "$_eport" \
++					-R "0:127.0.0.1:$_port" "$_ehost" >> "$_out" 2>&1 &
+ 				fi
+ 				echo $! > "$TUN_DIR/dbclient.pid"
+ 				wait $!
+@@ -247,23 +290,24 @@ cmd_daemon() {
+ 			_runner=$!
+ 
+ 			# Ждём, пока сервис напишет, какой порт он выдал.
+-			_ok=""
++			_got=""
+ 			_i=0
+ 			while [ "$_i" -lt "$WAIT_PORT" ]; do
+ 				if _parsed="$(parse_banner "$_out" 2>/dev/null)"; then
+-					_h="$(printf '%s' "$_parsed" | cut -d' ' -f1)"
+-					_p="$(printf '%s' "$_parsed" | cut -d' ' -f2)"
+-					state_write "$_svc" "$_h" "$_p" "$(date +%s)" \
+-						"$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)"
+-					log "туннель: порт $_p на $_h"
+-					_ok=1
+-					break
++				_h="$(printf '%s' "$_parsed" | cut -d' ' -f1)"
++				_p="$(printf '%s' "$_parsed" | cut -d' ' -f2)"
++				state_write "$_ehost:$_eport" "$_h" "$_p" "$(date +%s)" \
++					"$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)"
++				log "туннель: порт $_p на $_h (через $_ehost:$_eport)"
++				_ok=1
++				_got=1
++				break
+ 				fi
+ 				sleep 1
+ 				_i=$((_i + 1))
+ 			done
+ 
+-			if [ -n "$_ok" ]; then
++			if [ -n "$_got" ]; then
+ 				# Ждём обрыва соединения - сервис сам его закроет.
+ 				wait "$_runner" 2>/dev/null
+ 				log "туннель: соединение закрыто, поднимаю заново"
+@@ -273,13 +317,28 @@ cmd_daemon() {
+ 			# Сервис порт не дал - гасим его и пробуем следующий.
+ 			_err="$(tail -n 1 "$_out" 2>/dev/null)"
+ 			[ -n "$_err" ] || _err="нет ответа"
+-			log "туннель: $_svc не дал порт ($_err)"
++			log "туннель: $_ehost:$_eport не дал порт ($_err)"
++			_tried="$_tried $_ehost:$_eport"
++			_lasterr="$_err"
+ 			kill "$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)" 2>/dev/null
+ 			rm -f "$TUN_DIR/dbclient.pid" 2>/dev/null
+ 			wait "$_runner" 2>/dev/null
+-			state_error "$_svc" "$_err"
+ 		done
+-		sleep 5
++
++		if [ -n "$_ok" ]; then
++			sleep 5
++			continue
++		fi
++
++		# Ни один сервис не дал порт: пишем ОДНУ сводную ошибку.
++		# Раньше ошибка каждого сервиса попадала в состояние отдельно, и
++		# бот слал в чат сообщение по одному на сервис - по кругу, каждые
++		# несколько минут.
++		_lasterr="$(printf '%s' "$_lasterr" | cut -c1-160)"
++		_sum="не дал порт:$(printf '%s' "$_tried" | sed 's/ /,/g') (последняя ошибка: $_lasterr)"
++		state_error "$(cfg service)" "$_sum"
++		log "туннель: все сервисы не дали порт: $_sum"
++		sleep "$RETRY_WAIT"
+ 	done
+ }
+ 
+@@ -421,6 +480,7 @@ wanted)
+ keygen) keygen ;;
+ pubkey) pubkey ;;
+ parse) shift; parse_banner "$@" ;;
++endpoints) endpoints_list ;;
+ daemon) shift; cmd_daemon "$@" ;;
+ start) shift; cmd_start "$@" ;;
+ stop) cmd_stop ;;
+@@ -428,7 +488,7 @@ status) cmd_status ;;
+ services) services_list ;;
+ addkey) shift; cmd_addkey "$@" ;;
+ *)
+-	echo "usage: $0 {keygen|pubkey|parse <файл>|daemon|start [сервис]|stop|status|wanted|services|addkey <ключ>}" >&2
++	echo "usage: $0 {keygen|pubkey|parse <файл>|daemon|start [сервис]|stop|status|wanted|services|endpoints|addkey <ключ>}" >&2
+ 	exit 2
+ 	;;
+ esac
+-- 
+2.39.5
+

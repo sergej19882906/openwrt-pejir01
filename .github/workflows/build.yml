@@ -203,6 +203,7 @@ jobs:
           sh tests/test-bot-send-bounded.sh
           sh tests/test-bot-watch-lock.sh
           sh tests/test-bot-update-notice.sh
+          sh tests/test-tunnel-endpoints.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый
