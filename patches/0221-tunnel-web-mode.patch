@@ -1,0 +1,297 @@
+From 383c622301d96eb9d433f44eb41b3be27c3950c2 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 15:31:12 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTY6INCy0LXQsS3RgNC10LbQuNC8INGC0YPQvdC90LXQu9GP?=
+ =?utf-8?b?IC0g0L/Rg9Cx0LvQuNGH0L3QsNGPINGB0YHRi9C70LrQsCDQv9GA0Y/QvNC+INC9?=
+ =?utf-8?b?0LAg0LLQtdCxLdC40L3RgtC10YDRhNC10LnRgSDRgNC+0YPRgtC10YDQsCAo0L/Q?=
+ =?utf-8?b?sNGC0YcgMDIyMSk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../root/etc/config/pejir_tunnel              |   2 +
+ .../pejir-telegram/root/usr/libexec/pejir-tg  |  29 ++++-
+ .../root/usr/libexec/pejir-tunnel             | 104 ++++++++++++++++--
+ 3 files changed, 126 insertions(+), 9 deletions(-)
+
+diff --git a/package/pejir-telegram/root/etc/config/pejir_tunnel b/package/pejir-telegram/root/etc/config/pejir_tunnel
+index 355a730f..105c424d 100644
+--- a/package/pejir-telegram/root/etc/config/pejir_tunnel
++++ b/package/pejir-telegram/root/etc/config/pejir_tunnel
+@@ -3,6 +3,7 @@
+ # service  - внешний SSH-сервис (serveo.net или ssh.localhost.run);
+ # user     - имя пользователя на сервисе (пусто - не задавать);
+ # port     - какой порт роутера пробрасываем (22 = SSH самого роутера);
++# webport  - какой порт пробрасываем в веб-режиме (80 = веб-интерфейс);
+ #
+ # Туннель НЕ поднимается автоматически при загрузке прошивки:
+ # он живёт только пока его запросили командой /tunnel start.
+@@ -10,3 +11,4 @@ config pejir_tunnel 'main'
+ 	option service 'localhost.run'
+ 	option user ''
+ 	option port '22'
++	option webport '80'
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index c40fc031..63bff88f 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -691,7 +691,7 @@ PEJIR_HELP_EOF
+ /reset all RESET <код>|полный сброс (стирает extroot и токен бота)
+ /restore saved <код>|настройки из копии на флешке
+ /restore file <код>|настройки из присланного файла
+-/tunnel start|status|stop|key|SSH-туннель наружу
++/tunnel start|status|stop|web|key|SSH-туннель наружу
+ /web <url> <код>|прислать страницу
+ /reboot <код>|перезагрузить роутер
+ /chatid|ID этого чата
+@@ -1043,6 +1043,15 @@ exec_command() {
+ 				;;
+ 			esac
+ 			;;
++		web)
++			# Веб-туннель: публичная ссылка прямо на веб-интерфейс.
++			if ! protect_ok "$_cmd"; then
++				tg_send "Нужен защитный код (последнее слово команды)."
++			return 0
++			fi
++			run_locked timeout 300 "$TUNNEL_BIN" start web >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 8>&- &
++			tg_send "Поднимаю веб-туннель на веб-интерфейс роутера. Ссылку пришлю через несколько секунд."
++		;;
+ 		key)
+ 			# С ключом - добавляем его в список доверенных (вход без
+ 			# пароля). Без ключа - показываем публичный ключ роутера.
+@@ -1074,7 +1083,7 @@ exec_command() {
+ 			fi
+ 			;;
+ 		*)
+-			tg_send "Формат: /tunnel start|stop|status|key"
++			tg_send "Формат: /tunnel start|web|stop|status|key"
+ 			;;
+ 		esac
+ 		;;
+@@ -1472,6 +1481,21 @@ cmd_tunnel_report() {
+ 	[ "$_want" = "yes" ] || return 0
+ 
+ 	_st="$(timeout 15 "$TUNNEL_BIN" status 2>/dev/null)"
++
++	# Веб-режим: сервис отдал публичную ссылку на веб-интерфейс.
++	# Ссылка меняется при переподключении - сообщаем только новую.
++	_mode="$(printf '%s\n' "$_st" | sed -n 's/^mode=//p' | head -1)"
++	if [ "$_mode" = "web" ]; then
++		_url="$(printf '%s\n' "$_st" | sed -n 's/^host=//p' | head -1)"
++		[ -n "$_url" ] || return 0
++		_lasturl="$(cat "$STATE_DIR/tg-tunnel-url" 2>/dev/null)"
++		[ "$_url" = "$_lasturl" ] && return 0
++		mkdir -p "$STATE_DIR" 2>/dev/null
++		printf '%s\n' "$_url" > "$STATE_DIR/tg-tunnel-url" 2>/dev/null
++		tg_send "Веб-интерфейс роутера доступен: ${_url}"
++		tg_send "Ссылка публичная - вход по паролю от роутера. Живёт около 60 минут, потом пришлю новую."
++	return 0
++	fi
+ 	_port="$(printf '%s\n' "$_st" | sed -n 's/^port=//p' | head -1)"
+ 	if [ -z "$_port" ]; then
+ 		# Туннель не поднялся - сообщаем почему (раньше бот молчал,
+@@ -1487,6 +1511,7 @@ cmd_tunnel_report() {
+ 		[ "$_key" = "$_lastkey" ] && return 0
+ 		mkdir -p "$STATE_DIR" 2>/dev/null
+ 		printf '%s\n' "$_key" >"$STATE_DIR/tg-tunnel-errkey" 2>/dev/null
++		rm -f "$STATE_DIR/tg-tunnel-url" 2>/dev/null
+ 		printf '%s\n' "$_err" >"$STATE_DIR/tg-tunnel-err" 2>/dev/null
+ 		tg_send "Туннель не поднялся: $(printf '%s' "$_err" | cut -c1-300)"
+ 		return 0
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index de1a81ba..cc07facc 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -40,6 +40,10 @@ INIT="${PEJIR_TUN_INIT:-/etc/init.d/pejir-tunnel}"
+ # Метка "туннель нужен": без неё init-скрипт при загрузке
+ # прошивки надзиратель не поднимает.
+ WANTED="${PEJIR_TUN_WANTED:-$TUN_DIR/wanted}"
++# Режим туннеля: ssh (доступ по SSH снаружи) или web (ссылка на
++# веб-интерфейс). Режим выбирается командой /tunnel start или
++# /tunnel web и хранится здесь - надзиратель читает его при старте.
++MODE_FILE="${PEJIR_TUN_MODE_FILE:-$TUN_DIR/mode}"
+ DBCLIENT="${PEJIR_TUN_DBCLIENT:-dbclient}"
+ KEYGEN="${PEJIR_TUN_KEYGEN:-dropbearkey}"
+ CONF_FILE="${PEJIR_TUN_CONF:-/etc/config/pejir_tunnel}"
+@@ -140,6 +144,19 @@ pubkey() {
+ 	"$KEYGEN" -y -f "$KEY" 2>/dev/null | grep -m1 '^ssh-'
+ }
+ 
++	# Точки подключения для ВЕБ-режима: публичная https-ссылка
++	# прямо на веб-интерфейс роутера (uhttpd, порт 80).
++	#
++	# Логин "free" включает у pinggy HTTP-режим: сервис печатает
++	# "https://xxx.free.pinggy.net" - это готовая ссылка на наш LuCI.
++	endpoints_list_web() {
++		_e=""
++		for _s in pinggy.io a.pinggy.io; do
++			_e="$_e $_s:443:free"
++		done
++	printf '%s\n' "$_e"
++	}
++
+ keygen() {
+ 	if [ -f "$KEY" ]; then
+ 		pubkey
+@@ -199,6 +216,21 @@ parse_banner() {
+ 	return 0
+ }
+ 
++	# Разбор ответа сервиса в ВЕБ-режиме: печатает https-ссылку.
++	#
++	# В ответе pinggy несколько ссылок: на панель, на документацию и
++	# на сам туннель. Нужна та, что ведёт на наш локальный порт:
++	# "https://имя.free.pinggy.net".
++	parse_web_banner() {
++		_f="${1:-}"
++		[ -f "$_f" ] || return 1
++		_u="$(sed -n 's|.*\(https://[a-z0-9.-]*\.free\.pinggy\.net\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++		[ -n "$_u" ] || _u="$(sed -n 's|.*\(https://[a-z0-9.-]*pinggy-free\.link\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++		[ -n "$_u" ] || return 1
++		printf '%s\n' "$_u"
++		return 0
++	}
++
+ # --- состояние --------------------------------------------------------------
+ 
+ state_get() {
+@@ -219,6 +251,22 @@ state_write() {
+ 	} > "$STATE" 2>/dev/null
+ }
+ 
++# state_write_web <service> <url> <since> <pid>
++#
++# В веб-режиме вместо порта и хоста SSH - публичная ссылка.
++state_write_web() {
++		_mkdir="$(dirname "$STATE")"
++		mkdir -p "$_mkdir" 2>/dev/null
++		{
++			echo "service=$1"
++			echo "host=$2"
++			echo "port=80"
++			echo "mode=web"
++			echo "since=$3"
++			echo "pid=$4"
++		} > "$STATE" 2>/dev/null
++}
++
+ state_clear() {
+ 	rm -f "$STATE" 2>/dev/null
+ }
+@@ -248,8 +296,18 @@ state_error() {
+ # гасим его и пробуем следующий, а в чат уходит сообщение об ошибке.
+ cmd_daemon() {
+ 	_only="${1:-}"
+-	_port="$(cfg port)"
+-	case "$_port" in ''|*[!0-9]*) _port="$TUN_PORT" ;; esac
++	# Режим туннеля: ssh (доступ по SSH снаружи) или web (публичная
++	# ссылка прямо на веб-интерфейс роутера).
++	_mode="$(cat "$MODE_FILE" 2>/dev/null)"
++	case "$_mode" in web) ;; *) _mode=ssh ;; esac
++	if [ "$_mode" = "web" ]; then
++		# Веб-режим: пробрасываем порт веб-интерфейса (uhttpd).
++		_port="$(cfg webport)"
++		case "$_port" in ''|*[!0-9]*) _port=80 ;; esac
++	else
++		_port="$(cfg port)"
++		case "$_port" in ''|*[!0-9]*) _port="$TUN_PORT" ;; esac
++	fi
+ 
+ 	mkdir -p "$TUN_DIR" 2>/dev/null
+ 	keygen >/dev/null 2>&1
+@@ -280,7 +338,11 @@ cmd_daemon() {
+ 	trap 'rm -f "$TUN_DIR/daemon.pid" 2>/dev/null' EXIT INT TERM
+ 
+ 	while :; do
+-		# Метка "туннель нужен" снята - работать не над чем.
++		# Режим работы запоминаем: надзиратель читает его при старте.
++	mkdir -p "$TUN_DIR" 2>/dev/null
++	printf '%s\n' "$_mode" > "$MODE_FILE" 2>/dev/null
++
++	# Метка "туннель нужен" снята - работать не над чем.
+ 		if [ ! -f "$WANTED" ]; then
+ 			log "туннель: метка снята, надзиратель выходит"
+ 			break
+@@ -291,7 +353,13 @@ cmd_daemon() {
+ 		_lasterr=""
+ 		_rtry=0
+ 
+-		for _ep in $(endpoints_list); do
++		if [ "$_mode" = "web" ]; then
++			_eps="$(endpoints_list_web)"
++		else
++			_eps="$(endpoints_list)"
++		fi
++
++		for _ep in $_eps; do
+ 			_ehost="$(printf '%s' "$_ep" | cut -d: -f1)"
+ 			_eport="$(printf '%s' "$_ep" | cut -d: -f2)"
+ 			_euser="$(printf '%s' "$_ep" | cut -d: -f3)"
+@@ -344,7 +412,17 @@ cmd_daemon() {
+ 				# Ждём, пока сервис напишет, какой порт он выдал.
+ 				_i=0
+ 				while [ "$_i" -lt "$WAIT_PORT" ]; do
+-					if _parsed="$(parse_banner "$_out" 2>/dev/null)"; then
++					if [ "$_mode" = "web" ]; then
++						_url="$(parse_web_banner "$_out" 2>/dev/null)"
++						if [ -n "$_url" ]; then
++							state_write_web "$_ehost:$_eport" "$_url" "$(date +%s)" \
++								"$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)"
++							log "туннель: веб-ссылка $_url (через $_ehost:$_eport)"
++							_ok=1
++							_got=1
++							break
++						fi
++					elif _parsed="$(parse_banner "$_out" 2>/dev/null)"; then
+ 						_h="$(printf '%s' "$_parsed" | cut -d' ' -f1)"
+ 						_p="$(printf '%s' "$_parsed" | cut -d' ' -f2)"
+ 						state_write "$_ehost:$_eport" "$_h" "$_p" "$(date +%s)" \
+@@ -423,7 +501,16 @@ cmd_addkey() {
+ # --- команды ----------------------------------------------------------------
+ 
+ cmd_start() {
+-	_svc="${1:-}"
++	# Режим: ssh (по умолчанию) или web (ссылка на веб-интерфейс).
++	# Остальные аргументы - имя сервиса (необязательно).
++	_mode="ssh"
++	_svc=""
++	for _a in "$@"; do
++		case "$_a" in
++			web|ssh) _mode="$_a" ;;
++			*) [ -n "$_svc" ] || _svc="$_a" ;;
++		esac
++	done
+ 	[ -n "$_svc" ] || _svc="$(cfg service)"
+ 	[ -n "$_svc" ] || _svc="$(services_list | head -1)"
+ 
+@@ -518,6 +605,8 @@ cmd_status() {
+ 	echo "host=$(state_get host)"
+ 	echo "port=$_p"
+ 	echo "since=$(state_get since)"
++	_m="$(state_get mode)"
++	[ -n "$_m" ] && echo "mode=$_m"
+ 	return 0
+ }
+ 
+@@ -534,6 +623,7 @@ wanted)
+ keygen) keygen ;;
+ pubkey) pubkey ;;
+ parse) shift; parse_banner "$@" ;;
++parseweb) shift; parse_web_banner "$@" ;;
+ endpoints) endpoints_list ;;
+ daemon) shift; cmd_daemon "$@" ;;
+ start) shift; cmd_start "$@" ;;
+@@ -542,7 +632,7 @@ status) cmd_status ;;
+ services) services_list ;;
+ addkey) shift; cmd_addkey "$@" ;;
+ *)
+-	echo "usage: $0 {keygen|pubkey|parse <файл>|daemon|start [сервис]|stop|status|wanted|services|endpoints|addkey <ключ>}" >&2
++	echo "usage: $0 {keygen|pubkey|parse <файл>|parseweb <файл>|daemon|start [сервис] [web]|stop|status|wanted|services|endpoints|addkey <ключ>}" >&2
+ 	exit 2
+ 	;;
+ esac
+-- 
+2.39.5
+

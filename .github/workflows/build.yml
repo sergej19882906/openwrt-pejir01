@@ -210,6 +210,7 @@ jobs:
           sh tests/test-bot-update-visibility.sh
           sh tests/test-tunnel-explicit-port.sh
           sh tests/test-tunnel-pinggy-tcp.sh
+          sh tests/test-tunnel-web-mode.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый
