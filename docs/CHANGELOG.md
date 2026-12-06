@@ -1,6 +1,13 @@
 ## 25.12.6-pejir01.92
 
-Патч 0206. Тег `v25.12.6-pejir01.92` (номер релиза и sha256 образов — в `sha256sums` ассета релиза).
+Патч 0206. Тег `v25.12.6-pejir01.92`, релиз 470952046, коммит 16dd14d.
+Сборка: sysupgrade 17 971 768 Б
+(sha256 `9a9280c2faecb4dd74843929c64feaefa89bed0f6958c6599dad78dea91bf11b`),
+factory 24 379 392 Б
+(sha256 `6db6a57918e1a996d78a84ffb09b0bda5e29af57a1075da114f14dadc5df381a`),
+initramfs 17 267 273 Б
+(sha256 `bf6bb1a738faa37820b2af455f7e301824838bd7e0e683295829fabc5b168eac`),
+rootfs - в составе sysupgrade (предел тома 23 998 464 Б).
 
 Исправлено:
 
