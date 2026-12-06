@@ -1,0 +1,58 @@
+From 792807a6435248111159199742f617bd5783efba Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 07:37:00 GMT
+Subject: =?utf-8?b?0J7Qv9C+0LLQtdGJ0LXQvdC40Y8g0LHQvtGC0LA6INCy0YvQt9C+0LIgdWJ1cyDQ?=
+ =?utf-8?b?sdC+0LvRjNGI0LUg0L3QtSDQttC00ZHRgiBuZXRpZmQg0LLQtdGH0L3QviAo0L/Q?=
+ =?utf-8?b?sNGC0YcgMDIxMCk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+По журналу видно: последняя обработанная команда - /device в 10:11:43,
+а следующая (/tunnel start в 10:14) даже не попала в журнал. Значит
+мост завис между циклами, и завис он в helper'е оповещений: там вызов
+'ubus call network.interface.lte status' шёл без таймаута. ubus call
+ждёт ответа netifd бесконечно, а netifd может не ответить (интерфейс
+LTE в переподключении, netlink).
+
+Теперь вызов ubus ограничен 10 с, вызовы ip - 5 с. Вместе с патчем
+0209 (watchdog на круг цикла и таймауты на всех helper'ах) мост больше
+не может зависнуть навсегда.
+---
+ package/pejir-telegram/root/usr/libexec/pejir-tg-events | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg-events b/package/pejir-telegram/root/usr/libexec/pejir-tg-events
+index 5baa63ea..c21482eb 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg-events
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg-events
+@@ -61,20 +61,23 @@ iface_up() {
+ 	[ -n "$_dev" ] || return 1
+ 
+ 	if command -v "$UBUS_BIN" >/dev/null 2>&1; then
+-		_json="$("$UBUS_BIN" call "network.interface.${_netif}" status 2>/dev/null)"
++		# Таймаут обязателен: ubus call ждёт ответа netifd бесконечно, а
++		# netifd может зависнуть (интерфейс LTE в состоянии переподключения,
++		# netlink-блокировка). Мост тогда перестаёт читать команды совсем.
++		_json="$(timeout 10 "$UBUS_BIN" call "network.interface.${_netif}" status 2>/dev/null)"
+ 		case "$_json" in
+ 		*'"up":true'*) return 0 ;;
+ 		*'"up":false'*) return 1 ;;
+ 		esac
+ 	fi
+ 
+-	"$IP_BIN" -4 -o addr show dev "$_dev" 2>/dev/null | grep -q . && return 0
++	timeout 5 "$IP_BIN" -4 -o addr show dev "$_dev" 2>/dev/null | grep -q . && return 0
+ 	return 1
+ }
+ 
+ # Есть ли маршрут по умолчанию (то есть интернет теоретически доступен).
+ default_route() {
+-	"$IP_BIN" -4 route show default 2>/dev/null | grep -q .
++	timeout 5 "$IP_BIN" -4 route show default 2>/dev/null | grep -q .
+ }
+ 
+ # Процент заряда батареи из ответа STM32 (BatLev=95%).
+-- 
+2.39.5
+
