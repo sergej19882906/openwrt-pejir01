@@ -1,0 +1,75 @@
+From 8ad05f3c76bf5cd39cda14702a75baad9992a18c Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 14:09:03 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTU6INCx0L7RgiDQv9C40YjQtdGCINCyINC20YPRgNC90LDQ?=
+ =?utf-8?b?uyDQv9GA0LjRh9C40L3RiyDRgdCx0L7QtdCyIChUZWxlZ3JhbSDQvdC1INC+0YLQ?=
+ =?utf-8?b?stC10YLQuNC7LCDQutC+0LzQsNC90LTQsCDRgdGC0LDRgNGI0LUgMTAg0LzQuNC9?=
+ =?utf-8?b?0YPRgiwg0L7QsdC90L7QstC70LXQvdC40Y8g0L3QtSDRgNCw0LfQvtCx0YDQsNC7?=
+ =?utf-8?b?0LjRgdGMKSAo0L/QsNGC0YcgMDIxNSk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 26 +++++++++++++++++--
+ 1 file changed, 24 insertions(+), 2 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 7379a922..c63541fe 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -1236,7 +1236,13 @@ cmd_commands() {
+ 	_json="$(http_get "$_url")"
+ 	case "$_json" in
+ 	*'"ok":true'*) ;;
+-	*) return 0 ;;
++	*)
++		# Молча уходить нельзя: иначе "бот не отвечает" невозможно
++		# понять по журналу. Чаще всего это 409 (Telegram отдаёт его,
++		# когда обновления опрашивает кто-то ещё) или сетевая ошибка.
++		log "Telegram getUpdates не ответил: $(printf '%s' "$_json" | cut -c1-200)"
++		return 0
++		;;
+ 	esac
+ 
+ 	_max="$_offset"
+@@ -1276,12 +1282,20 @@ cmd_commands() {
+ 				for (i = 2; i <= length(a); i++) {
+ 					u = a[i]; sub(/[^0-9].*$/, "", u)
+ 					if (u != n) continue
+-					t = a[i]; sub(/.*"date":/, "", t); sub(/[^0-9].*$/, "", t)
++					t = a[i]
++					# Ищем дату правильно: если её нет в обновлении, awk
++					# не должен выдавать update_id вместо даты - иначе
++					# команда молча считается "старше 10 минут" и теряется.
++					if (match(t, /"date":[0-9]+/)) {
++						t = substr(t, RSTART + 6, RLENGTH - 6)
++						print t; exit
++					}
+ 					print t; exit
+ 				}
+ 			}')"
+ 			case "$_mdate" in ''|*[!0-9]*) _mdate=0 ;; esac
+ 			if [ "$_mdate" -gt 0 ] && [ $((_now - _mdate)) -gt 600 ]; then
++				log "команда пропущена (старше 10 минут): $_txt"
+ 				continue
+ 			fi
+ 		fi
+@@ -1291,6 +1305,14 @@ cmd_commands() {
+ 		exec_command "$_txt" "$_cid"
+ 	done
+ 
++	# Обновления есть, а разобрать их не удалось - это поломка разбора,
++	# и её надо видеть в журнале: иначе бот молчит без причины.
++	_nupd="$(printf '%s' "$_json" | parse_updates | wc -l)"
++	case "$_nupd" in ''|*[!0-9]*) _nupd=0 ;; esac
++	if [ "$_nupd" -eq 0 ] && printf '%s' "$_json" | grep -q '"update_id"'; then
++		log "Telegram ответил, но обновления не разобрались"
++	fi
++
+ 	# сохраняем новое смещение (последний update_id + 1)
+ 	_last="$(printf '%s' "$_json" | parse_updates | cut -f1 | sort -n | tail -1)"
+ 	case "$_last" in ''|*[!0-9]*) _last="$_offset" ;; esac
+-- 
+2.39.5
+

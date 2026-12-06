@@ -1,0 +1,201 @@
+From e7a55487c9773d2726d3fa98965d010a1c35dc3f Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 14:15:42 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTU6IFNTSC3QutC70LjQtdC90YIg0L/RgNC+0LHRg9C10YIg?=
+ =?utf-8?b?0YLRgNC4INCy0LDRgNC40LDQvdGC0LAg0L/QvtC00LrQu9GO0YfQtdC90LjRjyAo?=
+ =?utf-8?b?0YHQtdGB0YHQuNGPINCy0LzQtdGB0YLQviAtTiwgRklGTyDQstC80LXRgdGC0L4g?=
+ =?utf-8?b?L2Rldi9udWxsLCDRj9Cy0L3Ri9C5INGD0LTQsNC70ZHQvdC90YvQuSDQv9C+0YDR?=
+ =?utf-8?b?gikgKNC/0LDRgtGHIDAyMTYp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  |   2 +-
+ .../root/usr/libexec/pejir-tunnel             | 135 ++++++++++++------
+ 2 files changed, 89 insertions(+), 48 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index c63541fe..67f18f9e 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -1032,7 +1032,7 @@ exec_command() {
+ 				# 8>&- - надзиратель туннеля не должен держать замок
+ 				# экземпляра моста (иначе после перезапуска моста новый
+ 				# экземпляр не стартует, пока туннель жив).
+-				run_locked timeout 180 "$TUNNEL_BIN" start >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 8>&- &
++				run_locked timeout 300 "$TUNNEL_BIN" start >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 8>&- &
+ 				tg_send "Поднимаю SSH-туннель. Порт и команду подключения пришлю через несколько секунд."
+ 				_pub="$(timeout 15 "$TUNNEL_BIN" pubkey 2>/dev/null | grep -m1 '^ssh-')"
+ 				[ -n "$_pub" ] && tg_send "Публичный ключ роутера (на случай, если сервис его попросит): ${_pub}"
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index 3b10ac77..2ce595d5 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -50,7 +50,7 @@ AUTH="${PEJIR_TUN_AUTH:-/etc/dropbear/authorized_keys}"
+ WAIT_PORT="${PEJIR_TUN_WAIT:-25}"
+ # Сколько ждём порт при старте: надзиратель пробует сервисы по очереди,
+ # на каждый уходит WAIT_PORT секунд.
+-START_WAIT="${PEJIR_TUN_START_WAIT:-120}"
++START_WAIT="${PEJIR_TUN_START_WAIT:-240}"
+ # Пауза между кругами, если ни один сервис не дал порт: не долбим
+ # сервисы и не засоряем журнал.
+ RETRY_WAIT="${PEJIR_TUN_RETRY_WAIT:-60}"
+@@ -248,6 +248,25 @@ cmd_daemon() {
+ 	mkdir -p "$TUN_DIR" 2>/dev/null
+ 	keygen >/dev/null 2>&1
+ 
++	# FIFO для stdin клиента SSH. Во втором и третьем вариантах сессия
++	# должна остаться открытой, а для этого клиенту нужен stdin, который
++	# не закрывается: через /dev/null удалённая оболочка сразу получает
++	# EOF и выходит - туннель умирает вместе с ней.
++	if [ ! -p "$TUN_DIR/in" ]; then
++		rm -f "$TUN_DIR/in" 2>/dev/null
++		mkfifo "$TUN_DIR/in" 2>/dev/null
++	fi
++	# Открываем FIFO на чтение и запись - открытие не блокируется.
++	# Сначала проверяем в подпроцессе: если открыть не выйдет, скрипт
++	# не должен на этом упасть.
++	if ( exec 8<>"$TUN_DIR/in" ) 2>/dev/null; then
++		exec 8<>"$TUN_DIR/in" 2>/dev/null
++		_have_fifo=1
++	else
++		exec 8</dev/null 2>/dev/null
++		_have_fifo=0
++	fi
++
+ 	# Свой pid: по нему /tunnel stop убьёт надзиратель. Раньше он
+ 	# оставался жить и снова поднимал туннель - поэтому команда
+ 	# "остановить" не останавливала.
+@@ -272,60 +291,82 @@ cmd_daemon() {
+ 			[ -n "$_only" ] && [ "$_ehost" != "$_only" ] && continue
+ 
+ 			_out="$TUN_DIR/out"
+-			: > "$_out" 2>/dev/null
+-			log "туннель: подключаюсь к $_euser@$_ehost:$_eport (порт $_port)"
+-
+-			(
+-				if [ -n "$_euser" ]; then
+-				"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N -p "$_eport" \
+-					-R "0:127.0.0.1:$_port" "$_euser@$_ehost" >> "$_out" 2>&1 &
+-				else
+-				"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N -p "$_eport" \
+-					-R "0:127.0.0.1:$_port" "$_ehost" >> "$_out" 2>&1 &
+-				fi
+-				echo $! > "$TUN_DIR/dbclient.pid"
+-				wait $!
+-			) </dev/null &
+-
+-			_runner=$!
+-
+-			# Ждём, пока сервис напишет, какой порт он выдал.
+ 			_got=""
+-			_i=0
+-			while [ "$_i" -lt "$WAIT_PORT" ]; do
+-				if _parsed="$(parse_banner "$_out" 2>/dev/null)"; then
+-				_h="$(printf '%s' "$_parsed" | cut -d' ' -f1)"
+-				_p="$(printf '%s' "$_parsed" | cut -d' ' -f2)"
+-				state_write "$_ehost:$_eport" "$_h" "$_p" "$(date +%s)" \
+-					"$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)"
+-				log "туннель: порт $_p на $_h (через $_ehost:$_eport)"
+-				_ok=1
+-				_got=1
+-				break
++			_verr="нет ответа"
++
++			# Три варианта подключения к одной точке:
++			#  1) без сессии (-N) - так сервис печатает адрес в ответе на
++			#     запрос проброса порта;
++			#  2) с сессией (без -N): localhost.run печатает адрес в сессии,
++			#     и без сессии он просто закрывает соединение
++			#     ("Remote closed the connection") - порта не будет никогда;
++			#  3) то же, но с явным удалённым портом: некоторые сервисы
++			#     не понимают "порт 0" (его смысл - попросить случайный).
++			for _v in 1 2 3; do
++				: > "$_out" 2>/dev/null
++				log "туннель: подключаюсь к $_euser@$_ehost:$_eport (вариант $_v)"
++				(
++					case "$_v" in
++					1)
++						"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N -p "$_eport" \
++							-R "0:127.0.0.1:$_port" "$_euser@$_ehost" >> "$_out" 2>&1 &
++						;;
++					2|3)
++						if [ "$_v" = "3" ]; then
++							_rport=$(( 20000 + $$ % 20000 ))
++							_rarg="$_rport:127.0.0.1:$_port"
++						else
++							_rarg="0:127.0.0.1:$_port"
++							fi
++							"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -T -p "$_eport" \
++								-R "$_rarg" "$_euser@$_ehost" <&8 >> "$_out" 2>&1 &
++						;;
++					esac
++						echo $! > "$TUN_DIR/dbclient.pid"
++						wait $!
++					) </dev/null &
++
++				_runner=$!
++
++				# Ждём, пока сервис напишет, какой порт он выдал.
++				_i=0
++				while [ "$_i" -lt "$WAIT_PORT" ]; do
++					if _parsed="$(parse_banner "$_out" 2>/dev/null)"; then
++						_h="$(printf '%s' "$_parsed" | cut -d' ' -f1)"
++						_p="$(printf '%s' "$_parsed" | cut -d' ' -f2)"
++						state_write "$_ehost:$_eport" "$_h" "$_p" "$(date +%s)" \
++							"$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)"
++						log "туннель: порт $_p на $_h (через $_ehost:$_eport)"
++						_ok=1
++						_got=1
++						break
++					fi
++						sleep 1
++						_i=$((_i + 1))
++				done
++
++				if [ -n "$_got" ]; then
++					break
+ 				fi
+-				sleep 1
+-				_i=$((_i + 1))
+-			done
+ 
+-			if [ -n "$_got" ]; then
+-				# Ждём обрыва соединения - сервис сам его закроет.
++				_verr="$(tail -n 1 "$_out" 2>/dev/null)"
++				[ -n "$_verr" ] || _verr="нет ответа"
++				log "туннель: $_ehost:$_eport вариант $_v не дал порт ($_verr)"
++				kill "$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)" 2>/dev/null
++				rm -f "$TUN_DIR/dbclient.pid" 2>/dev/null
+ 				wait "$_runner" 2>/dev/null
+-				log "туннель: соединение закрыто, поднимаю заново"
+-				break
+-			fi
+-
+-			# Сервис порт не дал - гасим его и пробуем следующий.
+-			_err="$(tail -n 1 "$_out" 2>/dev/null)"
+-			[ -n "$_err" ] || _err="нет ответа"
+-			log "туннель: $_ehost:$_eport не дал порт ($_err)"
++			done
++
++			[ -n "$_ok" ] && break
++
+ 			_tried="$_tried $_ehost:$_eport"
+-			_lasterr="$_err"
+-			kill "$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)" 2>/dev/null
+-			rm -f "$TUN_DIR/dbclient.pid" 2>/dev/null
+-			wait "$_runner" 2>/dev/null
++			_lasterr="$_verr"
+ 		done
+ 
+ 		if [ -n "$_ok" ]; then
++			# Держим соединение, пока сервис сам его не закроет.
++			wait "$_runner" 2>/dev/null
++			log "туннель: соединение закрыто, поднимаю заново"
+ 			sleep 5
+ 			continue
+ 		fi
+-- 
+2.39.5
+
