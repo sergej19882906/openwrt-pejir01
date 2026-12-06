@@ -1,0 +1,92 @@
+From ca1f8a05fc903e798b9b6057da34ea50ddfeb1ac Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 09:58:24 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INC00L7Rh9C10YDQvdC40LUg0L/RgNC+0YbQtdGB?=
+ =?utf-8?b?0YHRiyDQvdC1INC00LXRgNC20LDRgiDQt9Cw0LzQvtC6INGN0LrQt9C10LzQv9C7?=
+ =?utf-8?b?0Y/RgNCwICjQv9Cw0YLRhyAwMjEyKQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Пользователь перезапустил мост - и бот не ожил: в журнале 'другой
+экземпляр моста уже работает - выхожу' каждые 5 секунд и 'procd:
+instance в crash loop'.
+
+Замок единственного экземпляра - дескриптор 8. Его наследовали все
+дочерние процессы: и шаг цикла (timeout "$0" step), и надзиратель
+SSH-туннеля. Поэтому зависший шаг (или живой туннель) удерживал
+замок даже после остановки моста - и новый экземпляр не мог стартовать,
+procd уходил в crash loop, бот молчал.
+
+Теперь:
+
+- шаг цикла запускается с закрытым дескриптором 8 (8>&-),
+- надзиратель туннеля - тоже;
+- при остановке моста дочерний шаг убивается (иначе он остаётся
+  сиротой и продолжает опрашивать Telegram).
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 28 +++++++++++++++++--
+ 1 file changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 58678687..7b54c2c8 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -1029,7 +1029,10 @@ exec_command() {
+ 				# Поднимаем в фоне: ждать порт здесь нельзя - цикл моста
+ 				# однопоточный, и пока ждём, бот не отвечает ни на что.
+ 				# Порт придёт отдельным сообщением из цикла (cmd_tunnel_report).
+-				run_locked timeout 180 "$TUNNEL_BIN" start >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 &
++				# 8>&- - надзиратель туннеля не должен держать замок
++				# экземпляра моста (иначе после перезапуска моста новый
++				# экземпляр не стартует, пока туннель жив).
++				run_locked timeout 180 "$TUNNEL_BIN" start >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 8>&- &
+ 				tg_send "Поднимаю SSH-туннель. Порт и команду подключения пришлю через несколько секунд."
+ 				_pub="$(timeout 15 "$TUNNEL_BIN" pubkey 2>/dev/null | grep -m1 '^ssh-')"
+ 				[ -n "$_pub" ] && tg_send "Публичный ключ роутера (на случай, если сервис его попросит): ${_pub}"
+@@ -1461,6 +1464,15 @@ cmd_tunnel_report() {
+ 	tg_send "Подключение: ssh -p ${_port} root@${_host}"
+ }
+ 
++# Убить шаг цикла, если мост останавливают: иначе он остаётся
++# сиротой и продолжает опрашивать Telegram (а раньше ещё и держал
++# замок экземпляра).
++_kill_step() {
++	[ -n "$_step_pid" ] || return 0
++	kill "$_step_pid" 2>/dev/null
++	return 0
++}
++
+ # Один круг работы моста: всё, что делается за цикл.
+ cmd_step() {
+ 	# Команды из чата - ПЕРВЫМИ и под своим таймаутом. Пересылка входящих
+@@ -1489,13 +1501,25 @@ cmd_watch() {
+ 		exit 0
+ 	fi
+ 
++	# Дети не должны держать замок экземпляра (fd 8). Иначе зависший шаг
++	# удерживает его даже после остановки моста, и следующий запуск видит
++	# "другой экземпляр моста уже работает": procd уходит в crash loop,
++	# бот молчит, пока зависший процесс не завершится (пользователь так и
++	# остался без бота после /tunnel start).
++	_step_pid=""
++	trap '_kill_step' EXIT INT TERM
++
+ 	# Один круг цикла - отдельным процессом под таймаутом. Если какой-нибудь
+ 	# helper завис (модем не отвечает, uci держит блокировку, сеть пропала),
+ 	# круг не должен блокировать мост навсегда: он снимается по таймауту,
+ 	# и бот снова начинает отвечать. Раньше мост мог зависнуть целиком -
+ 	# и не отвечал ни на одну команду.
+ 	while :; do
+-		timeout 420 "$0" step >/dev/null 2>&1
++		# 8>&- - шаг НЕ наследует замок экземпляра (см. выше).
++		timeout 420 "$0" step 8>&- >/dev/null 2>&1 &
++		_step_pid=$!
++		wait "$_step_pid" 2>/dev/null
++		_step_pid=""
+ 		sleep "$_interval"
+ 	done
+ }
+-- 
+2.39.5
+
