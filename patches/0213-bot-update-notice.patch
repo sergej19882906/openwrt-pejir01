@@ -1,0 +1,107 @@
+From 728b03fbc283ba82d6e4abde28fa594155b75dfd Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 10:02:40 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INCx0L7RgiDQv9C40YjQtdGCINCyINGH0LDRgiwg?=
+ =?utf-8?b?0YfRgtC+INC/0L7Rj9Cy0LjQu9C+0YHRjCDQvtCx0L3QvtCy0LvQtdC90LjQtSDQ?=
+ =?utf-8?b?v9GA0L7RiNC40LLQutC4ICjQv9Cw0YLRhyAwMjEzKQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Пользователь попросил, чтобы бот сам сообщал в чат о выходе новой
+прошивки - раньше это было видно только на странице LuCI.
+
+Проверка идёт через helper OTA (тот же, что проверяет обновление
+страница), не чаще раза в 10 минут, чтобы не нагружать сеть, и каждое
+обновление сообщается ОДИН раз (номер последнего объявленного
+обновления запоминается).
+
+Заодно в helper'е OTA ограничено число попыток wget (--tries=2):
+раньше запрос к GitHub повторялся 20 раз по 30 секунд - и страница
+обновления, и бот висели бы на 10 минут.
+---
+ package/pejir-ota/files/pejir-ota             |  4 +-
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 38 +++++++++++++++++++
+ 2 files changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/package/pejir-ota/files/pejir-ota b/package/pejir-ota/files/pejir-ota
+index 7eeabc07..32e8a093 100644
+--- a/package/pejir-ota/files/pejir-ota
++++ b/package/pejir-ota/files/pejir-ota
+@@ -70,7 +70,9 @@ rel_newer() {
+ 
+ # Тег последнего релиза, например v25.12.6-pejir01.11
+ latest_tag() {
+-	wget -q -T 30 -O - "$API/repos/$REPO/releases/latest" 2>/dev/null \
++	# --tries=2: без ограничения wget повторяет запрос 20 раз по 30 с
++	# (10 минут молчания) - и страница OTA, и бот висели бы намертво.
++	wget -q -T 30 --tries=2 -O - "$API/repos/$REPO/releases/latest" 2>/dev/null \
+ 		| sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+ 		| head -n1
+ }
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 7b54c2c8..5d932d9b 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -1464,6 +1464,42 @@ cmd_tunnel_report() {
+ 	tg_send "Подключение: ssh -p ${_port} root@${_host}"
+ }
+ 
++# Сообщение в чат: появилось обновление прошивки.
++#
++# Пользователь сам просил, чтобы бот писал в чат, когда выходит новая
++# прошивка. Проверка идёт через helper OTA (тот же, что проверяет
++# обновление страница LuCI), не чаще раза в 10 минут, чтобы не
++# нагружать сеть, и каждое обновление сообщается ОДИН раз.
++cmd_update_report() {
++	[ -x "$OTA_BIN" ] || return 0
++
++	_now="$(date +%s 2>/dev/null)"
++	case "$_now" in ''|*[!0-9]*) return 0 ;; esac
++	_last="$(cat "$STATE_DIR/tg-update-check" 2>/dev/null)"
++	case "$_last" in ''|*[!0-9]*) _last=0 ;; esac
++	[ $((_now - _last)) -lt 600 ] && return 0
++	mkdir -p "$STATE_DIR" 2>/dev/null
++	printf '%s\n' "$_now" > "$STATE_DIR/tg-update-check" 2>/dev/null
++
++	_out="$(timeout 45 "$OTA_BIN" check 2>/dev/null)"
++	case "$_out" in
++	*available=yes*) ;;
++	*) return 0 ;;
++	esac
++	_latest="$(printf '%s\n' "$_out" | sed -n 's/^latest=//p' | head -1)"
++	[ -n "$_latest" ] || return 0
++
++	# Одно и то же обновление сообщаем один раз.
++	_seen="$(cat "$STATE_DIR/tg-update-shown" 2>/dev/null)"
++	[ "$_seen" = "$_latest" ] && return 0
++	mkdir -p "$STATE_DIR" 2>/dev/null
++	printf '%s\n' "$_latest" > "$STATE_DIR/tg-update-shown" 2>/dev/null
++
++	tg_send "Появилось обновление прошивки: ${_latest#v}."
++	tg_send "Установить из чата: /ota install <защитный код>"
++	return 0
++}
++
+ # Убить шаг цикла, если мост останавливают: иначе он остаётся
+ # сиротой и продолжает опрашивать Telegram (а раньше ещё и держал
+ # замок экземпляра).
+@@ -1484,6 +1520,7 @@ cmd_step() {
+ 	timeout 45 "$0" events >/dev/null 2>&1
+ 	timeout 45 "$0" tunnel-report >/dev/null 2>&1
+ 	timeout 45 "$0" ota-report >/dev/null 2>&1
++	timeout 120 "$0" update-report >/dev/null 2>&1
+ 	timeout 120 "$0" forward >/dev/null 2>&1
+ 	return 0
+ }
+@@ -1529,6 +1566,7 @@ step)     cmd_step ;;
+ events)   cmd_events ;;
+ tunnel-report) cmd_tunnel_report ;;
+ ota-report)   cmd_ota_report ;;
++update-report) cmd_update_report ;;
+ forward)  cmd_forward ;;
+ commands) cmd_commands ;;
+ watch)    cmd_watch ;;
+-- 
+2.39.5
+
