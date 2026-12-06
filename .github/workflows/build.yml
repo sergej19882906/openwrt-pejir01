@@ -193,6 +193,9 @@ jobs:
           sh tests/test-bot-format.sh
           sh tests/test-tunnel-no-autostart.sh
           sh tests/test-bot-long-help.sh
+          sh tests/test-bot-help-send.sh
+          sh tests/test-bot-cards-content.sh
+          sh tests/test-tunnel-config-clean.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

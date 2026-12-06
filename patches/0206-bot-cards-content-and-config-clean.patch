@@ -1,0 +1,174 @@
+From 70bd122281250038f5e5a1d12fa003e7b2c5763e Mon Sep 17 00:00:00 2001
+From: pejir <pejir@local>
+Date: Sun, 06 Dec 2026 04:01:22 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INC60LDRgNGC0L7Rh9C60Lgg0YPRhdC+0LTRj9GC?=
+ =?utf-8?b?INGB0L7QtNC10YDQttC40LzRi9C8LCDQsCDQvdC1INGB0LvRg9C20LXQsdC90YvQ?=
+ =?utf-8?b?vCDRgdC70L7QstC+0Lw7INGH0LjRgdGC0LrQsCDRg9GB0YLQsNGA0LXQstGI0LXQ?=
+ =?utf-8?b?uSDQvtC/0YbQuNC4IGF1dG9zdGFydCAo0L/QsNGC0YcgMDIwNik=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ package/pejir-telegram/Makefile               |  1 +
+ .../etc/uci-defaults/50-pejir-tunnel-clean    | 21 +++++
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 82 ++++++++++---------
+ 3 files changed, 64 insertions(+), 40 deletions(-)
+ create mode 100755 package/pejir-telegram/root/etc/uci-defaults/50-pejir-tunnel-clean
+
+diff --git a/package/pejir-telegram/Makefile b/package/pejir-telegram/Makefile
+index 73edaa11..60134922 100644
+--- a/package/pejir-telegram/Makefile
++++ b/package/pejir-telegram/Makefile
+@@ -43,6 +43,7 @@ define Package/pejir-telegram/install
+ 	$(INSTALL_BIN) ./root/etc/init.d/pejir-tunnel $(1)/etc/init.d/pejir-tunnel
+ 	$(INSTALL_DIR) $(1)/etc/uci-defaults
+ 	$(INSTALL_BIN) ./root/etc/uci-defaults/49-pejir-tg-events $(1)/etc/uci-defaults/49-pejir-tg-events
++	$(INSTALL_BIN) ./root/etc/uci-defaults/50-pejir-tunnel-clean $(1)/etc/uci-defaults/50-pejir-tunnel-clean
+ 	$(INSTALL_DIR) $(1)/etc/config
+ 	$(INSTALL_CONF) ./root/etc/config/pejir_telegram $(1)/etc/config/pejir_telegram
+ 	$(INSTALL_CONF) ./root/etc/config/pejir_tunnel $(1)/etc/config/pejir_tunnel
+diff --git a/package/pejir-telegram/root/etc/uci-defaults/50-pejir-tunnel-clean b/package/pejir-telegram/root/etc/uci-defaults/50-pejir-tunnel-clean
+new file mode 100755
+index 00000000..cf1e3f3c
+--- /dev/null
++++ b/package/pejir-telegram/root/etc/uci-defaults/50-pejir-tunnel-clean
+@@ -0,0 +1,21 @@
++#!/bin/sh
++# Убирает из конфига туннеля опции, которые больше ничего не делают.
++#
++# Зачем. /etc/config/pejir_tunnel объявлен conffile - он переживает
++# обновление прошивки. Опция autostart осталась в нём от прежних
++# версий, хотя давно ничего не делает: туннель поднимается только по
++# команде /tunnel start (init-скрипт смотрит на метку wanted).
++# Наличие опции вводило в заблуждение - проверка релиза ругалась на
++# неё, хотя поведение было правильным.
++#
++# Скрипт выполняется один раз после установки пакета.
++
++set -u
++
++if uci -q get pejir_tunnel.main.autostart >/dev/null 2>&1; then
++	uci -q delete pejir_tunnel.main.autostart
++	uci commit pejir_tunnel
++	echo "pejir-tunnel: удалена устаревшая опция autostart"
++fi
++
++exit 0
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 0694fcab..d1248453 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -308,39 +308,42 @@ tg_send_html() {
+ 		;;
+ 	esac
+ 
+-	_tmp="${TMPDIR:-/tmp}/pejir-tg-split.$$"
+-	printf '%s\n' "$_html" | awk -v max="$HTML_MAX" '
++	# Части пишем в ОТДЕЛЬНЫЕ ФАЙЛЫ. Склеивать их в одной переменной
++	# нельзя: многострочное значение в shell - источник ошибок. В патче
++	# 0204 там получилось '$_line' вместо текста, и в чат уходило слово
++	# $_line вместо списка команд.
++	_dir="${TMPDIR:-/tmp}/pejir-tg-split.$$"
++	rm -rf "$_dir" 2>/dev/null
++	mkdir -p "$_dir" 2>/dev/null
++
++	printf '%s\n' "$_html" | awk -v max="$HTML_MAX" -v dir="$_dir" '
+ 	{
+ 		if (n > 0 && length(buf) + length($0) + 1 > max) {
+-			print buf
+-			print "%%%SPLIT%%%"
++			k++
++			printf "%s", buf > sprintf("%s/part.%03d", dir, k)
++			close(sprintf("%s/part.%03d", dir, k))
+ 			buf = ""
+ 			n = 0
+ 		}
+ 		buf = (buf == "" ? $0 : buf "\n" $0)
+ 		n += length($0) + 1
+ 	}
+-	END { if (buf != "") print buf }
+-	' > "$_tmp" 2>/dev/null
++	END {
++		if (buf != "") {
++			k++
++			printf "%s", buf > sprintf("%s/part.%03d", dir, k)
++			close(sprintf("%s/part.%03d", dir, k))
++		}
++	}
++	' 2>/dev/null
+ 
+ 	_rc=0
+-	_chunk=""
+-	while IFS= read -r _line; do
+-		if [ "$_line" = "%%%SPLIT%%%" ]; then
+-			tg_send_html_one "$_chunk" || _rc=1
+-			_chunk=""
+-		else
+-			if [ -z "$_chunk" ]; then
+-				_chunk="$_line"
+-			else
+-				_chunk="$_chunk
+-\$_line"
+-			fi
+-		fi
+-	done < "$_tmp"
+-	[ -n "$_chunk" ] && { tg_send_html_one "$_chunk" || _rc=1; }
++	for _f in "$_dir"/part.*; do
++		[ -f "$_f" ] || continue
++		tg_send_html_one "$(cat "$_f")" || _rc=1
++	done
+ 
+-	rm -f "$_tmp" 2>/dev/null
++	rm -rf "$_dir" 2>/dev/null
+ 	return $_rc
+ }
+ 
+@@ -350,27 +353,26 @@ tg_send_blocks() {
+ 	_text="$1"
+ 	[ -n "$_text" ] || return 1
+ 
+-	_tmp="${TMPDIR:-/tmp}/pejir-tg-blocks.$$"
+-	printf '%s\n' "$_text" > "$_tmp" 2>/dev/null
++	# Блоки разделены строкой "%%%SPLIT%%%". Каждый блок - отдельный
++	# файл (без склейки многострочных переменных - см. tg_send_html).
++	_dir="${TMPDIR:-/tmp}/pejir-tg-blocks.$$"
++	rm -rf "$_dir" 2>/dev/null
++	mkdir -p "$_dir" 2>/dev/null
++
++	printf '%s\n' "$_text" | awk -v dir="$_dir" '
++	{
++		if ($0 == "%%%SPLIT%%%") { k++; next }
++		print > sprintf("%s/part.%03d", dir, k)
++	}
++	' 2>/dev/null
+ 
+ 	_rc=0
+-	_chunk=""
+-	while IFS= read -r _line; do
+-		if [ "$_line" = "%%%SPLIT%%%" ]; then
+-			[ -n "$_chunk" ] && { tg_send_html "$_chunk" || _rc=1; }
+-			_chunk=""
+-		else
+-			if [ -z "$_chunk" ]; then
+-				_chunk="$_line"
+-			else
+-				_chunk="$_chunk
+-\$_line"
+-			fi
+-		fi
+-	done < "$_tmp"
+-	[ -n "$_chunk" ] && { tg_send_html "$_chunk" || _rc=1; }
++	for _f in "$_dir"/part.*; do
++		[ -f "$_f" ] || continue
++		tg_send_html "$(cat "$_f")" || _rc=1
++	done
+ 
+-	rm -f "$_tmp" 2>/dev/null
++	rm -rf "$_dir" 2>/dev/null
+ 	return $_rc
+ }
+ 
+-- 
+2.39.5
+
