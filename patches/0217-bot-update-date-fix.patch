@@ -1,0 +1,35 @@
+From b6b27c29c862fc32fad5dd2e28ebe8f2e673c636 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 14:32:03 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTU6INC40YHQv9GA0LDQstC70LXQvSDRgNCw0LfQsdC+0YAg?=
+ =?utf-8?b?0LTQsNGC0Ysg0L7QsdC90L7QstC70LXQvdC40Y8gVGVsZWdyYW0gLSDQstGL0YDQ?=
+ =?utf-8?b?tdC30LrQsCDRgdC+INGB0LTQstC40LPQvtC8IDcg0Lgg0LHQtdC3INCy0YvQstC+?=
+ =?utf-8?b?0LTQsCB1cGRhdGVfaWQsINC10YHQu9C4INC00LDRgtGLINC90LXRgiAo0L/QsNGC?=
+ =?utf-8?b?0YcgMDIxNyk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ package/pejir-telegram/root/usr/libexec/pejir-tg | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 67f18f9e..a77ea0fc 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -1287,10 +1287,9 @@ cmd_commands() {
+ 					# не должен выдавать update_id вместо даты - иначе
+ 					# команда молча считается "старше 10 минут" и теряется.
+ 					if (match(t, /"date":[0-9]+/)) {
+-						t = substr(t, RSTART + 6, RLENGTH - 6)
++						t = substr(t, RSTART + 7, RLENGTH - 7)
+ 						print t; exit
+ 					}
+-					print t; exit
+ 				}
+ 			}')"
+ 			case "$_mdate" in ''|*[!0-9]*) _mdate=0 ;; esac
+-- 
+2.39.5
+
