@@ -1,0 +1,182 @@
+From 336006fdb9b61999567adefd628b2a8f2d1a2f30 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 09:50:13 GMT
+Subject: =?utf-8?b?VGVsZWdyYW0t0LzQvtGB0YI6INC90LXQtNC+0YHRgtGD0L/QvdGL0LkgVGVsZWdy?=
+ =?utf-8?b?YW0g0LHQvtC70YzRiNC1INC90LUg0LPQu9GD0YjQuNGCINCx0L7RgtCwICjQv9Cw?=
+ =?utf-8?b?0YLRhyAwMjExKQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+На .93 пользователь отправил /tunnel start и /tunnel status - ответа
+не было, и файла /tmp/pejir-tunnel-start.log не существовало, то есть
+команду никто не выполнял: мост висел ДО чтения команд.
+
+Причина: пересылка входящих SMS шла в цикле ПЕРВОЙ, а отправка в
+Telegram шла через wget с таймаутом -T 20, но БЕЗ ограничения числа
+попыток: wget повторяет 20 раз по 20 секунд (почти 7 минут), и всё это
+время цикл моста стоял - команды из чата не обрабатывались вообще.
+
+Что сделано:
+
+- во всех вызовах wget добавлено --tries=2 (мост и helper отправки);
+- отправка в Telegram ограничена таймаутом (timeout 45);
+- команды из чата обрабатываются ПЕРВЫМИ в цикле, пересылка SMS -
+  последней: SMS-пересылка больше не занимает очередь команд;
+- каждый шаг цикла - отдельный процесс под своим таймаутом.
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 40 ++++++++++++-------
+ .../root/usr/libexec/pejir-tg-send            |  6 ++-
+ 2 files changed, 29 insertions(+), 17 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index e0c3aaa2..58678687 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -84,12 +84,14 @@ log() {
+ 
+ # GET без разбора ответа: печатает тело.
+ http_get() {
+-	"$WGET" -qO- -T 20 "$1" 2>/dev/null
++	# --tries обязателен: без него wget повторяет 20 раз по 20 секунд,
++	# и мост молчит почти 7 минут вместо нормального ответа.
++	"$WGET" -qO- -T 20 --tries=2 "$1" 2>/dev/null
+ }
+ 
+ # POST с готовыми (уже url-encoded) данными.
+ http_post() {
+-	"$WGET" -qO- -T 20 --post-data "$2" "$1" 2>/dev/null
++	"$WGET" -qO- -T 20 --tries=2 --post-data "$2" "$1" 2>/dev/null
+ }
+ 
+ # Кодирование строки для POST (application/x-www-form-urlencoded).
+@@ -218,7 +220,7 @@ tg_send() {
+ 			PEJIR_TG_SEND_CHAT="$_chat" \
+ 			PEJIR_TG_SEND_API="$API" \
+ 			PEJIR_TG_SEND_WGET="$WGET" \
+-				"$SEND_BIN" html "$_html" 2>&1 >/dev/null)"
++				timeout 45 "$SEND_BIN" html "$_html" 2>&1 >/dev/null)"
+ 		if [ -z "$_err" ]; then
+ 			return 0
+ 		fi
+@@ -228,7 +230,7 @@ tg_send() {
+ 		PEJIR_TG_SEND_CHAT="$_chat" \
+ 		PEJIR_TG_SEND_API="$API" \
+ 		PEJIR_TG_SEND_WGET="$WGET" \
+-			"$SEND_BIN" text "$_text" >/dev/null 2>&1
++			timeout 45 "$SEND_BIN" text "$_text" >/dev/null 2>&1
+ 		return $?
+ 	fi
+ 
+@@ -272,7 +274,7 @@ tg_send_html_one() {
+ 		PEJIR_TG_SEND_CHAT="$_chat" \
+ 		PEJIR_TG_SEND_API="$API" \
+ 		PEJIR_TG_SEND_WGET="$WGET" \
+-			"$SEND_BIN" html "$_html" >/dev/null 2>&1 && return 0
++			timeout 45 "$SEND_BIN" html "$_html" >/dev/null 2>&1 && return 0
+ 
+ 		# Запасной путь: тот же текст без тегов.
+ 		_plain="$(printf '%s' "$_html" | sed -e 's/<[^>]*>//g' \
+@@ -282,7 +284,7 @@ tg_send_html_one() {
+ 		PEJIR_TG_SEND_CHAT="$_chat" \
+ 		PEJIR_TG_SEND_API="$API" \
+ 		PEJIR_TG_SEND_WGET="$WGET" \
+-			"$SEND_BIN" text "$_plain" >/dev/null 2>&1 && return 0
++			timeout 45 "$SEND_BIN" text "$_plain" >/dev/null 2>&1 && return 0
+ 	fi
+ 
+ 	log "не удалось отправить сообщение"
+@@ -888,7 +890,7 @@ exec_command() {
+ 		_path="${_path%% *}"
+ 		# Файл уходит сам (pejir-tg-send отправляет документ), поэтому
+ 		# в чат уходит только сообщение об ошибке, если она была.
+-		_out="$(run_locked "$SEND_BIN" file "$_path" 2>&1)"
++		_out="$(run_locked timeout 45 "$SEND_BIN" file "$_path" 2>&1)"
+ 		[ -n "$_out" ] && tg_send "$_out"
+ 		;;
+ 	/web*)
+@@ -952,7 +954,7 @@ exec_command() {
+ 		/*)
+ 			# Путь к файлу: helper вернул готовый архив с настройками.
+ 			tg_send "Резервная копия настроек:"
+-			if ! run_locked "$SEND_BIN" file "$_out" >/dev/null 2>&1; then
++			if ! run_locked timeout 45 "$SEND_BIN" file "$_out" >/dev/null 2>&1; then
+ 				tg_send "Не удалось отправить файл."
+ 			fi
+ 			;;
+@@ -1097,7 +1099,7 @@ exec_command() {
+ 			run_locked "$OTA_BIN" backup >/dev/null 2>&1
+ 			_f="$(ls -1t /www/pejir-backup-*.tar.gz 2>/dev/null | head -1)"
+ 			if [ -n "$_f" ]; then
+-				run_locked "$SEND_BIN" file "$_f" "резервная копия настроек" >/dev/null 2>&1
++				run_locked timeout 45 "$SEND_BIN" file "$_f" "резервная копия настроек" >/dev/null 2>&1
+ 				tg_send "Бэкап настроек создан и отправлен файлом."
+ 			else
+ 				tg_send "Бэкап не создан."
+@@ -1461,11 +1463,16 @@ cmd_tunnel_report() {
+ 
+ # Один круг работы моста: всё, что делается за цикл.
+ cmd_step() {
+-	cmd_forward >/dev/null 2>&1
+-	cmd_commands >/dev/null 2>&1
+-	cmd_events >/dev/null 2>&1
+-	cmd_tunnel_report >/dev/null 2>&1
+-	cmd_ota_report >/dev/null 2>&1
++	# Команды из чата - ПЕРВЫМИ и под своим таймаутом. Пересылка входящих
++	# SMS идёт последней: она ходит в Telegram и может зависнуть, а команды
++	# из чата ждать не должны. Раньше пересылка шла первой, и если Telegram
++	# был недоступен, бот молчал на ВСЕ команды (висящий wget повторял
++	# попытки по 20 секунд и занимал очередь команд).
++	timeout 120 "$0" commands >/dev/null 2>&1
++	timeout 45 "$0" events >/dev/null 2>&1
++	timeout 45 "$0" tunnel-report >/dev/null 2>&1
++	timeout 45 "$0" ota-report >/dev/null 2>&1
++	timeout 120 "$0" forward >/dev/null 2>&1
+ 	return 0
+ }
+ 
+@@ -1488,13 +1495,16 @@ cmd_watch() {
+ 	# и бот снова начинает отвечать. Раньше мост мог зависнуть целиком -
+ 	# и не отвечал ни на одну команду.
+ 	while :; do
+-		timeout 240 "$0" step >/dev/null 2>&1
++		timeout 420 "$0" step >/dev/null 2>&1
+ 		sleep "$_interval"
+ 	done
+ }
+ 
+ case "$1" in
+ step)     cmd_step ;;
++events)   cmd_events ;;
++tunnel-report) cmd_tunnel_report ;;
++ota-report)   cmd_ota_report ;;
+ forward)  cmd_forward ;;
+ commands) cmd_commands ;;
+ watch)    cmd_watch ;;
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg-send b/package/pejir-telegram/root/usr/libexec/pejir-tg-send
+index 6611400f..e08fc1db 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg-send
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg-send
+@@ -56,7 +56,9 @@ BEGIN {
+ }
+ 
+ http_post() {
+-	"$WGET" -qO- -T "$TIMEOUT" --post-data "$2" "$1" 2>/dev/null
++	# --tries=2: иначе wget повторяет 20 раз по 20 с и мост молчит
++	# почти 7 минут вместо ответа.
++	"$WGET" -qO- -T "$TIMEOUT" --tries=2 --post-data "$2" "$1" 2>/dev/null
+ }
+ 
+ # Ответ Telegram: успех - 0, иначе печатает описание ошибки.
+@@ -183,7 +185,7 @@ cmd_file() {
+ 	cat "$_path" >> "$_body"
+ 	printf -- '\r\n--%s--\r\n' "$_boundary" >> "$_body"
+ 
+-	_reply="$("$WGET" -qO- -T "$TIMEOUT" \
++	_reply="$("$WGET" -qO- -T "$TIMEOUT" --tries=2 \
+ 		--header="Content-Type: multipart/form-data; boundary=$_boundary" \
+ 		--post-file="$_body" \
+ 		"$API/bot$TOKEN/sendDocument" 2>/dev/null)"
+-- 
+2.39.5
+

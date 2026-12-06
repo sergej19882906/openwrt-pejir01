@@ -200,6 +200,7 @@ jobs:
           sh tests/test-bot-battery-card.sh
           sh tests/test-bot-watchdog.sh
           sh tests/test-bot-events-timeout.sh
+          sh tests/test-bot-send-bounded.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый
