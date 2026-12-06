@@ -207,6 +207,7 @@ jobs:
           sh tests/test-bot-commands-diagnose.sh
           sh tests/test-tunnel-connect-variants.sh
           sh tests/test-bot-update-date.sh
+          sh tests/test-bot-update-visibility.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

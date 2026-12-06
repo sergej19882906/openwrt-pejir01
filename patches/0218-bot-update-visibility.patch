@@ -1,0 +1,66 @@
+From 3ab04e69132e5560ffd7e5766c6f6f433864f0a1 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Sun, 06 Dec 2026 14:50:32 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTU6INCx0L7RgiDQv9C40YjQtdGCINCyINC20YPRgNC90LDQ?=
+ =?utf-8?b?uyDRgdGL0YDQvtC5INC+0YLQstC10YIgVGVsZWdyYW0g0Lgg0L/RgNC40YfQuNC9?=
+ =?utf-8?b?0YMg0L/RgNC+0L/Rg9GB0LrQsCDQutCw0LbQtNC+0LPQviDQvtCx0L3QvtCy0LvQ?=
+ =?utf-8?b?tdC90LjRjyAo0L/QsNGC0YcgMDIxOCk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 22 +++++++++++++++----
+ 1 file changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index a77ea0fc..c40fc031 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -1246,25 +1246,39 @@ cmd_commands() {
+ 	esac
+ 
+ 	_max="$_offset"
++	# Сырой ответ Telegram пишем в журнал (обрезанный): без этого
++	# невозможно понять, почему команда из чата не выполнилась -
++	# бот молчал, а в журнале не было ничего.
++	case "$_json" in
++	*'"update_id"'*)
++		log "Telegram ответил: $(printf '%s' "$_json" | cut -c1-600)"
++		;;
++	esac
+ 	printf '%s' "$_json" | parse_updates | while IFS="$(printf '\t')" read -r _uid _cid _txt _fid; do
+ 		[ -n "$_uid" ] || continue
+-		[ -n "$_cid" ] || continue
++		[ -n "$_cid" ] || { log "обновление $_uid: не распознан chat id"; continue; }
+ 		# Файл, присланный в чат: сохраняем его - из него потом
+ 		# делается восстановление настроек (/restore file).
+ 		if [ -z "$_txt" ] && [ -n "$_fid" ]; then
+ 			# Файл принимаем только из разрешённого чата - иначе любой,
+ 			# кто знает токен бота, подсунул бы свой архив.
+-			[ "$_cid" = "$_chat_cfg" ] || continue
++		if [ "$_cid" != "$_chat_cfg" ]; then
++			log "обновление $_uid: чат $_cid не совпадает с настроенным ($_chat_cfg)"
++			continue
++		fi
+ 			cmd_seen_has "$_uid" && continue
+ 			cmd_seen_add "$_uid"
+ 			cmd_document "$_fid"
+ 			continue
+ 		fi
+ 
+-		[ -n "$_txt" ] || continue
++		[ -n "$_txt" ] || { log "обновление $_uid: нет текста"; continue; }
+ 
+ 		# только из разрешённого чата
+-		[ "$_cid" = "$_chat_cfg" ] || continue
++		if [ "$_cid" != "$_chat_cfg" ]; then
++			log "обновление $_uid: чат $_cid не совпадает с настроенным ($_chat_cfg)"
++			continue
++		fi
+ 
+ 		# уже отвечали на эту команду - повторно не отвечаем
+ 		cmd_seen_has "$_uid" && continue
+-- 
+2.39.5
+
