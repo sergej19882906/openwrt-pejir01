@@ -1,0 +1,89 @@
+From a20f1c7c7a1b23ac42fef51bb76e62dcee3da7be Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Mon, 07 Dec 2026 15:55:20 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuMTAwOiDRgtGD0L3QvdC10LvRjCDQsdC+0LvRjNGI0LUg0L3Q?=
+ =?utf-8?b?tSDQt9Cw0LLQuNGB0LDQtdGCINC90LDQv9C+0LvQvtCy0LjQvdGDIC0g0YMgU1NI?=
+ =?utf-8?b?LdC60LvQuNC10L3RgtCwIGtlZXBhbGl2ZSAoU2VydmVyQWxpdmVJbnRlcnZhbC9D?=
+ =?utf-8?b?b3VudE1heCkg0LggQ29ubmVjdFRpbWVvdXQsINC/0YDQuCDRg9C80LXRgNGI0LXQ?=
+ =?utf-8?b?vCDQutCw0L3QsNC70LUg0L3QsNC00LfQuNGA0LDRgtC10LvRjCDQv9C+0LTQvdC4?=
+ =?utf-8?b?0LzQsNC10YIg0YLRg9C90L3QtdC70Ywg0LfQsNC90L7QstC+LCDQsiDQttGD0YDQ?=
+ =?utf-8?b?vdCw0LvQtSDQv9GD0LvRjNGBINGC0YPQvdC90LXQu9GPICjQv9Cw0YLRhyAwMjI3?=
+ =?utf-8?b?KQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../root/usr/libexec/pejir-tunnel             | 33 +++++++++++++++++--
+ 1 file changed, 30 insertions(+), 3 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index 21c2963c..c052d2c3 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -58,6 +58,14 @@ START_WAIT="${PEJIR_TUN_START_WAIT:-240}"
+ # Пауза между кругами, если ни один сервис не дал порт: не долбим
+ # сервисы и не засоряем журнал.
+ RETRY_WAIT="${PEJIR_TUN_RETRY_WAIT:-60}"
++# Параметры SSH-клиента для туннеля.
++#
++# Keepalive обязателен: без него «мёртвый» канал (LTE переподключился,
++# NAT почистил соединение) остаётся открытым - туннель выглядит живым,
++# порт в состоянии есть, а данные не идут. С keepalive dbclient сам
++# отваливается примерно через 90 с, и надзиратель поднимает туннель заново.
++DBOPTS="-o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=3"
++
+ # Порт, который пробрасываем (SSH самого роутера).
+ TUN_PORT="${PEJIR_TUN_PORT:-22}"
+ 
+@@ -503,18 +511,18 @@ cmd_daemon() {
+ 							# запрос "дай любой порт" (0): ssh отвечает "remote port
+ 							# forwarding failed for listen port 0" и закрывает соединение.
+ 							_rport=$(( 20000 + (_rtry % 20000) ))
+-							"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -T -p "$_eport" \
++							"$DBCLIENT" -y $DBOPTS -i "$KEY" -T -p "$_eport" \
+ 								-R "$_rport:127.0.0.1:$_port" "$_euser@$_ehost" <&8 >> "$_out" 2>&1 &
+ 						;;
+ 						2)
+ 							# Сессия и "порт 0" - на случай, если сервис умеет сам.
+-							"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -T -p "$_eport" \
++							"$DBCLIENT" -y $DBOPTS -i "$KEY" -T -p "$_eport" \
+ 								-R "0:127.0.0.1:$_port" "$_euser@$_ehost" <&8 >> "$_out" 2>&1 &
+ 						;;
+ 						3)
+ 							# Без сессии (-N): адрес туннеля печатать некуда, но вдруг
+ 							# сервис отдаст порт в ответе на запрос проброса.
+-							"$DBCLIENT" -y -o BatchMode=yes -i "$KEY" -N -p "$_eport" \
++							"$DBCLIENT" -y $DBOPTS -i "$KEY" -N -p "$_eport" \
+ 								-R "0:127.0.0.1:$_port" "$_euser@$_ehost" >> "$_out" 2>&1 &
+ 						;;
+ 					esac
+@@ -571,6 +579,25 @@ cmd_daemon() {
+ 
+ 		if [ -n "$_ok" ]; then
+ 			# Держим соединение, пока сервис сам его не закроет.
++			# Каждую минуту пишем в журнал, что туннель жив: по журналу
++			# видно, что канал не завис. Зависший канал раньше выглядел
++			# как живой туннель (порт в состоянии есть, а данных нет),
++			# и починить его было нечем.
++			_beat=0
++			while kill -0 "$_runner" 2>/dev/null; do
++				# sleep в фоне и wait: ловушка (SIGTERM) при этом
++				# срабатывает СРАЗУ, а не по истечении sleep. При обычном
++				# sleep оболочка откладывает ловушку до конца команды -
++				# надзиратель гасили бы через 30 с, и это ломало stop.
++				sleep 30 &
++				_sp=$!
++				wait "$_sp" 2>/dev/null
++				_beat=$((_beat + 1))
++				if [ "$_beat" -ge 2 ]; then
++					_beat=0
++					log "туннель жив (порт $(state_get port))"
++				fi
++			done
+ 			wait "$_runner" 2>/dev/null
+ 			log "туннель: соединение закрыто, поднимаю заново"
+ 			sleep 5
+-- 
+2.39.5
+

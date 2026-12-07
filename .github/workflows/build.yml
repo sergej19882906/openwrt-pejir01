@@ -216,6 +216,7 @@ jobs:
           sh tests/test-tunnel-pinggy-host.sh
           sh tests/test-tunnel-stop.sh
           sh tests/test-bot-bridge-resilience.sh
+          sh tests/test-tunnel-keepalive.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый
