@@ -1,0 +1,92 @@
+From d6355c52a4b01e944af9f6054d5642b9f2b6a118 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Mon, 07 Dec 2026 06:38:47 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuMTAwICjQtNC+0L/QvtC70L3QtdC90LjQtSk6INC80L7R?=
+ =?utf-8?b?gdGCINC+0YHRgtCw0L3QsNCy0LvQuNCy0LDQtdGC0YHRjyDQv9C+IFNJR1RF?=
+ =?utf-8?b?Uk0gLSDRgdC+0L0g0LIg0YTQvtC90LUg0YEg0L7QttC40LTQsNC90LjQtdC8?=
+ =?utf-8?b?ICjQu9C+0LLRg9GI0LrQsCDRgdGA0LDQsdCw0YLRi9Cy0LDQtdGCINGB0YDQ?=
+ =?utf-8?b?sNC30YMsIHByb2NkINCx0L7Qu9GM0YjQtSDQvdC1INCx0YzRkdGCIFNJR0tJ?=
+ =?utf-8?b?TEwpLCDQt9Cw0L3Rj9GC0YvQuSDQt9Cw0LzQvtC6INC00LDRkdGCINC60L7Q?=
+ =?utf-8?b?tCA3NSDQuCDQutC+0LzQsNC90LTRgyDQvNC+0LbQvdC+INC/0L7QstGC0L7R?=
+ =?utf-8?b?gNC40YLRjCAo0L/QsNGC0YcgMDIyOCk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 37 +++++++++++++++++--
+ 1 file changed, 34 insertions(+), 3 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 549dec04..07acffa2 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -469,6 +469,23 @@ tg_readonly() {
+ 	return 1
+ }
+ 
++# Опасная операция под замком, КОТОРУЮ МОЖНО ПОВТОРИТЬ: если замок
++# занят (например, зависший шаг моста держит его), команда НЕ выполняется
++# и возвращается код 75 - команда будет повторена на следующем круге.
++# Раньше она молча терялась: пользователю сообщали, что туннель
++# остановлен, а он оставался жить.
++run_locked_may_retry() {
++	exec 9>"$LOCK_FILE" || return 75
++	if ! flock -w 20 9; then
++		exec 9>&-
++		return 75
++	fi
++	"$@"
++	_rc=$?
++	exec 9>&-
++	return $_rc
++}
++
+ # Опасная операция под замком: два запроса не должны наложиться.
+ run_locked() {
+ 	exec 9>"$LOCK_FILE" || return 1
+@@ -1076,8 +1093,12 @@ exec_command() {
+ 				# С таймаутом: если helper зависнет, бот не должен перестать
+ 				# отвечать совсем. И результат - честный: если туннель не
+ 				# остановился, в чат пишется именно это.
+-				_out="$(run_locked timeout 60 "$TUNNEL_BIN" stop 2>&1)"
++				_out="$(run_locked_may_retry timeout 60 "$TUNNEL_BIN" stop 2>&1)"
+ 				_rc=$?
++				if [ "$_rc" -eq 75 ]; then
++					tg_send "Мост занят другой операцией - команда будет повторена."
++					return 75
++				fi
+ 				if [ "$_rc" -ne 0 ] && [ -z "$_out" ]; then
+ 					tg_send "Не удалось остановить туннель (команда не ответила)."
+ 				else
+@@ -1374,7 +1395,10 @@ cmd_commands() {
+ 		# таймауту прямо на команде, она считалась выполненной и больше
+ 		# никогда не выполнялась - команда терялась, бот молчал.
+ 		exec_command "$_txt" "$_cid"
+-		cmd_seen_add "$_uid"
++		_rc=$?
++		# Команда, которая не выполнилась (занят замок), не помечается
++		# выполненной - её повторит следующий круг.
++		[ "$_rc" -eq 75 ] || cmd_seen_add "$_uid"
+ 	done
+ 
+ 	# Обновления есть, а разобрать их не удалось - это поломка разбора,
+@@ -1693,7 +1717,14 @@ cmd_watch() {
+ 			_pulse=0
+ 			log "мост жив: кругов отработано, опрос Telegram идёт"
+ 		fi
+-		sleep "$_interval"
++		# sleep в фоне и wait: ловушка (SIGTERM) при этом срабатывает СРАЗУ.
++		# При обычном sleep оболочка откладывает ловушку до конца команды -
++		# procd не дожидался 5 с и бил мост SIGKILL, а новый экземпляр не
++		# мог взять замок (/tmp/pejir-tg-watch.lock) и выходил: мост пропадал
++		# совсем, а старый шаг оставался сиротой.
++		sleep "$_interval" &
++		_sp=$!
++		wait "$_sp" 2>/dev/null
+ 	done
+ }
+ 
+-- 
+2.39.5
+
