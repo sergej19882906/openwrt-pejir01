@@ -1,0 +1,185 @@
+From 835311df52848f23f9cc3f3d3902a595f1765417 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Mon, 07 Dec 2026 21:26:47 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuMTAxOiDQv9C+0YHQu9C1IHJlc3RhcnQg0LzQvtGB0YIg?=
+ =?utf-8?b?0LHQvtC70YzRiNC1INC90LUg0L/RgNC+0L/QsNC00LDQtdGCICjRhNC+0L3Q?=
+ =?utf-8?b?vtCy0YvQuSBzbGVlcCDQvdC1INC90LDRgdC70LXQtNGD0LXRgiDQt9Cw0LzQ?=
+ =?utf-8?b?vtC6INGN0LrQt9C10LzQv9C70Y/RgNCwINC4INGD0LHQuNCy0LDQtdGC0YHR?=
+ =?utf-8?b?jyDQu9C+0LLRg9GI0LrQvtC5KSwg0L/QvtGA0YIg0YLRg9C90L3QtdC70Y8g?=
+ =?utf-8?b?0LIg0YfQsNGC0LUg0LLRgdC10LPQtNCwINC90LDRgdGC0L7Rj9GJ0LjQuSDQ?=
+ =?utf-8?b?v9C+0YDRgiAo0L7RgtC00LXQu9GM0L3Ri9C5INGE0LDQudC7INC4INC/0YDQ?=
+ =?utf-8?b?vtCy0LXRgNC60LAg0YfQuNGB0LvQsCksINCx0L7RgiDRgdC+0L7QsdGJ0LDQ?=
+ =?utf-8?b?tdGCINC+INC/0LXRgNC10L/QvtC00LrQu9GO0YfQtdC90LjQuCDRgtGD0L3Q?=
+ =?utf-8?b?vdC10LvRjyAo0L/QsNGC0YcgMDIyOSk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 49 +++++++++++++++++--
+ .../root/usr/libexec/pejir-tunnel             | 27 +++++++++-
+ 2 files changed, 70 insertions(+), 6 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 07acffa2..bf7460ca 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -1570,7 +1570,20 @@ cmd_tunnel_report() {
+ 		tg_send "Ссылка публичная - вход по паролю от роутера. Живёт около 60 минут, потом пришлю новую."
+ 	return 0
+ 	fi
+-	_port="$(printf '%s\n' "$_st" | sed -n 's/^port=//p' | head -1)"
++	# Порт берём отдельной командой helper'а: там лежит ТОЛЬКО число.
++	# Раньше порт разбирался из вывода status, и при любом сбое разбора
++	# в чат уезжал pid вместо порта ("ssh -p <pid>"). Теперь не число -
++	# значит сообщаем об ошибке, а не присылаем бесполезную команду.
++	_rawp="$(timeout 15 "$TUNNEL_BIN" port 2>/dev/null | head -1)"
++	case "$_rawp" in
++	''|*[!0-9]*) _port="" ;;
++	*) _port="$_rawp" ;;
++	esac
++	if [ -n "$_port" ]; then
++		if [ "$_port" -lt 1024 ] 2>/dev/null || [ "$_port" -gt 65535 ] 2>/dev/null; then
++			_port=""
++		fi
++	fi
+ 	if [ -z "$_port" ]; then
+ 		# Туннель не поднялся - сообщаем почему (раньше бот молчал,
+ 		# и было непонятно, что происходит).
+@@ -1603,7 +1616,15 @@ cmd_tunnel_report() {
+ 	_host="$(printf '%s\n' "$_st" | sed -n 's/^host=//p' | head -1)"
+ 	_svc="$(printf '%s\n' "$_st" | sed -n 's/^service=//p' | head -1)"
+ 
+-	tg_send "Туннель поднят через ${_svc:-сервис}."
++	if [ -n "$_last" ]; then
++		# Порт сменился - значит туннель переподключился (сервис pinggy
++		# выдаёт новый порт на каждую сессию). Старый порт больше не
++		# работает, и без этого сообщения пользователь подключается
++		# к мёртвому порту и думает, что туннель сломан.
++		tg_send "Туннель переподключился: порт был ${_last}, стал ${_port}. Прежний порт больше не работает."
++	else
++		tg_send "Туннель поднят через ${_svc:-сервис}."
++	fi
+ 	tg_send "Подключение: ssh -p ${_port} root@${_host}"
+ }
+ 
+@@ -1652,6 +1673,18 @@ _kill_step() {
+ 	return 0
+ }
+ 
++# Убить фоновый sleep цикла. Он тоже держит замок экземпляра
++# (fd 8), пока жив. Раньше после остановки моста осиротевший sleep
++# продолжал держать flock, и новый экземпляр моста не мог взять замок:
++# "другой экземпляр моста уже работает" - после restart мост пропадал
++# совсем, и procd уходил в crash loop.
++_kill_sleep() {
++	[ -n "$_sp" ] || return 0
++	kill "$_sp" 2>/dev/null
++	_sp=""
++	return 0
++}
++
+ # Один круг работы моста: всё, что делается за цикл.
+ cmd_step() {
+ 	# Команды из чата - ПЕРВЫМИ и под своим таймаутом. Пересылка входящих
+@@ -1690,12 +1723,13 @@ cmd_watch() {
+ 	# бот молчит, пока зависший процесс не завершится (пользователь так и
+ 	# остался без бота после /tunnel start).
+ 	_step_pid=""
++	_sp=""
+ 	# Ловушка должна ЗАВЕРШАТЬ мост, а не только убивать шаг цикла.
+ 	# Раньше после SIGTERM цикл продолжался: старый экземпляр моста
+ 	# оставался жив (procd бил его SIGKILL), а новый не мог взять замок
+ 	# экземпляра и выходил - мост пропадал совсем.
+-	trap '_kill_step' EXIT
+-	trap '_kill_step; exit 0' INT TERM
++	trap '_kill_step; _kill_sleep' EXIT
++	trap '_kill_step; _kill_sleep; exit 0' INT TERM
+ 
+ 	# Один круг цикла - отдельным процессом под таймаутом. Если какой-нибудь
+ 	# helper завис (модем не отвечает, uci держит блокировку, сеть пропала),
+@@ -1722,9 +1756,14 @@ cmd_watch() {
+ 		# procd не дожидался 5 с и бил мост SIGKILL, а новый экземпляр не
+ 		# мог взять замок (/tmp/pejir-tg-watch.lock) и выходил: мост пропадал
+ 		# совсем, а старый шаг оставался сиротой.
+-		sleep "$_interval" &
++		# 8>&- - фоновый sleep НЕ наследует замок экземпляра (fd 8).
++		# Раньше наследовал: после restart старый мост уходил, но осиротевший
++		# sleep держал flock ещё минуту, и новый экземпляр моста выходил с
++		# "другой экземпляр моста уже работает" - мост пропадал совсем.
++		sleep "$_interval" 8>&- &
+ 		_sp=$!
+ 		wait "$_sp" 2>/dev/null
++		_sp=""
+ 	done
+ }
+ 
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index c052d2c3..e65cfb00 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -35,6 +35,10 @@ set -u
+ TUN_DIR="${PEJIR_TUN_DIR:-/etc/pejir/tunnel}"
+ KEY="${PEJIR_TUN_KEY:-$TUN_DIR/id_dropbear}"
+ STATE="${PEJIR_TUN_STATE:-$TUN_DIR/state}"
++# Порт туннеля - отдельным файлом, где лежит ТОЛЬКО число.
++# Бот берёт порт отсюда: когда порт и pid лежали в одном файле,
++# при сбое разбора в чат уезжал pid вместо порта ("ssh -p <pid>").
++PORT_FILE="${PEJIR_TUN_PORT_FILE:-$TUN_DIR/port}"
+ LOG="${PEJIR_TUN_LOG:-$TUN_DIR/log}"
+ INIT="${PEJIR_TUN_INIT:-/etc/init.d/pejir-tunnel}"
+ # Метка "туннель нужен": без неё init-скрипт при загрузке
+@@ -272,6 +276,11 @@ state_write() {
+ 		echo "since=$4"
+ 		echo "pid=$5"
+ 	} > "$STATE" 2>/dev/null
++	# Порт - ещё и отдельным файлом (только число).
++	case "$3" in
++	''|*[!0-9]*) ;;
++	*) printf '%s\n' "$3" > "$PORT_FILE" 2>/dev/null ;;
++	esac
+ }
+ 
+ # state_write_web <service> <url> <since> <pid>
+@@ -288,10 +297,14 @@ state_write_web() {
+ 			echo "since=$3"
+ 			echo "pid=$4"
+ 		} > "$STATE" 2>/dev/null
++	# В веб-режиме публичный порт не используется, но файл должен
++	# существовать, чтобы бот не считал туннель ненастроенным.
++	printf '%s\n' "80" > "$PORT_FILE" 2>/dev/null
+ }
+ 
+ state_clear() {
+ 	rm -f "$STATE" 2>/dev/null
++	rm -f "$PORT_FILE" 2>/dev/null
+ }
+ 
+ state_error() {
+@@ -805,10 +818,22 @@ daemon) shift; cmd_daemon "$@" ;;
+ start) shift; cmd_start "$@" ;;
+ stop) cmd_stop ;;
+ status) cmd_status ;;
++port)
++	# Порт туннеля - только число, без разбора строк. Если файла нет,
++	# берём порт из состояния, но тоже проверяем, что это число.
++	_p="$(cat "$PORT_FILE" 2>/dev/null | head -1)"
++	case "$_p" in
++	''|*[!0-9]*) _p="$(state_get port)" ;;
++	esac
++	case "$_p" in
++	''|*[!0-9]*) exit 1 ;;
++	esac
++	echo "$_p"
++	;;
+ services) services_list ;;
+ addkey) shift; cmd_addkey "$@" ;;
+ *)
+-	echo "usage: $0 {keygen|pubkey|parse <файл>|parseweb <файл>|daemon|start [сервис] [web]|stop|status|wanted|services|endpoints|addkey <ключ>}" >&2
++	echo "usage: $0 {keygen|pubkey|parse <файл>|parseweb <файл>|daemon|start [сервис] [web]|stop|status|port|wanted|services|endpoints|addkey <ключ>}" >&2
+ 	exit 2
+ 	;;
+ esac
+-- 
+2.39.5
+

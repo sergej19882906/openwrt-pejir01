@@ -40,13 +40,13 @@ TUN="$TREE/package/pejir-telegram/root/usr/libexec/pejir-tunnel"
 
 # --- 121) ловушка моста завершает цикл ------------------------------------
 
-if grep -q "trap '_kill_step; exit 0' INT TERM" "$TG" 2>/dev/null; then
+if grep -q "trap '_kill_step.*exit 0' INT TERM" "$TG" 2>/dev/null; then
 	ok "ловушка моста завершает цикл (restart/stop работают)"
 else
 	fail "ловушка моста не завершает цикл - мост останется жив после restart"
 fi
 
-if grep -q "trap '_kill_step' EXIT" "$TG" 2>/dev/null; then
+if grep -q "trap '_kill_step.*' EXIT" "$TG" 2>/dev/null; then
 	ok "ловушка EXIT моста на месте"
 else
 	fail "нет ловушки EXIT у моста"

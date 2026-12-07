@@ -48,7 +48,7 @@ else
 fi
 
 # --- 105) дети убиваются при остановке моста ------------------------------
-if grep -q '^_kill_step()' "$TG" 2>/dev/null && grep -q "trap '_kill_step'" "$TG" 2>/dev/null; then
+if grep -q '^_kill_step()' "$TG" 2>/dev/null && grep -q "trap '_kill_step" "$TG" 2>/dev/null; then
 	ok "при остановке моста дочерний шаг убивается"
 else
 	fail "нет обработчика остановки - шаг остаётся сиротой"

@@ -35,7 +35,7 @@ TG="$TREE/package/pejir-telegram/root/usr/libexec/pejir-tg"
 
 # --- 125) sleep в фоне + wait ---------------------------------------------
 
-if grep -q 'sleep "\$_interval" &' "$TG" 2>/dev/null; then
+if grep -q 'sleep "\$_interval".*&' "$TG" 2>/dev/null; then
 	ok "мост спит в фоне (ловушка SIGTERM срабатывает сразу)"
 else
 	fail "мост спит на переднем плане - ловушка SIGTERM откладывается, procd бьёт SIGKILL"
