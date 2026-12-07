@@ -1,0 +1,314 @@
+From 0e391357ae378f1e78f23b8f95b405e32638aed0 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Mon, 07 Dec 2026 01:34:43 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTg6IC90dW5uZWwgc3RvcCDRgNC10LDQu9GM0L3QviDQvtGB?=
+ =?utf-8?b?0YLQsNC90LDQstC70LjQstCw0LXRgiDRgtGD0L3QvdC10LvRjCAtINC90LDQtNC3?=
+ =?utf-8?b?0LjRgNCw0YLQtdC70Ywg0LfQsNCy0LXRgNGI0LDQtdGC0YHRjyDQv9C+IFNJR1RF?=
+ =?utf-8?b?Uk0sIGhlbHBlciDQtNC+0LHQuNCy0LDQtdGCINC+0YHRgtCw0LLRiNC40LXRgdGP?=
+ =?utf-8?b?INC/0YDQvtGG0LXRgdGB0Ysg0Lgg0YfQtdGB0YLQvdC+INC+0YLRh9C40YLRi9Cy?=
+ =?utf-8?b?0LDQtdGC0YHRjzsg0LHQvtGCINCx0L7Qu9GM0YjQtSDQvdC1INCx0LvQvtC60LjR?=
+ =?utf-8?b?gNGD0LXRgtGB0Y8g0LfQsNC80LrQvtC8ICjQv9Cw0YLRhyAwMjI1KQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../root/etc/init.d/pejir-tunnel              |  32 ++++-
+ .../pejir-telegram/root/usr/libexec/pejir-tg  |  41 +++++-
+ .../root/usr/libexec/pejir-tunnel             | 135 +++++++++++++++---
+ 3 files changed, 181 insertions(+), 27 deletions(-)
+
+diff --git a/package/pejir-telegram/root/etc/init.d/pejir-tunnel b/package/pejir-telegram/root/etc/init.d/pejir-tunnel
+index a2fe80e8..b7cbcda0 100644
+--- a/package/pejir-telegram/root/etc/init.d/pejir-tunnel
++++ b/package/pejir-telegram/root/etc/init.d/pejir-tunnel
+@@ -37,15 +37,43 @@ start_service() {
+ 	procd_close_instance
+ }
+ 
++# Жив ли процесс. У зомби (процесс умер, но ещё не собран) /proc/pid
++# есть, а командной строки - нет: считаем, что процесс не работает.
++pid_running() {
++	_p="${1:-}"
++	[ -n "$_p" ] || return 1
++	[ -d "/proc/$_p" ] || return 1
++	_c="$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)"
++	[ -n "$_c" ] || return 1
++	return 0
++}
+ stop_service() {
+ 	# dbclient - отдельный процесс, надзиратель его не ждёт.
+ 	if [ -f "$TUN_DIR/dbclient.pid" ]; then
+-		kill "$(cat "$TUN_DIR/dbclient.pid")" 2>/dev/null
++		_p="$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)"
++		if pid_running "$_p"; then
++			kill "$_p" 2>/dev/null
++			_s=0
++			while [ "$_s" -lt 3 ] && pid_running "$_p"; do
++				sleep 1
++				_s=$((_s + 1))
++			done
++			pid_running "$_p" && kill -9 "$_p" 2>/dev/null
++		fi
+ 		rm -f "$TUN_DIR/dbclient.pid" 2>/dev/null
+ 	fi
+ 	# Надзиратель: без этого он продолжит поднимать туннель.
+ 	if [ -f "$TUN_DIR/daemon.pid" ]; then
+-		kill "$(cat "$TUN_DIR/daemon.pid")" 2>/dev/null
++		_p="$(cat "$TUN_DIR/daemon.pid" 2>/dev/null)"
++		if pid_running "$_p"; then
++			kill "$_p" 2>/dev/null
++			_s=0
++			while [ "$_s" -lt 3 ] && pid_running "$_p"; do
++				sleep 1
++				_s=$((_s + 1))
++			done
++			pid_running "$_p" && kill -9 "$_p" 2>/dev/null
++		fi
+ 		rm -f "$TUN_DIR/daemon.pid" 2>/dev/null
+ 	fi
+ 	return 0
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 879b6fa3..0d3ad163 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -482,6 +482,21 @@ run_locked() {
+ 	exec 9>&-
+ 	return $_rc
+ }
++# Запуск команды в фоне, НЕ удерживая замок бота.
++#
++# Раньше фоновый старт туннеля делался через "run_locked ... &", и
++# замок оставался занят все 300 секунд: команда /tunnel stop ждала
++# его (flock -w 60) и не отвечала. Теперь замок берётся только на
++# момент запуска, а сама фоновая задача работает без него.
++spawn_bg() {
++	exec 9>"$LOCK_FILE" || return 1
++	flock -w 5 9 || { exec 9>&-; return 1; }
++	# Дескриптор 9 в дочернем процессе закрывается - иначе фоновый
++	# процесс держал бы замок бота до конца своей работы.
++	"$@" 9>&- &
++	exec 9>&-
++	return 0
++}
+ 
+ # Заголовок карточки по команде.
+ cmd_title() {
+@@ -1049,14 +1064,25 @@ exec_command() {
+ 				# 8>&- - надзиратель туннеля не должен держать замок
+ 				# экземпляра моста (иначе после перезапуска моста новый
+ 				# экземпляр не стартует, пока туннель жив).
+-				run_locked timeout 300 "$TUNNEL_BIN" start >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 8>&- &
+-				tg_send "Поднимаю SSH-туннель. Порт и команду подключения пришлю через несколько секунд."
++				if spawn_bg timeout 300 "$TUNNEL_BIN" start >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 8>&-; then
++					tg_send "Поднимаю SSH-туннель. Порт и команду подключения пришлю через несколько секунд."
++				else
++					tg_send "Туннель уже запускается - подождите немного и повторите."
++				fi
+ 				_pub="$(timeout 15 "$TUNNEL_BIN" pubkey 2>/dev/null | grep -m1 '^ssh-')"
+ 				[ -n "$_pub" ] && tg_send "Публичный ключ роутера (на случай, если сервис его попросит): ${_pub}"
+ 				;;
+ 			stop)
+-				_out="$(run_locked "$TUNNEL_BIN" stop 2>&1)"
+-				tg_send "${_out:-туннель остановлен}"
++				# С таймаутом: если helper зависнет, бот не должен перестать
++				# отвечать совсем. И результат - честный: если туннель не
++				# остановился, в чат пишется именно это.
++				_out="$(run_locked timeout 60 "$TUNNEL_BIN" stop 2>&1)"
++				_rc=$?
++				if [ "$_rc" -ne 0 ] && [ -z "$_out" ]; then
++					tg_send "Не удалось остановить туннель (команда не ответила)."
++				else
++					tg_send "${_out:-туннель остановлен}"
++				fi
+ 				;;
+ 			esac
+ 			;;
+@@ -1066,8 +1092,11 @@ exec_command() {
+ 				tg_send "Нужен защитный код (последнее слово команды)."
+ 			return 0
+ 			fi
+-			run_locked timeout 300 "$TUNNEL_BIN" start web >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 8>&- &
+-			tg_send "Поднимаю веб-туннель на веб-интерфейс роутера. Ссылку пришлю через несколько секунд."
++			if spawn_bg timeout 300 "$TUNNEL_BIN" start web >"${TMPDIR:-/tmp}/pejir-tunnel-start.log" 2>&1 8>&-; then
++				tg_send "Поднимаю веб-туннель на веб-интерфейс роутера. Ссылку пришлю через несколько секунд."
++			else
++				tg_send "Веб-туннель уже запускается - подождите немного и повторите."
++			fi
+ 		;;
+ 		key)
+ 			# С ключом - добавляем его в список доверенных (вход без
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index cd815b52..a1a86f7d 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -309,6 +309,96 @@ state_error() {
+ # работать, и раньше из-за этого туннель просто не поднимался - бот
+ # молча ждал порта, которого не будет. Теперь: сервис не дал порт -
+ # гасим его и пробуем следующий, а в чат уходит сообщение об ошибке.
++# Выход надзирателя: снимаем pid-файл, убиваем клиента SSH и ЗАВЕРШАЕМ
++# процесс. Раньше ловушка только удаляла pid-файл и не вызывала exit -
++# после kill надзиратель переживал SIGTERM и снова поднимал туннель.
++_daemon_exit() {
++	rm -f "$TUN_DIR/daemon.pid" 2>/dev/null
++	_dp="$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)"
++	[ -n "$_dp" ] && kill "$_dp" 2>/dev/null
++	rm -f "$TUN_DIR/dbclient.pid" 2>/dev/null
++	exit 0
++}
++
++# Жив ли процесс. У зомби (процесс умер, но ещё не собран) /proc/pid
++# есть, а командной строки - нет: считаем, что процесс не работает.
++pid_running() {
++	_p="${1:-}"
++	[ -n "$_p" ] || return 1
++	[ -d "/proc/$_p" ] || return 1
++	_c="$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)"
++	[ -n "$_c" ] || return 1
++	return 0
++}
++# Убить процесс по pid-файлу: сначала SIGTERM, потом SIGKILL.
++# Возвращает 0, если процесс больше не жив.
++kill_pidfile() {
++	_f="${1:-}"
++	[ -n "$_f" ] || return 0
++	_p="$(cat "$_f" 2>/dev/null)"
++	[ -n "$_p" ] || return 0
++	case "$_p" in ''|*[!0-9]*) return 0 ;; esac
++	pid_running "$_p" || { rm -f "$_f" 2>/dev/null; return 0; }
++	kill "$_p" 2>/dev/null
++	_s=0
++	while [ "$_s" -lt 5 ] && pid_running "$_p"; do
++		sleep 1
++		_s=$((_s + 1))
++	done
++	if pid_running "$_p"; then
++		kill -9 "$_p" 2>/dev/null
++		_s=0
++		while [ "$_s" -lt 3 ] && pid_running "$_p"; do
++				sleep 1
++				_s=$((_s + 1))
++		done
++	fi
++	pid_running "$_p" && return 1
++	rm -f "$_f" 2>/dev/null
++	return 0
++}
++
++# Есть ли живые процессы, в командной строке которых есть оба куска
++# (например "tunnel" и "daemon"). Нужно, чтобы честно сказать
++# "туннель остановлен" - только если он правда остановлен.
++procs_alive() {
++	_a="${1:-}"
++	_b="${2:-}"
++	[ -n "$_a" ] || return 1
++	for _d in /proc/[0-9]*; do
++		[ -r "$_d/cmdline" ] || continue
++		_c="$(tr '\0' ' ' < "$_d/cmdline" 2>/dev/null)"
++		case "$_c" in
++				*"$_a"*" $_b"*) echo "${_d#/proc/}"; return 0 ;;
++		esac
++	done
++	return 1
++}
++
++# Убить живые процессы по командной строке (надзиратель, клиент SSH).
++# Остатки процесса - обычное дело: он мог пережить SIGTERM.
++kill_procs() {
++	_a="${1:-}"
++	_b="${2:-}"
++	[ -n "$_a" ] || return 0
++	for _d in /proc/[0-9]*; do
++		[ -r "$_d/cmdline" ] || continue
++		_c="$(tr '\0' ' ' < "$_d/cmdline" 2>/dev/null)"
++		case "$_c" in
++				*"$_a"*" $_b"*)
++					_p="${_d#/proc/}"
++					kill "$_p" 2>/dev/null
++					_s=0
++					while [ "$_s" -lt 3 ] && pid_running "$_p"; do
++						sleep 1
++						_s=$((_s + 1))
++					done
++					pid_running "$_p" && kill -9 "$_p" 2>/dev/null
++				;;
++		esac
++	done
++	return 0
++}
+ cmd_daemon() {
+ 	_only="${1:-}"
+ 
+@@ -338,7 +428,11 @@ cmd_daemon() {
+ 	# оставался жить и снова поднимал туннель - поэтому команда
+ 	# "остановить" не останавливала.
+ 	echo $$ > "$TUN_DIR/daemon.pid" 2>/dev/null
+-	trap 'rm -f "$TUN_DIR/daemon.pid" 2>/dev/null' EXIT INT TERM
++	# Ловушка обязана ЗАВЕРШАТЬ надзирателя. Раньше она только
++	# удаляла pid-файл, но не вызывала exit: после kill надзиратель
++	# переживал SIGTERM, продолжал свой цикл и снова поднимал
++	# туннель - поэтому "/tunnel stop" ничего не останавливал.
++	trap '_daemon_exit' INT TERM
+ 
+ 	while :; do
+ 		# Режим туннеля: ssh (доступ по SSH снаружи) или web (публичная
+@@ -597,27 +691,30 @@ cmd_stop() {
+ 	# выходит сам и не поднимает туннель заново.
+ 	rm -f "$WANTED" 2>/dev/null
+ 
+-	"$INIT" stop >/dev/null 2>&1
++	# init-скрипт останавливает экземпляр procd. С таймаутом: если
++	# procd держит свой замок, команда не должна висеть вечно.
++	timeout 20 "$INIT" stop >/dev/null 2>&1
+ 
+-	# Надзиратель (его запускает init-скрипт).
+-	_dpid="$(cat "$TUN_DIR/daemon.pid" 2>/dev/null)"
+-	if [ -n "$_dpid" ]; then
+-		kill "$_dpid" 2>/dev/null
+-		_s=0
+-		while [ "$_s" -lt 5 ] && [ -d "/proc/$_dpid" ]; do
+-			sleep 1
+-			_s=$((_s + 1))
+-		done
+-		[ -d "/proc/$_dpid" ] && kill -9 "$_dpid" 2>/dev/null
+-		rm -f "$TUN_DIR/daemon.pid" 2>/dev/null
+-	fi
++	# Надзиратель (его запускает init-скрипт) и клиент SSH.
++	kill_pidfile "$TUN_DIR/daemon.pid"
++	kill_pidfile "$TUN_DIR/dbclient.pid"
+ 
+-	# Клиент SSH.
+-	_pid="$(cat "$TUN_DIR/dbclient.pid" 2>/dev/null)"
+-	[ -n "$_pid" ] && kill "$_pid" 2>/dev/null
+-	rm -f "$TUN_DIR/dbclient.pid" 2>/dev/null
++	# Добиваем остатки: надзиратель мог пережить SIGTERM (из-за чего
++	# туннель поднимался заново), а клиент SSH - остаться висеть.
++	kill_procs "tunnel" "daemon"
++	kill_procs "dbclient" "-y"
++
++	rm -f "$TUN_DIR/daemon.pid" "$TUN_DIR/dbclient.pid" 2>/dev/null
+ 
+ 	state_clear
++
++	# Честный ответ: если что-то ещё живо - туннель не остановлен.
++	# Раньше бот писал "туннель остановлен" всегда, и пользователь
++	# не понимал, почему туннель продолжал работать.
++	if procs_alive "tunnel" "daemon" || procs_alive "dbclient" "-y"; then
++		echo "туннель НЕ остановлен: часть процессов ещё жива"
++		return 1
++	fi
+ 	echo "туннель остановлен"
+ 	return 0
+ }
+@@ -631,7 +728,7 @@ cmd_status() {
+ 		return 1
+ 	fi
+ 	_pid="$(state_get pid)"
+-	if [ -n "$_pid" ] && [ ! -d "/proc/$_pid" ]; then
++	if [ -n "$_pid" ] && ! pid_running "$_pid"; then
+ 		echo "туннель не поднят (процесс $_pid не жив)"
+ 		return 1
+ 	fi
+-- 
+2.39.5
+

@@ -194,17 +194,27 @@ else
 	fail "в мосте нет cmd_tunnel_report"
 fi
 
-grep -n 'run_locked .*TUNNEL_BIN.* start' "$TG" > "$WORK/tunnel-block.txt" 2>/dev/null
-if grep -q '&' "$WORK/tunnel-block.txt"; then
+# Запуск туннеля в фоне идёт через spawn_bg: он берёт замок только на
+# момент запуска и сразу его отпускает. Раньше фоновый старт держал
+# замок все 300 секунд, и команда /tunnel stop ждала его (flock -w 60),
+# не отвечая. Поэтому здесь проверяем spawn_bg, а не run_locked.
+grep -n 'spawn_bg .*TUNNEL_BIN.* start' "$TG" > "$WORK/tunnel-block.txt" 2>/dev/null
+if [ -s "$WORK/tunnel-block.txt" ]; then
 	ok "/tunnel start не ждёт порт (запуск в фоне)"
 else
 	fail "/tunnel start блокирует бота до получения порта"
 fi
 
-if grep -q 'run_locked .*TUNNEL_BIN.* start' "$WORK/tunnel-block.txt"; then
-	ok "запуск туннеля идёт под замком (как и остальные опасные команды)"
+if grep -q 'spawn_bg()' "$TG"; then
+	ok "запуск туннеля идёт через spawn_bg (замок отпускается сразу)"
 else
-	fail "запуск туннеля без замка"
+	fail "запуск туннеля без spawn_bg - бот будет ждать замок"
+fi
+
+if grep -q '"\$@" 9>&- &' "$TG"; then
+	ok "фоновый процесс не наследует замок бота"
+else
+	fail "фоновый процесс наследует дескриптор замка"
 fi
 
 echo "---"
