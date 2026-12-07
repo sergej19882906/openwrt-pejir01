@@ -1,0 +1,129 @@
+From 7e33ce244ac35685ee47797d0130fb47a2e3f55b Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Mon, 07 Dec 2026 03:33:37 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuOTk6INC80L7RgdGCINCx0L7Qu9GM0YjQtSDQvdC1INC30LDQ?=
+ =?utf-8?b?vNC40YDQsNC10YIgLSDQu9C+0LLRg9GI0LrQsCDQt9Cw0LLQtdGA0YjQsNC10YIg?=
+ =?utf-8?b?0YbQuNC60LsgKHJlc3RhcnQvc3RvcCDRgNCw0LHQvtGC0LDRjtGCKSwg0LHRjtC0?=
+ =?utf-8?b?0LbQtdGCINGI0LDQs9CwIDMwMCDRgSDQstC80LXRgdGC0L4gNDk1ICjQutGA0YPQ?=
+ =?utf-8?b?syDQvdC1INC+0LHRgNGL0LLQsNC10YLRgdGPINC90LAg0YHQtdGA0LXQtNC40L3Q?=
+ =?utf-8?b?tSksINC80LXRgtC60LAg0LLRi9C/0L7Qu9C90LXQvdC90L7QuSDQutC+0LzQsNC9?=
+ =?utf-8?b?0LTRiyDRgdGC0LDQstC40YLRgdGPINC/0L7RgdC70LUg0LLRi9C/0L7Qu9C90LXQ?=
+ =?utf-8?b?vdC40Y8sINCyINC20YPRgNC90LDQu9C1INC/0YPQu9GM0YEg0LzQvtGB0YLQsCwg?=
+ =?utf-8?b?0LAgaGVscGVyINC/0YDQvtCy0LXRgNGP0LXRgiDQt9Cw0L/Rg9GB0Log0L3QsNC0?=
+ =?utf-8?b?0LfQuNGA0LDRgtC10LvRjyDRgtGD0L3QvdC10LvRjyAo0L/QsNGC0YcgMDIyNik=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 37 +++++++++++++++----
+ .../root/usr/libexec/pejir-tunnel             | 18 +++++++++
+ 2 files changed, 47 insertions(+), 8 deletions(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index 0d3ad163..549dec04 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -1369,8 +1369,12 @@ cmd_commands() {
+ 		fi
+ 
+ 		log "команда из чата: $_txt"
+-		cmd_seen_add "$_uid"
++		# Помечаем обновление как выполненное ПОСЛЕ команды, а не до.
++		# Раньше метка ставилась до выполнения: если шаг цикла убивали по
++		# таймауту прямо на команде, она считалась выполненной и больше
++		# никогда не выполнялась - команда терялась, бот молчал.
+ 		exec_command "$_txt" "$_cid"
++		cmd_seen_add "$_uid"
+ 	done
+ 
+ 	# Обновления есть, а разобрать их не удалось - это поломка разбора,
+@@ -1631,12 +1635,15 @@ cmd_step() {
+ 	# из чата ждать не должны. Раньше пересылка шла первой, и если Telegram
+ 	# был недоступен, бот молчал на ВСЕ команды (висящий wget повторял
+ 	# попытки по 20 секунд и занимал очередь команд).
+-	timeout 120 "$0" commands >/dev/null 2>&1
+-	timeout 45 "$0" events >/dev/null 2>&1
+-	timeout 45 "$0" tunnel-report >/dev/null 2>&1
+-	timeout 45 "$0" ota-report >/dev/null 2>&1
+-	timeout 120 "$0" update-report >/dev/null 2>&1
+-	timeout 120 "$0" forward >/dev/null 2>&1
++	# Бюджет шага (сумма таймаутов) должен быть МЕНЬШЕ внешнего
++	# watchdog'а (420 с). Раньше сумма была 495 с - круг обрывался на
++	# середине, и команды из чата ждали следующего круга минутами.
++	timeout 100 "$0" commands >/dev/null 2>&1
++	timeout 30 "$0" events >/dev/null 2>&1
++	timeout 30 "$0" tunnel-report >/dev/null 2>&1
++	timeout 20 "$0" ota-report >/dev/null 2>&1
++	timeout 60 "$0" update-report >/dev/null 2>&1
++	timeout 60 "$0" forward >/dev/null 2>&1
+ 	return 0
+ }
+ 
+@@ -1659,19 +1666,33 @@ cmd_watch() {
+ 	# бот молчит, пока зависший процесс не завершится (пользователь так и
+ 	# остался без бота после /tunnel start).
+ 	_step_pid=""
+-	trap '_kill_step' EXIT INT TERM
++	# Ловушка должна ЗАВЕРШАТЬ мост, а не только убивать шаг цикла.
++	# Раньше после SIGTERM цикл продолжался: старый экземпляр моста
++	# оставался жив (procd бил его SIGKILL), а новый не мог взять замок
++	# экземпляра и выходил - мост пропадал совсем.
++	trap '_kill_step' EXIT
++	trap '_kill_step; exit 0' INT TERM
+ 
+ 	# Один круг цикла - отдельным процессом под таймаутом. Если какой-нибудь
+ 	# helper завис (модем не отвечает, uci держит блокировку, сеть пропала),
+ 	# круг не должен блокировать мост навсегда: он снимается по таймауту,
+ 	# и бот снова начинает отвечать. Раньше мост мог зависнуть целиком -
+ 	# и не отвечал ни на одну команду.
++	_pulse=0
+ 	while :; do
+ 		# 8>&- - шаг НЕ наследует замок экземпляра (см. выше).
+ 		timeout 420 "$0" step 8>&- >/dev/null 2>&1 &
+ 		_step_pid=$!
+ 		wait "$_step_pid" 2>/dev/null
+ 		_step_pid=""
++		# Пульс в журнале раз в 10 кругов: видно, что мост жив и опрашивает
++		# Telegram. Без него "бот молчит" не отличить от зависания -
++		# в журнале было пусто, и понять причину было нечем.
++		_pulse=$((_pulse + 1))
++		if [ "$_pulse" -ge 10 ]; then
++			_pulse=0
++			log "мост жив: кругов отработано, опрос Telegram идёт"
++		fi
+ 		sleep "$_interval"
+ 	done
+ }
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+index a1a86f7d..21c2963c 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tunnel
+@@ -656,6 +656,24 @@ cmd_start() {
+ 
+ 	"$INIT" start >/dev/null 2>&1
+ 
++	# Надзиратель должен был подняться. Если он не запустился - пишем
++	# это в состояние: иначе в чате тихо (бот ждёт порт, которого не
++	# будет), и непонятно, почему туннель не поднялся.
++	_i=0
++	while [ "$_i" -lt 10 ]; do
++		_dpid="$(cat "$TUN_DIR/daemon.pid" 2>/dev/null)"
++		[ -n "$_dpid" ] && pid_running "$_dpid" && break
++		sleep 1
++		_i=$((_i + 1))
++	done
++	_dpid="$(cat "$TUN_DIR/daemon.pid" 2>/dev/null)"
++	if [ -z "$_dpid" ] || ! pid_running "$_dpid"; then
++		state_error "$_svc" "надзиратель туннеля не запустился (init: $INIT)"
++		echo "надзиратель туннеля не запустился"
++		_tail_log
++		return 1
++	fi
++
+ 	_i=0
+ 	while [ "$_i" -lt "$START_WAIT" ]; do
+ 		_p="$(state_get port)"
+-- 
+2.39.5
+
