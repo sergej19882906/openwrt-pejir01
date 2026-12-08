@@ -220,6 +220,7 @@ jobs:
           sh tests/test-bot-bridge-stop.sh
           sh tests/test-bot-bridge-restart.sh
           sh tests/test-bot-tunnel-port.sh
+          sh tests/test-ovl-stale-copy.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

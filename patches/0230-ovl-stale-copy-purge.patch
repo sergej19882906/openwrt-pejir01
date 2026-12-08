@@ -1,0 +1,133 @@
+From 1f9dd730181a5fdf116b5e0e224688bf5350f506 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 08 Dec 2026 02:38:37 GMT
+Subject: =?utf-8?b?0KDQtdC70LjQtyAuMTAyOiDRh9C40YHRgtC40LvRjNGJ0LjQuiDQstC10YDR?=
+ =?utf-8?b?hdC90LXQs9C+INGB0LvQvtGPINGB0L3QvtGB0LjRgiDQv9GA0L7RgtGD0YXR?=
+ =?utf-8?b?iNC40LUg0LrQvtC/0LjQuCDQvdCw0YjQuNGFINGE0LDQudC70L7QsiAo0YHR?=
+ =?utf-8?b?gtCw0YDRi9C5IGhlbHBlciDQsiBvdmVybGF5INC/0LXRgNC10LrRgNGL0LLQ?=
+ =?utf-8?b?sNC7INC90L7QstGL0Lkg0L7QsdGA0LDQtyAtINCyINGH0LDRgiDRg9C10LfQ?=
+ =?utf-8?b?ttCw0LsgcGlkINCy0LzQtdGB0YLQviDQv9C+0YDRgtCwKSAo0L/QsNGC0Ycg?=
+ =?utf-8?b?MDIzMCk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ package/pejir-ota/files/pejir-upgrade-purge | 69 ++++++++++++++++++---
+ 1 file changed, 62 insertions(+), 7 deletions(-)
+
+diff --git a/package/pejir-ota/files/pejir-upgrade-purge b/package/pejir-ota/files/pejir-upgrade-purge
+index f64ef028..1a402611 100755
+--- a/package/pejir-ota/files/pejir-upgrade-purge
++++ b/package/pejir-ota/files/pejir-upgrade-purge
+@@ -18,7 +18,7 @@
+ # (/overlay/pejir/purge-version). Версии разошлись - значит образ новый.
+ #
+ # Переменные (для тестов): PEJIR_PURGE_VERSION_FILE, PEJIR_PURGE_MARKER,
+-# PEJIR_PURGE_CMD, PEJIR_PURGE_UPPER_DIR.
++# PEJIR_PURGE_CMD, PEJIR_PURGE_UPPER_DIR, PEJIR_PURGE_ROM_DIR.
+ 
+ # Копия этого скрипта может лежать в верхнем слое (sysupgrade не пересоздаёт
+ # overlay, а ранние "горячие фиксы" копировали туда файлы наших пакетов).
+@@ -26,7 +26,8 @@
+ # конфигурации - и приведение молча не выполняется. Поэтому сравниваем
+ # запущенный файл с тем, что лежит в /rom (в образе он всегда свежий), и
+ # при расхождении перезапускаемся из /rom.
+-ROM_PURGE="${PEJIR_ROM_PURGE:-/rom/usr/bin/pejir-upgrade-purge}"
++ROM_DIR="${PEJIR_PURGE_ROM_DIR:-/rom}"
++ROM_PURGE="${PEJIR_ROM_PURGE:-$ROM_DIR/usr/bin/pejir-upgrade-purge}"
+ if [ -x "$ROM_PURGE" ] && \
+    ! cmp -s "$0" "$ROM_PURGE" 2>/dev/null; then
+ 	echo "pejir-upgrade-purge: запущена протухшая копия - перезапускаюсь из /rom"
+@@ -64,8 +65,8 @@ done
+ # Свежая версия чистки - из /rom (текущий образ). В верхнем слое может
+ # лежать протухшая копия, а /rom всегда соответствует поставленному образу.
+ purge_bin="$PURGE_CMD"
+-if [ -x /rom/usr/bin/pejir-ovl-purge ]; then
+-	purge_bin=/rom/usr/bin/pejir-ovl-purge
++if [ -x "$ROM_DIR/usr/bin/pejir-ovl-purge" ]; then
++	purge_bin="$ROM_DIR/usr/bin/pejir-ovl-purge"
+ fi
+ 
+ if [ -x "$purge_bin" ]; then
+@@ -150,7 +151,61 @@ for t in bootstrap bootstrap-dark bootstrap-light cyberpunk; do
+ 	fi
+ done
+ 
+-# Сторож AT-порта: в прежних версиях его приходилось выключать руками
++# Файлы НАШИХ пакетов, оставшиеся в верхнем слое от прежней прошивки
++# (или от ручных правок прямо на устройстве), перекрывают новый образ:
++# в OpenWrt файл из overlay имеет приоритет над /rom. Так на устройстве
++# остался старый /usr/libexec/pejir-tunnel - и в чат уезжал pid вместо
++# порта, хотя образ давно был новым.
++#
++# Удаляем ТОЛЬКО файлы, которые: есть в образе, отличаются от образа и
++# принадлежат нашим пакетам. Совпадающие с образом не трогаем - они
++# ничего не перекрывают.
++_ours_changed=""
++for _f in $(cd "$UPPER" 2>/dev/null && find . -type f 2>/dev/null | sed 's|^\.||'); do
++	case "$_f" in
++	/usr/libexec/pejir-*|/usr/bin/pejir-*|/usr/sbin/pejir-*|\
++	/etc/init.d/*pejir*|/usr/lib/pejir/*|\
++	/usr/lib/lua/luci/i18n/luci-app-pejir*.lmo|\
++	/usr/lib/lua/luci/i18n/luci-app-perenio*.lmo|\
++	/usr/share/rpcd/acl.d/luci-app-pejir*.json|\
++	/usr/share/rpcd/acl.d/luci-app-perenio*.json|\
++	/usr/share/luci/menu.d/luci-app-pejir*.json|\
++	/usr/share/luci/menu.d/luci-app-perenio*.json|\
++	/www/luci-static/resources/view/perenio/*) ;;
++	*) continue ;;
++	esac
++	[ -e "$ROM_DIR$_f" ] || continue
++	cmp -s "$UPPER$_f" "$ROM_DIR$_f" && continue
++	if rm -f "$UPPER$_f" 2>/dev/null; then
++		_ours_changed="$_ours_changed $_f"
++		echo "верхний слой: удалена протухшая копия $_f (в образе - свежая)"
++	fi
++done
++
++# Если заменили helper'ы - перезапустить зависящие от них службы, иначе
++# они продолжат работать со старым кодом до перезагрузки.
++if [ -n "$_ours_changed" ]; then
++	case "$_ours_changed" in
++	*usr/libexec/pejir-tg*)
++		if [ -x /etc/init.d/49-pejir-tg ]; then
++			/etc/init.d/49-pejir-tg restart >/dev/null 2>&1 && \
++				echo "мост Telegram перезапущен со свежим кодом"
++		fi
++		;;
++	esac
++	case "$_ours_changed" in
++	*usr/libexec/pejir-tunnel*)
++		# Туннель поднимают только по команде - перезапускаем лишь
++		# когда он уже просит работать (есть метка wanted).
++		if [ -x /etc/init.d/pejir-tunnel ] && [ -f /etc/pejir/tunnel/wanted ]; then
++			/etc/init.d/pejir-tunnel restart >/dev/null 2>&1 && \
++				echo "надзиратель туннеля перезапущен со свежим кодом"
++		fi
++		;;
++	esac
++fi
++
++# Сторож AT-порта: в прежних версиях его приходилось выключать вручную
+ # (он рвал модем, занятый LTE-вызовом, и SMS переставали работать).
+ # Начиная с этой версии сторож исправлен и безопасен, поэтому включаем
+ # его обратно - чистка выполняется один раз на версию, так что ручное
+@@ -200,11 +255,11 @@ for s in $(uci show fstab 2>/dev/null | grep -E "^fstab\..*=swap$" | sed 's/^fst
+ done
+ 
+ # Проверка Zigbee: модуль EFR32 виден как /dev/umxtty1 - его создаёт
+-# uartmuxd (START=14), мультиплексирующий /dev/ttyS1. Стоковый mcud
++# uartmuxd (START=14), который мультиплексирует /dev/ttyS1. Стоковый mcud
+ # делал то же самое и удалён выше, поэтому устройство теперь наше.
+ if [ -c /dev/umxtty1 ]; then
+ 	echo "Zigbee: модуль /dev/umxtty1 на месте"
+ else
+ 	echo "Zigbee: /dev/umxtty1 пока нет (uartmuxd ещё не поднялся или модуля нет)"
+ fi
+-exit 0
++exit 0
+\ No newline at end of file
+-- 
+2.39.5
+

@@ -222,7 +222,9 @@ fi
 
 # Свежая версия чистки берётся из /rom (в верхнем слое может лежать
 # протухшая копия pejir-ovl-purge).
-if grep -q "/rom/usr/bin/pejir-ovl-purge" "$HELPER"; then
+if grep -q "/rom/usr/bin/pejir-ovl-purge" "$HELPER" || \
+   { grep -q 'ROM_DIR="\${PEJIR_PURGE_ROM_DIR:-/rom}"' "$HELPER" && \
+     grep -q "usr/bin/pejir-ovl-purge" "$HELPER"; }; then
 	ok "helper: чистку запускает из /rom (свежая версия)"
 else
 	fail "helper: чистка запускается не из /rom"
