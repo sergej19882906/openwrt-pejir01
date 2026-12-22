@@ -1,0 +1,48 @@
+From d5b8f7d2e68aea4e8eef8de4399dbf2c4338eada Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 22 Dec 2026 07:59:00 GMT
+Subject: =?utf-8?b?QW1uZXppYVdHOiDQstC10YDRgdC40Y8g0L/QsNC60LXRgtCwINCyINGE0L7RgNC8?=
+ =?utf-8?b?0LDRgtC1IGFwayAoMy4xLjIwMjYxMTEzLjAyKSAtINC00LXRhNC40YEg0LIg0LLQ?=
+ =?utf-8?b?tdGA0YHQuNC4IGFwayDQvdC1INC/0YDQuNC90LjQvNCw0LXRgtGB0Y8=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Сборка релиза .103 упала на шаге сборки пакета:
+
+    ERROR: info field 'version' has invalid value: package version is invalid
+
+В формате версии apk дефис допустим только в виде префикса релиза -rN,
+поэтому версия 3.1.20261113-02 недопустима. Переводим PKG_VERSION в
+3.1.20261113.02 (так же сделано в amneziawg-openwrt), а исходники по-прежнему
+берём с тега v3.1.20261113-02 - он остаётся единственным, где есть фиксы
+размеров junk-пакетов.
+
+Патч 0232.
+---
+ package/kmod-amneziawg/Makefile | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/package/kmod-amneziawg/Makefile b/package/kmod-amneziawg/Makefile
+index 42b05a8..0f3c174 100644
+--- a/package/kmod-amneziawg/Makefile
++++ b/package/kmod-amneziawg/Makefile
+@@ -2,13 +2,13 @@ include $(TOPDIR)/rules.mk
+ include $(INCLUDE_DIR)/kernel.mk
+ 
+ PKG_NAME:=kmod-amneziawg
+-PKG_VERSION:=3.1.20261113-02
++PKG_VERSION:=3.1.20261113.02
+ PKG_RELEASE:=1
+ 
+ PKG_SOURCE_PROTO:=git
+ PKG_SOURCE_URL:=https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git
+ # Version: latest stable release tag
+-PKG_SOURCE_VERSION:=v$(PKG_VERSION)
++PKG_SOURCE_VERSION:=v3.1.20261113-02
+ PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
+ PKG_BUILD_PARALLEL:=1
+ MAKE_PATH:=src
+-- 
+2.39.5
+
