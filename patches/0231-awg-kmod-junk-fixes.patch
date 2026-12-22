@@ -1,0 +1,39 @@
+From 790ccb5abcd96e783e86806bf31bce15a5f0ef72 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 22 Dec 2026 06:47:52 GMT
+Subject: =?utf-8?b?QW1uZXppYVdHOiBrbW9kIDMuMS4yMDI2MTExMy0wMiAtINGE0LjQutGB0Ysg0YDQ?=
+ =?utf-8?b?sNC30LzQtdGA0L7QsiBqdW5rLdC/0LDQutC10YLQvtCyICjQstGF0L7QtNGP0YnQ?=
+ =?utf-8?b?uNC5INGC0YDQsNGE0LjQuiDQstGB0YLQsNCy0LDQuyDQv9C+0YHQu9C1IH40INC/?=
+ =?utf-8?b?0LDQutC10YLQvtCyKQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+В kmod 3.1.20260906 не было проверок размера junk-тега и суммарного
+размера junk-спецификации, из-за чего входящий трафик вставал примерно
+через четыре пакета (апстрим issue #10). Фиксы вошли в 3.1.20261113-02:
+- fix: reject negative junk tag sizes
+- fix: bound aggregate junk spec size (JP_MAX_PACKET_SIZE 65535)
+- compat: cover ubuntu backport of setup_udp_tunnel_sock
+
+Патч 0231.
+---
+ package/kmod-amneziawg/Makefile | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/package/kmod-amneziawg/Makefile b/package/kmod-amneziawg/Makefile
+index 356cae3..42b05a8 100644
+--- a/package/kmod-amneziawg/Makefile
++++ b/package/kmod-amneziawg/Makefile
+@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
+ include $(INCLUDE_DIR)/kernel.mk
+ 
+ PKG_NAME:=kmod-amneziawg
+-PKG_VERSION:=3.1.20260906
++PKG_VERSION:=3.1.20261113-02
+ PKG_RELEASE:=1
+ 
+ PKG_SOURCE_PROTO:=git
+-- 
+2.39.5
+

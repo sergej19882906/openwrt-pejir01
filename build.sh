@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-# OpenWrt 25.12.6 for Perenio Elegance PEJIR01 — build script
+# OpenWrt 25.12.7 for Perenio Elegance PEJIR01 — build script
 # Usage: ./build.sh          (run on Debian/Ubuntu x86_64, ~30GB free)
 #
 # Переменные окружения:
@@ -46,7 +46,7 @@ trap on_err EXIT
 
 step() { STEP="$1"; echo "==> $1"; }
 
-OPENWRT_VER="v25.12.6"
+OPENWRT_VER="v25.12.7"
 WORKDIR="${WORKDIR:-$HOME/openwrt-pejir01-build}"
 JOBS="$(nproc)"
 STOCK_FW_URL="https://router-pejir-openwrt-firmware.s3.eu-central-1.amazonaws.com/ci/1487/pejir-9.0.4-po-jenkins-pejir-openwrt-1487-ramips-mt7621-pejir01-34-BA-squashfs-upgrade.swu"

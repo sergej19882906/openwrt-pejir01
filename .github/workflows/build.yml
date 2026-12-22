@@ -25,7 +25,7 @@ name: Build
 # Полная сборка порта OpenWrt для Perenio Elegance (PEJIR01).
 #
 # Что делает:
-#   - применяет серию патчей к чистому OpenWrt v25.12.6;
+#   - применяет серию патчей к чистому OpenWrt v25.12.7;
 #   - достаёт вендорские бинари из заводской прошивки Perenio 9.0.4;
 #   - собирает образ;
 #   - проверяет, что в собранном rootfs реально лежат ожидаемые файлы
@@ -154,6 +154,7 @@ jobs:
           sh tests/test-lte-saved-values.sh
           sh tests/test-mwan.sh
           sh tests/test-awg-module-load.sh
+          sh tests/test-awg-kmod-junk-fix.sh
           sh tests/test-at-io-drain.sh
           sh tests/test-awg-watchdog.sh
           sh tests/test-awg-zone.sh
@@ -261,7 +262,7 @@ jobs:
             gh release upload "$TAG" $files sha256sums --clobber --repo "$REPO"
           else
             gh release create "$TAG" $files sha256sums --repo "$REPO" \
-              --title "Perenio Elegance PEJIR01 — OpenWrt 25.12.6 (${TAG#v})" \
+              --title "Perenio Elegance PEJIR01 — OpenWrt 25.12.7 (${TAG#v})" \
               --notes-file "$notes_file"
           fi
 
