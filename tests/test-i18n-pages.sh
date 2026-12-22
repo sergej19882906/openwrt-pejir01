@@ -183,7 +183,10 @@ ours = load(po)
 conf = []
 for f in sorted(glob.glob(os.path.join(basedir, '*.po'))):
     for k, v in load(f).items():
-        if k in ours and ours[k] != v:
+        # Пустой перевод в базовом каталоге - это не перевод (LuCI покажет
+        # английский текст), противоречия нет: наш перевод лишь дополняет
+        # базовый. Конфликт считаем только когда у базы есть свой перевод.
+        if k in ours and ours[k] != v and v:
             conf.append((os.path.basename(f), k, ours[k], v))
 for c in conf:
     print("  конфликт %s: %r -> %r / %r" % c)
