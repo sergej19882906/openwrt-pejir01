@@ -329,6 +329,13 @@ CONFIG_PACKAGE_luci-app-firewall=y
 CONFIG_PACKAGE_luci-app-package-manager=y
 CONFIG_PACKAGE_luci-proto-ipv6=y
 CONFIG_PACKAGE_luci-proto-ppp=y
+# Веб-терминал: сам ttyd. Штатное приложение LuCI luci-app-ttyd НЕ
+# включаем - оно даёт вторую страницу, которая показывает ttyd в iframe на
+# порту 7681 напрямую, а наш веб-туннель пробрасывает только порт 80:
+# через публичную ссылку эта страница не работает. Свою страницу
+# "Терминал (PEJIR01)" делает порт (патч 0233) - она ходит через вторую
+# сессию туннеля и работает.
+CONFIG_PACKAGE_ttyd=y
 CONFIG_PACKAGE_rpcd-mod-rrdns=y
 CONFIG_PACKAGE_uhttpd=y
 CONFIG_PACKAGE_uhttpd-mod-ubus=y

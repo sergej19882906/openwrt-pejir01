@@ -1,0 +1,670 @@
+From 97308b1b46dacee06ad7364ea4e8c3e55845182e Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Wed, 23 Dec 2026 21:50:39 GMT
+Subject: =?utf-8?b?0JLQtdCxLdGC0LXRgNC80LjQvdCw0LsgUEVKSVIwMTogdHR5ZCArINCy0YLQvtGA?=
+ =?utf-8?b?0LDRjyDRgdC10YHRgdC40Y8g0YLRg9C90L3QtdC70Y8gKNGB0YLRgNCw0L3QuNGG?=
+ =?utf-8?b?0LAgTHVDSSk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+В образе не было никакого терминала в веб-интерфейсе: пакеты ttyd и
+luci-app-ttyd не включались, а состав LuCI в build.sh перечислен явно.
+
+Штатный терминал LuCI показывает ttyd в iframe на ОТДЕЛЬНОМ порту 7681.
+Наш веб-туннель пробрасывает только порт 80 (веб-интерфейс), поэтому через
+публичную ссылку такой iframe не открывался - терминал выглядел
+ненастроенным или нерабочим.
+
+Что добавлено:
+
+- helper pejir-term-tunnel: вторая сессия того же туннеля (pinggy) на порт
+  ttyd; публичная ссылка кладётся в файл, который читает страница;
+- init-скрипт pejir-term-tunnel: надзиратель сессии (procd, START=97);
+- uci-defaults 53-pejir-term: случайный пароль терминала (отдельный от
+  пароля root), конфиг ttyd (порт 7681, только интерфейс lan, /bin/sh -l);
+- страница LuCI "Терминал (PEJIR01)": запуск/остановка туннеля, ссылка,
+  пароль, iframe с терминалом;
+- пункт меню, права rpcd (exec helper'а, чтение ссылки и пароля),
+  переводы на русский и белорусский.
+
+Патч 0233.
+---
+ .../resources/view/perenio/term.js            | 198 ++++++++++++++++++
+ .../po/be/luci-app-perenio.po                 |  39 ++++
+ .../po/ru/luci-app-perenio.po                 |  39 ++++
+ .../share/luci/menu.d/luci-app-perenio.json   |  13 ++
+ .../share/rpcd/acl.d/luci-app-perenio.json    |  15 ++
+ .../root/etc/init.d/pejir-term-tunnel         |  21 ++
+ .../root/etc/uci-defaults/53-pejir-term       |  36 ++++
+ .../root/usr/libexec/pejir-term-tunnel        | 185 ++++++++++++++++
+ 8 files changed, 546 insertions(+)
+ create mode 100644 package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
+ create mode 100755 package/pejir-telegram/root/etc/init.d/pejir-term-tunnel
+ create mode 100755 package/pejir-telegram/root/etc/uci-defaults/53-pejir-term
+ create mode 100755 package/pejir-telegram/root/usr/libexec/pejir-term-tunnel
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
+new file mode 100644
+index 0000000..8d609c2
+--- /dev/null
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
+@@ -0,0 +1,198 @@
++'use strict';
++'require view';
++'require fs';
++'require poll';
++'require ui';
++
++/* Веб-терминал PEJIR01.
++ *
++ * Терминал - это ttyd (штатное приложение LuCI luci-app-ttyd): он
++ * слушает отдельный порт 7681, а штатная страница LuCI показывает его
++ * в iframe. Наш веб-туннель пробрасывает только порт 80 (веб-интерфейс),
++ * поэтому через публичную ссылку такой iframe не открывается.
++ *
++ * Здесь терминал открывается правильно: helper pejir-term-tunnel держит
++ * вторую сессию туннеля на порт ttyd и кладёт публичную ссылку в файл,
++ * который читает эта страница. Ссылка меняется при каждом запуске.
++ *
++ * Вход в терминал: логин root и пароль, сгенерированный при первом
++ * запуске прошивки (страница показывает его). Пароль отдельный от пароля
++ * root, его можно сменить в /etc/config/ttyd.
++ */
++var HELPER = '/usr/libexec/pejir-term-tunnel';
++var URL_FILE = '/tmp/pejir-term-url';
++var PASS_FILE = '/etc/pejir/term/password';
++
++/* Чтение файла с ограничением ожидания: если rpcd не ответил, страница
++ * показывает пустое состояние и продолжает опрос, а не виснет. */
++function readWithTimeout(path, ms) {
++	var timer;
++
++	return Promise.race([
++		fs.read(path).catch(function() { return ''; }),
++		new Promise(function(resolve) {
++			timer = setTimeout(function() { resolve(''); }, ms || 5000);
++		})
++	]).then(function(v) {
++		clearTimeout(timer);
++		return v || '';
++	});
++}
++
++function runHelper(action) {
++	return fs.exec(HELPER, [ action ]).then(function(r) {
++		var out = (r && r.stdout ? r.stdout : '');
++		var err = (r && r.stderr ? r.stderr : '');
++		var code = (r && typeof r.code !== 'undefined') ? r.code : 0;
++
++		return {
++			ok: (code === 0),
++			text: (out ? out : '') + (err ? ((out ? '\n' : '') + err) : '')
++		};
++	}).catch(function(e) {
++		return { ok: false, text: (e && e.message ? e.message : String(e || '')) };
++	});
++}
++
++function setText(id, text) {
++	var el = document.getElementById(id);
++	if (el) el.textContent = text;
++}
++
++/* Состояние страницы: ссылка (если туннель поднят), пароль и поле
++ * терминала. */
++function update() {
++	return Promise.all([
++		readWithTimeout(URL_FILE),
++		readWithTimeout(PASS_FILE)
++	]).then(function(res) {
++		var url = (res[0] || '').trim();
++		var pass = (res[1] || '').trim();
++
++		setText('term-pass', pass || _('not set'));
++
++		var frame = document.getElementById('term-frame');
++		var box = document.getElementById('term-box');
++
++		if (!url) {
++			setText('term-state', _('The terminal tunnel is not running'));
++			setText('term-url', '');
++			if (frame) frame.style.display = 'none';
++			if (box) box.style.display = '';
++			return null;
++		}
++
++		setText('term-state', _('The terminal tunnel is running'));
++		setText('term-url', url);
++		if (box) box.style.display = 'none';
++
++		if (frame) {
++			/* Ссылка меняется при каждом запуске - перезагружаем iframe,
++			* иначе останется старая страница. */
++			if (frame.getAttribute('src') !== url) {
++				frame.setAttribute('src', url);
++			}
++			frame.style.display = '';
++		}
++
++		return null;
++	});
++}
++
++/* Первый опрос - сразу: общий опрос LuCI срабатывает только на
++ * ближайшем кратном тике, иначе данные появлялись бы через полминуты. */
++var attempt = 0;
++
++function startUpdate() {
++	if (!document.getElementById('term-state')) {
++		if (attempt++ < 20)
++			window.setTimeout(startUpdate, 100);
++
++		return;
++	}
++
++	attempt = 0;
++	update();
++}
++
++function action(btn, act, busyText) {
++	btn.disabled = true;
++	setText('term-msg', busyText);
++
++	return runHelper(act).then(function(r) {
++		btn.disabled = false;
++		setText('term-msg', r.ok ? '' : (r.text || _('failed')));
++		return update();
++	});
++}
++
++return view.extend({
++	load: function() {
++		return Promise.resolve([]);
++	},
++
++	render: function() {
++		var startBtn = E('button', {
++			'class': 'cbi-button cbi-button-apply',
++			'id': 'term-start'
++		}, _('Start'));
++
++		var stopBtn = E('button', {
++			'class': 'cbi-button cbi-button-reset',
++			'id': 'term-stop'
++		}, _('Stop'));
++
++		startBtn.addEventListener('click', function() {
++			action(startBtn, 'start', _('Starting the terminal tunnel...'));
++		});
++
++		stopBtn.addEventListener('click', function() {
++			action(stopBtn, 'stop', _('Stopping the terminal tunnel...'));
++		});
++
++		return E([
++			E('h2', _('Terminal (PEJIR01)')),
++			E('div', { 'class': 'cbi-map' }, [
++				E('div', { 'class': 'cbi-section' }, [
++					E('h3', _('Web terminal in the browser')),
++					E('div', { 'class': 'cbi-value' }, [
++						E('div', { 'class': 'cbi-value-title' }, _('State')),
++						E('div', { 'class': 'cbi-value-field' }, [
++							E('div', { 'id': 'term-state' }, '…'),
++							E('div', { 'id': 'term-msg', 'style': 'color:#c00' }, '')
++						])
++					]),
++					E('div', { 'class': 'cbi-value' }, [
++						E('div', { 'class': 'cbi-value-title' }, _('Login')),
++						E('div', { 'class': 'cbi-value-field' }, [
++							E('div', {}, 'root'),
++							E('div', { 'id': 'term-pass' }, '…')
++						])
++					]),
++					E('div', { 'class': 'cbi-value' }, [
++						E('div', { 'class': 'cbi-value-title' }, _('Terminal link')),
++						E('div', { 'class': 'cbi-value-field' }, [
++							E('div', { 'id': 'term-url' }, ''),
++							E('div', { 'style': 'font-size:90%' },
++								_('The link is public: anyone who has it needs the password above.')
++							)
++						])
++					]),
++					E('div', { 'id': 'term-box' }, [
++						E('p', {}, _('The terminal gives full access to the router. Stop the tunnel when you no longer need it.')),
++						E('div', {}, [ startBtn, ' ', stopBtn ])
++					]),
++					E('iframe', {
++						'id': 'term-frame',
++						'src': 'about:blank',
++						'style': 'width:100%; height:520px; border:1px solid #ccc; display:none'
++					})
++				])
++			])
++		]);
++	},
++
++	handleSaveApply: null,
++	handleSave: null,
++	handleReset: null
++});
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index c8c30e0..754bc5e 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -1025,3 +1025,42 @@ msgstr "Налады LTE (PEJIR01)"
+ msgid "Multi-WAN: WAN and LTE (PEJIR01)"
+ msgstr "Multi-WAN: WAN і LTE (PEJIR01)"
+ 
++
++msgid "Terminal (PEJIR01)"
++msgstr "Тэрмінал (PEJIR01)"
++
++msgid "Web terminal in the browser"
++msgstr "Вэб-тэрмінал у браўзеры"
++
++msgid "The terminal tunnel is not running"
++msgstr "Туннель тэрмінала не запушчаны"
++
++msgid "The terminal tunnel is running"
++msgstr "Туннель тэрмінала запушчаны"
++
++msgid "Login"
++msgstr "Логін"
++
++msgid "Terminal link"
++msgstr "Спасылка на тэрмінал"
++
++msgid "The link is public: anyone who has it needs the password above."
++msgstr "Спасылка публічная: таму, хто яе атрымае, патрэбны пароль вышэй."
++
++msgid "The terminal gives full access to the router. Stop the tunnel when you no longer need it."
++msgstr "Тэрмінал дае поўны доступ да маршрутызатара. Спыняйце туннель, калі ён не патрэбны."
++
++msgid "Start"
++msgstr "Запусціць"
++
++msgid "Stop"
++msgstr "Спыніць"
++
++msgid "Starting the terminal tunnel..."
++msgstr "Запускаем туннель тэрмінала..."
++
++msgid "Stopping the terminal tunnel..."
++msgstr "Спыняем туннель тэрмінала..."
++
++msgid "failed"
++msgstr "памылка"
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 55165d8..73cd644 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -717,3 +717,42 @@ msgstr "Настройки LTE (PEJIR01)"
+ msgid "Multi-WAN: WAN and LTE (PEJIR01)"
+ msgstr "Multi-WAN: WAN и LTE (PEJIR01)"
+ 
++
++msgid "Terminal (PEJIR01)"
++msgstr "Терминал (PEJIR01)"
++
++msgid "Web terminal in the browser"
++msgstr "Веб-терминал в браузере"
++
++msgid "The terminal tunnel is not running"
++msgstr "Туннель терминала не запущен"
++
++msgid "The terminal tunnel is running"
++msgstr "Туннель терминала запущен"
++
++msgid "Login"
++msgstr "Логин"
++
++msgid "Terminal link"
++msgstr "Ссылка на терминал"
++
++msgid "The link is public: anyone who has it needs the password above."
++msgstr "Ссылка публичная: тому, кто её получит, нужен пароль выше."
++
++msgid "The terminal gives full access to the router. Stop the tunnel when you no longer need it."
++msgstr "Терминал даёт полный доступ к роутеру. Останавливайте туннель, когда он не нужен."
++
++msgid "Start"
++msgstr "Запустить"
++
++msgid "Stop"
++msgstr "Остановить"
++
++msgid "Starting the terminal tunnel..."
++msgstr "Запускаем туннель терминала..."
++
++msgid "Stopping the terminal tunnel..."
++msgstr "Останавливаем туннель терминала..."
++
++msgid "failed"
++msgstr "ошибка"
+diff --git a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+index 1413f2c..ee2f21f 100644
+--- a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+@@ -100,5 +100,18 @@
+ 				"luci-app-perenio"
+ 			]
+ 		}
++	},
++	"admin/status/perenio-term": {
++		"title": "Terminal (PEJIR01)",
++		"order": 73,
++		"action": {
++			"type": "view",
++			"path": "perenio/term"
++		},
++		"depends": {
++			"acl": [
++				"luci-app-perenio"
++			]
++		}
+ 	}
+ }
+diff --git a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+index bea90a3..9308a4d 100644
+--- a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+@@ -9,6 +9,9 @@
+ 				"/etc/config/idata": [
+ 					"read"
+ 				],
++				"/etc/pejir/term/password": [
++					"read"
++				],
+ 				"/etc/smsd.conf": [
+ 					"read"
+ 				],
+@@ -33,6 +36,9 @@
+ 				"/tmp/pejir-sms-badge": [
+ 					"read"
+ 				],
++				"/tmp/pejir-term-url": [
++					"read"
++				],
+ 				"/tmp/spool/sms/failed": [
+ 					"list"
+ 				],
+@@ -189,6 +195,15 @@
+ 				"/usr/libexec/pejir-tg": [
+ 					"exec"
+ 				],
++				"/usr/libexec/pejir-term-tunnel": [
++					"exec"
++				],
++				"/usr/libexec/pejir-term-tunnel start": [
++					"exec"
++				],
++				"/usr/libexec/pejir-term-tunnel stop": [
++					"exec"
++				],
+ 				"/usr/libexec/pejir-ussd": [
+ 					"exec"
+ 				],
+diff --git a/package/pejir-telegram/root/etc/init.d/pejir-term-tunnel b/package/pejir-telegram/root/etc/init.d/pejir-term-tunnel
+new file mode 100755
+index 0000000..7bd7d0a
+--- /dev/null
++++ b/package/pejir-telegram/root/etc/init.d/pejir-term-tunnel
+@@ -0,0 +1,21 @@
++#!/bin/sh /etc/rc.common
++# Надзиратель веб-терминала: держит вторую сессию туннеля (порт ttyd).
++#
++# Служба живёт только пока её запустили со страницы терминала или
++# командой /usr/libexec/pejir-term-tunnel start. При остановке сессия
++# закрывается, а публичная ссылка удаляется.
++
++START=97
++STOP=10
++USE_PROCD=1
++
++NAME=pejir-term-tunnel
++PROG=/usr/libexec/pejir-term-tunnel
++
++start_service() {
++	procd_open_instance
++	procd_set_param command "$PROG" daemon
++	procd_set_param stdout 1
++	procd_set_param stderr 1
++	procd_close_instance
++}
+diff --git a/package/pejir-telegram/root/etc/uci-defaults/53-pejir-term b/package/pejir-telegram/root/etc/uci-defaults/53-pejir-term
+new file mode 100755
+index 0000000..5bd39f7
+--- /dev/null
++++ b/package/pejir-telegram/root/etc/uci-defaults/53-pejir-term
+@@ -0,0 +1,36 @@
++#!/bin/sh
++# Веб-терминал PEJIR01: готовим ttyd (штатный терминал LuCI).
++#
++# 1) Случайный пароль для входа в терминал (HTTP-авторизация ttyd).
++#    Он отдельный от пароля root: пароль терминала можно сменить или
++#    отозвать, не трогая пароль администратора.
++# 2) Конфиг ttyd: порт 7681, только интерфейс lan, команда /bin/sh -l.
++#    Слушать только lan - порт не должен светиться в WAN.
++# 3) Пароль кладём отдельным файлом: страница терминала показывает его
++#    пользователю, иначе после смены пароля его не узнать.
++
++TERM_PASS_FILE=/etc/pejir/term/password
++
++mkdir -p /etc/pejir/term
++chmod 700 /etc/pejir/term
++
++if [ ! -s "$TERM_PASS_FILE" ]; then
++	pw="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-16)"
++	[ -n "$pw" ] || pw="pejir$(date +%s)"
++	printf '%s\n' "$pw" > "$TERM_PASS_FILE"
++	chmod 600 "$TERM_PASS_FILE"
++fi
++
++pw="$(cat "$TERM_PASS_FILE" 2>/dev/null)"
++
++uci -q delete ttyd.ttyd >/dev/null 2>&1
++uci set ttyd.ttyd='ttyd'
++uci set ttyd.ttyd.enable='1'
++uci set ttyd.ttyd.port='7681'
++uci set ttyd.ttyd.interface='@lan'
++uci set ttyd.ttyd.command='/bin/sh -l'
++uci set ttyd.ttyd.credential="root:$pw"
++uci commit ttyd
++
++/etc/init.d/ttyd enable >/dev/null 2>&1
++/etc/init.d/ttyd restart >/dev/null 2>&1
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-term-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-term-tunnel
+new file mode 100755
+index 0000000..4dd7721
+--- /dev/null
++++ b/package/pejir-telegram/root/usr/libexec/pejir-term-tunnel
+@@ -0,0 +1,185 @@
++#!/bin/sh
++# Веб-терминал PEJIR01: вторая сессия внешнего туннеля.
++#
++# Зачем. Штатный терминал LuCI (luci-app-ttyd) показывает ttyd в iframe
++# на ОТДЕЛЬНОМ порту (7681). Наш веб-туннель пробрасывает только порт 80
++# (веб-интерфейс), поэтому через публичную ссылку iframe не открывается:
++# терминал есть, но он "не настроен или не работает".
++#
++# Этот helper поднимает ВТОРУЮ сессию того же туннеля - уже на порт ttyd -
++# и кладёт публичную ссылку в файл, который читает страница терминала.
++# Сессия живёт, пока её не остановили (кнопка в LuCI или /usr/libexec/pejir-term-tunnel stop).
++#
++# Подкоманды:
++#   start   поднять туннель терминала и напечатать состояние;
++#   stop    остановить;
++#   status  состояние ("running <ссылка>" или "stopped");
++#   url     напечатать только ссылку;
++#   daemon  надзиратель (его запускает init-скрипт).
++#
++# Пути переопределяются переменными окружения - только для тестов.
++
++set -u
++
++TERM_DIR="${PEJIR_TERM_DIR:-/etc/pejir/term}"
++URL_FILE="${PEJIR_TERM_URL_FILE:-/tmp/pejir-term-url}"
++STATE="${PEJIR_TERM_STATE:-$TERM_DIR/state}"
++LOG="${PEJIR_TERM_LOG:-$TERM_DIR/log}"
++KEY="${PEJIR_TUN_KEY:-/etc/pejir/tunnel/id_dropbear}"
++DBCLIENT="${PEJIR_TUN_DBCLIENT:-dbclient}"
++KEYGEN="${PEJIR_TUN_KEYGEN:-dropbearkey}"
++INIT="${PEJIR_TERM_INIT:-/etc/init.d/pejir-term-tunnel}"
++# Порт ttyd на роутере.
++TTYD_PORT="${PEJIR_TERM_PORT:-7681}"
++# Адрес, на который пробрасываем порт ttyd. По умолчанию - адрес lan:
++# ttyd слушает только lan (option interface '@lan'), и до 127.0.0.1 он
++# не дотянется, а до lan-адреса - дотянется.
++LAN_IP="${PEJIR_TERM_LAN_IP:-}"
++# Сколько ждём ссылку от сервиса, секунд.
++WAIT_URL="${PEJIR_TERM_WAIT:-30}"
++DBOPTS="-o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=3"
++
++log() {
++	printf '%s\n' "$*" >> "$LOG" 2>/dev/null || true;
++}
++
++# Адрес lan для проброса порта ttyd.
++lan_addr() {
++	if [ -n "$LAN_IP" ]; then printf '%s\n' "$LAN_IP"; return 0; fi
++	_ip="$(uci -q get network.lan.ipaddr 2>/dev/null)"
++	case "$_ip" in ''|*[!0-9.]*) _ip="127.0.0.1" ;; esac
++	printf '%s\n' "$_ip"
++}
++
++# Разбор ответа сервиса: печатает публичную https-ссылку.
++# В ответе pinggy несколько ссылок (панель, документация) - нужна та,
++# что ведёт на наш локальный порт.
++parse_web_banner() {
++	_f="${1:-}"
++	[ -f "$_f" ] || return 1
++	_u="$(sed -n 's|.*\(https://[a-z0-9.-]*\.free\.pinggy\.net\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++	[ -n "$_u" ] || _u="$(sed -n 's|.*\(https://[a-z0-9.-]*pinggy-free\.link\).*|\1|p' "$_f" 2>/dev/null | head -1)"
++	[ -n "$_u" ] || return 1
++	printf '%s\n' "$_u"
++	return 0
++}
++
++# Ключ для внешней сессии. Тот же, что и у основного туннеля: он уже
++# создан, если туннелем пользовались; иначе создаём свой.
++keygen() {
++	[ -f "$KEY" ] && return 0
++	mkdir -p "$(dirname "$KEY")" 2>/dev/null
++	chmod 700 "$(dirname "$KEY")" 2>/dev/null
++	"$KEYGEN" -t ed25519 -s 256 -f "$KEY" >/dev/null 2>&1 || \
++		"$KEYGEN" -t rsa -s 2048 -f "$KEY" >/dev/null 2>&1 || return 1
++	chmod 600 "$KEY" 2>/dev/null
++	return 0
++}
++
++state_write() {
++	mkdir -p "$(dirname "$STATE")" 2>/dev/null
++	{
++		echo "url=$1"
++		echo "port=$TTYD_PORT"
++		echo "since=$(date +%s)"
++	} > "$STATE" 2>/dev/null
++}
++
++state_clear() {
++	rm -f "$STATE" "$URL_FILE" 2>/dev/null
++}
++
++# Остановка по сигналу: убиваем сессию и убираем ссылку, чтобы страница
++# сразу показала "не запущено".
++CHILD=""
++term_stop() {
++	[ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null
++	state_clear
++	exit 0
++}
++
++daemon() {
++	mkdir -p "$TERM_DIR" 2>/dev/null
++	if ! keygen; then
++		log "терминал: не удалось создать ключ"
++		exit 1
++	fi
++	trap term_stop INT TERM
++
++	while :; do
++		_lan="$(lan_addr)"
++		_out="$TERM_DIR/out"
++		: > "$_out" 2>/dev/null
++		# Явный удалённый порт: сервисы не принимают запрос "дай любой" (0).
++		_rport=$(( 20000 + ($$ % 20000) ))
++		log "терминал: подключаюсь к free@a.pinggy.io:443 (порт $TTYD_PORT через $_lan)"
++		"$DBCLIENT" -y $DBOPTS -i "$KEY" -T -p 443 \
++			-R "$_rport:$_lan:$TTYD_PORT" "free@a.pinggy.io" >> "$_out" 2>&1 &
++		CHILD=$!
++		printf '%s\n' "$CHILD" > "$TERM_DIR/dbclient.pid" 2>/dev/null
++
++		_i=0
++		_url=""
++		while [ "$_i" -lt "$WAIT_URL" ]; do
++			_url="$(parse_web_banner "$_out" 2>/dev/null)"
++			[ -n "$_url" ] && break
++			kill -0 "$CHILD" 2>/dev/null || break
++			sleep 1
++			_i=$((_i + 1))
++		done
++
++		if [ -n "$_url" ]; then
++			state_write "$_url"
++			printf '%s\n' "$_url" > "$URL_FILE" 2>/dev/null
++			log "терминал: ссылка $_url"
++		else
++			log "терминал: сервис не дал ссылку"
++		fi
++
++		wait "$CHILD" 2>/dev/null
++		CHILD=""
++		state_clear
++		log "терминал: сессия завершилась, перезапускаю"
++		sleep 5
++	done
++}
++
++status() {
++	_u="$(cat "$URL_FILE" 2>/dev/null)"
++	if [ -n "$_u" ]; then
++		printf 'running %s\n' "$_u"
++	else
++		printf 'stopped\n'
++	fi
++}
++
++start() {
++	"$INIT" start >/dev/null 2>&1
++	_i=0
++	while [ "$_i" -lt "$WAIT_URL" ]; do
++		[ -s "$URL_FILE" ] && break
++		sleep 1
++		_i=$((_i + 1))
++	done
++	status
++}
++
++stop() {
++	"$INIT" stop >/dev/null 2>&1
++	sleep 1
++	rm -f "$URL_FILE" 2>/dev/null
++	status
++}
++
++case "${1:-status}" in
++start) start ;;
++stop) stop ;;
++status) status ;;
++url) cat "$URL_FILE" 2>/dev/null ;;
++daemon) daemon ;;
++keygen) keygen && echo ok || echo fail ;;
++*)
++	echo "неизвестная подкоманда: $1" >&2
++	exit 1
++	;;
++esac
+-- 
+2.39.5
+
