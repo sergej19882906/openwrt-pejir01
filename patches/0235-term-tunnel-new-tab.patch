@@ -1,0 +1,144 @@
+From d74c546114c6cdc8dc1467e17c1e437f43b1130c Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Thu, 24 Dec 2026 09:16:16 GMT
+Subject: =?utf-8?b?dGVybS10dW5uZWw6INGC0LXRgNC80LjQvdCw0Lsg0L7RgtC60YDRi9Cy0LDQtdGC?=
+ =?utf-8?b?0YHRjyDQsiDQvdC+0LLQvtC5INCy0LrQu9Cw0LTQutC1?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+ttyd 1.7.7 отдаёт заголовки x-frame-options: deny и
+content-security-policy с frame-ancestors 'none'. Браузер поэтому
+не рисует ttyd внутри iframe нашей страницы LuCI: в окне терминала
+остаётся пустое место со значком сломанной картинки. Сам туннель при
+этом исправен - публичная ссылка отвечает 200 OK.
+
+Отдельная вкладка такому ограничению не подвержена, поэтому страница
+теперь не встраивает терминал, а даёт кнопку "открыть в новой вкладке"
+(href берётся из файла туннеля, target=_blank) и пояснение, почему так.
+---
+ .../resources/view/perenio/term.js            | 44 +++++++++++++------
+ .../po/be/luci-app-perenio.po                 |  6 +++
+ .../po/ru/luci-app-perenio.po                 |  6 +++
+ 3 files changed, 43 insertions(+), 13 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
+index bd7404a..f9b9f4e 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
+@@ -15,6 +15,13 @@
+  * вторую сессию туннеля на порт ttyd и кладёт публичную ссылку в файл,
+  * который читает эта страница. Ссылка меняется при каждом запуске.
+  *
++ * Терминал открывается в НОВОЙ ВКЛАДКЕ, а не внутри страницы: ttyd
++ * 1.7.7 шлёт заголовки x-frame-options: deny и content-security-policy с
++ * frame-ancestors 'none'. В iframe (то есть внутри нашей страницы LuCI)
++ * браузер такой ответ не рисует - остаётся пустое место со значком
++ * сломанной картинки. Отдельная вкладка такому ограничению не
++ * подвержена, поэтому ссылка открывается кнопкой.
++ *
+  * Вход в терминал: логин root и пароль, сгенерированный при первом
+  * запуске прошивки (страница показывает его). Пароль отдельный от пароля
+  * root, его можно сменить в /etc/config/ttyd.
+@@ -71,13 +78,14 @@ function update() {
+ 
+ 		setText('term-pass', pass || _('not set'));
+ 
+-		var frame = document.getElementById('term-frame');
++		var link = document.getElementById('term-link');
++		var openBox = document.getElementById('term-open');
+ 		var box = document.getElementById('term-box');
+ 
+ 		if (!url) {
+ 			setText('term-state', _('The terminal tunnel is not running'));
+ 			setText('term-url', '');
+-			if (frame) frame.style.display = 'none';
++			if (openBox) openBox.style.display = 'none';
+ 			if (box) box.style.display = '';
+ 			return null;
+ 		}
+@@ -86,14 +94,17 @@ function update() {
+ 		setText('term-url', url);
+ 		if (box) box.style.display = 'none';
+ 
+-		if (frame) {
+-			/* Ссылка меняется при каждом запуске - перезагружаем iframe,
+-			* иначе останется старая страница. */
+-			if (frame.getAttribute('src') !== url) {
+-				frame.setAttribute('src', url);
++		/* Ссылка меняется при каждом запуске - обновляем и её, иначе
++		* останется старая ссылка. Терминал открывается в НОВОЙ вкладке:
++		* ttyd 1.7.7 шлёт x-frame-options: deny и frame-ancestors 'none',
++		* поэтому в iframe (то есть внутри нашей страницы) он не грузится. */
++		if (link) {
++			if (link.getAttribute('href') !== url) {
++				link.setAttribute('href', url);
+ 			}
+-			frame.style.display = '';
++			link.style.display = '';
+ 		}
++		if (openBox) openBox.style.display = '';
+ 
+ 		return null;
+ 	});
+@@ -182,11 +193,18 @@ return view.extend({
+ 						E('p', {}, _('The terminal gives full access to the router. Stop the tunnel when you no longer need it.')),
+ 						E('div', {}, [ startBtn, ' ', stopBtn ])
+ 					]),
+-					E('iframe', {
+-						'id': 'term-frame',
+-						'src': 'about:blank',
+-						'style': 'width:100%; height:520px; border:1px solid #ccc; display:none'
+-					})
++					E('div', { 'id': 'term-open', 'style': 'display:none' }, [
++						E('a', {
++							id': 'term-link',
++							'href': '#',
++							'target': '_blank',
++							'rel': 'noopener',
++							'class': 'cbi-button cbi-button-apply'
++					}, _('Open the terminal in a new tab')),
++						E('div', { 'style': 'font-size:90%; margin-top:8px' },
++						_('The terminal opens in a new tab: ttyd does not allow embedding it into another page.')
++						)
++					])
+ 				])
+ 			])
+ 		]);
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index cfd15f8..45045f5 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -1053,6 +1053,12 @@ msgstr "Тэрмінал дае поўны доступ да маршрутыз
+ msgid "Start tunnel"
+ msgstr "Запусціць"
+ 
++msgid "Open the terminal in a new tab"
++msgstr "Адкрыць тэрмінал у новым акне"
++
++msgid "The terminal opens in a new tab: ttyd does not allow embedding it into another page."
++msgstr "Тэрмінал адкрываецца ў новым акне: ttyd не даеў убудаваць яго ў іншую старонку."
++
+ msgid "Stop tunnel"
+ msgstr "Спыніць"
+ 
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 84fca41..76edd2d 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -745,6 +745,12 @@ msgstr "Терминал даёт полный доступ к роутеру. 
+ msgid "Start tunnel"
+ msgstr "Запустить"
+ 
++msgid "Open the terminal in a new tab"
++msgstr "Открыть терминал в новой вкладке"
++
++msgid "The terminal opens in a new tab: ttyd does not allow embedding it into another page."
++msgstr "Терминал открывается в новой вкладке: ttyd не позволяет встраивать его в другую страницу."
++
+ msgid "Stop tunnel"
+ msgstr "Остановить"
+ 
+-- 
+2.39.5
+
