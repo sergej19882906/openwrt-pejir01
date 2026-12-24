@@ -1,0 +1,161 @@
+From 68a9c997492ab18fd5edc3b895e7dc771e7edbdf Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Thu, 24 Dec 2026 07:20:40 GMT
+Subject: =?utf-8?b?dGVybS10dW5uZWw6INGE0LDQudC70Ysg0YLQtdGA0LzQuNC90LDQu9CwINCyINC+?=
+ =?utf-8?b?0LHRgNCw0LcsIG1zZ2lkINCx0LXQtyDQutC+0L3RhNC70LjQutGC0L7Qsg==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Два дефекта, найденные при сборке 25.12.7-pejir01.104:
+
+1. У пакета pejir-telegram свой блок install: каталог root/ копируется
+   поимённо. Файлы веб-терминала (helper pejir-term-tunnel, init-скрипт
+   pejir-term-tunnel, uci-defaults 53-pejir-term) в него не попали, и в
+   образ уехали только страница LuCI и сам ttyd. Без helper'а и
+   uci-defaults страница терминала не работает: нет ни туннеля, ни
+   пароля, ни настройки ttyd. Добавляем три строки install.
+
+2. Наши msgid "Start" и "Mode" совпадают с msgid базового каталога
+   LuCI, но переведены иначе ("Запустить" против "Старт", "Режим
+   работы" против "Режим"). Каталоги приложения и базовый каталог
+   LuCI пересекаются, перевод для своей страницы становится
+   неоднозначным. Разводим их: "Start tunnel", "Stop tunnel",
+   "Operation mode".
+---
+ .../htdocs/luci-static/resources/view/perenio/led.js        | 2 +-
+ .../htdocs/luci-static/resources/view/perenio/mwan.js       | 6 +++---
+ .../htdocs/luci-static/resources/view/perenio/term.js       | 4 ++--
+ package/luci-app-perenio/po/be/luci-app-perenio.po          | 6 +++---
+ package/luci-app-perenio/po/ru/luci-app-perenio.po          | 6 +++---
+ package/pejir-telegram/Makefile                             | 3 +++
+ 6 files changed, 15 insertions(+), 12 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/led.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/led.js
+index 003e657..e64046d 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/led.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/led.js
+@@ -159,7 +159,7 @@ return view.extend({
+ 					E('td', { 'class': 'td th' }, _('Indicator')),
+ 					E('td', { 'class': 'td th' }, _('Color')),
+ 					E('td', { 'class': 'td th' }, _('Blink mode')),
+-					E('td', { 'class': 'td th' }, _('Mode'))
++					E('td', { 'class': 'td th' }, _('Operation mode'))
+ 				])
+ 			].concat(rows)),
+ 			E('div', { 'class': 'cbi-value' }, [
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js
+index cdf6107..7405819 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js
+@@ -162,11 +162,11 @@ return view.extend({
+ 		var body = E('div', { 'class': 'pejir-mwan' }, [
+ 			E('h2', {}, _('Multi-WAN: WAN and LTE (PEJIR01)')),
+ 			E('div', { 'class': 'cbi-map' }, [
+-				E('h3', {}, _('Mode')),
++				E('h3', {}, _('Operation mode')),
+ 				E('div', { 'class': 'cbi-section' }, [
+ 					field('mwan-enabled', _('Enabled'), enabledBox,
+ 						_('The module is disabled by default. While it is off it does not change the routing at all.')),
+-					field('mwan-mode', _('Mode'), modeSel),
++					field('mwan-mode', _('Operation mode'), modeSel),
+ 					field('mwan-weight', _('Share of new connections via WAN'), weightSel,
+ 						_('Used in the balance mode only.')),
+ 					field('mwan-wan-iface', _('WAN interface (network section)'), wanIface),
+@@ -186,7 +186,7 @@ return view.extend({
+ 				E('h3', {}, _('State')),
+ 				E('div', { 'class': 'cbi-section' }, [
+ 					E('table', { 'class': 'table' }, [
+-						statusRow(_('Mode'), 'mwan-st-mode'),
++						statusRow(_('Operation mode'), 'mwan-st-mode'),
+ 						statusRow(_('Enabled'), 'mwan-st-enabled'),
+ 						statusRow(_('Daemon'), 'mwan-st-daemon'),
+ 						statusRow(_('WAN'), 'mwan-st-wan'),
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
+index 8d609c2..bd7404a 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
+@@ -135,12 +135,12 @@ return view.extend({
+ 		var startBtn = E('button', {
+ 			'class': 'cbi-button cbi-button-apply',
+ 			'id': 'term-start'
+-		}, _('Start'));
++		}, _('Start tunnel'));
+ 
+ 		var stopBtn = E('button', {
+ 			'class': 'cbi-button cbi-button-reset',
+ 			'id': 'term-stop'
+-		}, _('Stop'));
++		}, _('Stop tunnel'));
+ 
+ 		startBtn.addEventListener('click', function() {
+ 			action(startBtn, 'start', _('Starting the terminal tunnel...'));
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index 754bc5e..cfd15f8 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -408,7 +408,7 @@ msgstr "Колер"
+ msgid "Blink mode"
+ msgstr "Рэжым мігцення"
+ 
+-msgid "Mode"
++msgid "Operation mode"
+ msgstr "Рэжым працы"
+ 
+ msgid "Apply all"
+@@ -1050,10 +1050,10 @@ msgstr "Спасылка публічная: таму, хто яе атрыма
+ msgid "The terminal gives full access to the router. Stop the tunnel when you no longer need it."
+ msgstr "Тэрмінал дае поўны доступ да маршрутызатара. Спыняйце туннель, калі ён не патрэбны."
+ 
+-msgid "Start"
++msgid "Start tunnel"
+ msgstr "Запусціць"
+ 
+-msgid "Stop"
++msgid "Stop tunnel"
+ msgstr "Спыніць"
+ 
+ msgid "Starting the terminal tunnel..."
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 73cd644..84fca41 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -292,7 +292,7 @@ msgid "Color"
+ msgstr "Цвет"
+ msgid "Blink mode"
+ msgstr "Режим мигания"
+-msgid "Mode"
++msgid "Operation mode"
+ msgstr "Режим работы"
+ msgid "Apply all"
+ msgstr "Применить всё"
+@@ -742,10 +742,10 @@ msgstr "Ссылка публичная: тому, кто её получит, 
+ msgid "The terminal gives full access to the router. Stop the tunnel when you no longer need it."
+ msgstr "Терминал даёт полный доступ к роутеру. Останавливайте туннель, когда он не нужен."
+ 
+-msgid "Start"
++msgid "Start tunnel"
+ msgstr "Запустить"
+ 
+-msgid "Stop"
++msgid "Stop tunnel"
+ msgstr "Остановить"
+ 
+ msgid "Starting the terminal tunnel..."
+diff --git a/package/pejir-telegram/Makefile b/package/pejir-telegram/Makefile
+index a103e8c..b58d875 100644
+--- a/package/pejir-telegram/Makefile
++++ b/package/pejir-telegram/Makefile
+@@ -45,6 +45,9 @@ define Package/pejir-telegram/install
+ 	$(INSTALL_BIN) ./root/etc/uci-defaults/49-pejir-tg-events $(1)/etc/uci-defaults/49-pejir-tg-events
+ 	$(INSTALL_BIN) ./root/etc/uci-defaults/50-pejir-tunnel-clean $(1)/etc/uci-defaults/50-pejir-tunnel-clean
+ 	$(INSTALL_BIN) ./root/etc/uci-defaults/51-pejir-tunnel-webport $(1)/etc/uci-defaults/51-pejir-tunnel-webport
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-term-tunnel $(1)/usr/libexec/pejir-term-tunnel
++	$(INSTALL_BIN) ./root/etc/init.d/pejir-term-tunnel $(1)/etc/init.d/pejir-term-tunnel
++	$(INSTALL_BIN) ./root/etc/uci-defaults/53-pejir-term $(1)/etc/uci-defaults/53-pejir-term
+ 	$(INSTALL_DIR) $(1)/etc/config
+ 	$(INSTALL_CONF) ./root/etc/config/pejir_telegram $(1)/etc/config/pejir_telegram
+ 	$(INSTALL_CONF) ./root/etc/config/pejir_tunnel $(1)/etc/config/pejir_tunnel
+-- 
+2.39.5
+
