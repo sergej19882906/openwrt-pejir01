@@ -1,0 +1,171 @@
+From 164f70afdf7025ef7a8bcf4172fd77705462ef62 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Thu, 24 Dec 2026 13:39:26 GMT
+Subject: =?utf-8?b?cGVqaXItdGc6INC60L7QvNCw0L3QtNCwIC90ZXJtaW5hbCAtINGB0YHRi9C70LrQ?=
+ =?utf-8?b?sCDQvdCwINCy0LXQsS3RgtC10YDQvNC40L3QsNC7INCyINGH0LDRgg==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Бот умеет прислать в Telegram ссылку на веб-терминал и пароль к нему:
+/terminal поднимает вторую сессию туннеля (если она не поднята) и
+присылает ссылку, /terminal stop останавливает её. Если туннель поднялся
+позже запроса, ссылку досылает цикл моста (term-report).
+
+Ссылка публичная, поэтому команда требует защитный код, как остальные
+опасные команды: тот, кто получил ссылку и пароль, попадает в терминал
+роутера. Пароль уходит в тот же чат, куда бот принимает команды.
+---
+ .../pejir-telegram/root/usr/libexec/pejir-tg  | 87 ++++++++++++++++++-
+ 1 file changed, 86 insertions(+), 1 deletion(-)
+
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-tg b/package/pejir-telegram/root/usr/libexec/pejir-tg
+index bf7460c..1b288df 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-tg
++++ b/package/pejir-telegram/root/usr/libexec/pejir-tg
+@@ -50,6 +50,11 @@ SEND_BIN="${PEJIR_TG_SEND:-/usr/libexec/pejir-tg-send}"
+ EVENTS_BIN="${PEJIR_TG_EVENTS:-/usr/libexec/pejir-tg-events}"
+ # Хелпер SSH-туннеля: поднимает туннель наружу и отдаёт его параметры.
+ TUNNEL_BIN="${PEJIR_TUN_BIN:-/usr/libexec/pejir-tunnel}"
++# Веб-терминал: helper второй сессии туннеля, файл со ссылкой и файл
++# с паролем терминала.
++TERM_BIN="${PEJIR_TERM_BIN:-/usr/libexec/pejir-term-tunnel}"
++TERM_URL_FILE="${PEJIR_TERM_URL_FILE:-/tmp/pejir-term-url}"
++TERM_PASS_FILE="${PEJIR_TERM_PASS_FILE:-/etc/pejir/term/password}"
+ # Хелпер оформления сообщений (HTML): экранирование, карточки, заголовки.
+ FMT_BIN="${PEJIR_TG_FMT:-/usr/libexec/pejir-tg-fmt}"
+ # Хелпер обновления прошивки: проверка, установка, бэкап настроек.
+@@ -724,6 +729,8 @@ PEJIR_HELP_EOF
+ /restore saved <код>|настройки из копии на флешке
+ /restore file <код>|настройки из присланного файла
+ /tunnel start|status|stop|web|key|SSH-туннель наружу
++/terminal|веб-терминал: ссылка и пароль (поднимает туннель)
++/terminal stop|остановить туннель веб-терминала
+ /web <url> <код>|прислать страницу
+ /reboot <код>|перезагрузить роутер
+ /chatid|ID этого чата
+@@ -840,6 +847,23 @@ device_card() {
+ 	} | fmt_card "📊 Роутер PEJIR01"
+ }
+ # Выполнить команду из чата. $1 - текст команды, $2 - chat id.
++# Прислать в чат ссылку на веб-терминал (и пароль к нему).
++#
++# Ссылка публичная: тот, кто её получил и знает пароль, попадает в
++# терминал роутера. Поэтому команда требует защитный код, а пароль
++# уходит только в настроенный чат - тот же, куда бот принимает команды.
++term_send_link() {
++	_url="$(cat "$TERM_URL_FILE" 2>/dev/null | head -1)"
++	[ -n "$_url" ] || return 1
++	_pass="$(cat "$TERM_PASS_FILE" 2>/dev/null | head -1)"
++	tg_send "Веб-терминал роутера: ${_url}"
++	tg_send "Логин: root"
++	[ -n "$_pass" ] && tg_send "Пароль: ${_pass}"
++	tg_send "Ссылка публичная: тот, кто её получил и знает пароль, попадёт в терминал. Остановить: /terminal stop <код>."
++	rm -f "$STATE_DIR/tg-term-wanted" 2>/dev/null
++	return 0
++}
++
+ exec_command() {
+ 	_cmd="$1"
+ 	_chat="$2"
+@@ -854,7 +878,7 @@ exec_command() {
+ 	/*) ;;
+ 	*)
+ 		case "${_cmd%% *}" in
+-		tunnel|device|status|help|start|chatid|signal|uptime|battery|sms|wifi|lte|file|web|mwan|extroot|disk|net|modem|ping|traceroute|dns|log|backup|ota|reset|restore|reboot)
++		tunnel|terminal|term|device|status|help|start|chatid|signal|uptime|battery|sms|wifi|lte|file|web|mwan|extroot|disk|net|modem|ping|traceroute|dns|log|backup|ota|reset|restore|reboot)
+ 			_cmd="/$_cmd"
+ 			;;
+ 		esac
+@@ -1055,6 +1079,55 @@ exec_command() {
+ 			tg_send "Нет помощника отправки SMS"
+ 		fi
+ 		;;
++	/terminal*)
++		if [ "$(cfg commands)" != "1" ]; then
++			tg_send "Команды выключены - включите их на странице SMS."
++			return 0
++		fi
++		# Команда выдаёт ссылку на терминал роутера (вход - root с паролем),
++		# поэтому защитный код обязателен - как и у остальных опасных команд.
++		if ! protect_ok "$_cmd"; then
++			tg_send "Нужен защитный код (последнее слово команды)."
++			return 0
++		fi
++		_cmd="$(strip_protect "$_cmd")"
++		_rest="${_cmd#* }"
++		[ "$_rest" = "$_cmd" ] && _rest=""
++		_sub="${_rest%% *}"
++		case "$_sub" in
++		stop)
++			_out="$(run_locked_may_retry timeout 60 "$TERM_BIN" stop 2>&1)"
++			_rc=$?
++			if [ "$_rc" -eq 75 ]; then
++				tg_send "Мост занят другой операцией - команда будет повторена."
++				return 75
++			fi
++			rm -f "$STATE_DIR/tg-term-wanted" 2>/dev/null
++			if [ "$_rc" -ne 0 ] && [ -z "$_out" ]; then
++				tg_send "Не удалось остановить туннель терминала (команда не ответила)."
++			else
++				tg_send "${_out:-туннель терминала остановлен}"
++			fi
++			;;
++		*)
++			# Ссылка уже есть - отправляем её сразу.
++			if [ -n "$(cat "$TERM_URL_FILE" 2>/dev/null | head -1)" ]; then
++				term_send_link
++			else
++				# Туннеля нет: поднимаем его в фоне (ждать порт здесь нельзя -
++				# цикл моста однопоточный), а ссылку пришлёт цикл моста,
++				# как только она появится.
++				if spawn_bg timeout 300 "$TERM_BIN" start >"${TMPDIR:-/tmp}/pejir-term-start.log" 2>&1 8>&-; then
++					mkdir -p "$STATE_DIR" 2>/dev/null
++					: > "$STATE_DIR/tg-term-wanted" 2>/dev/null
++					tg_send "Поднимаю туннель веб-терминала. Ссылку пришлю через несколько секунд."
++				else
++					tg_send "Туннель веб-терминала уже поднимается - подождите немного и повторите."
++				fi
++			fi
++			;;
++		esac
++		;;
+ 	/tunnel*)
+ 		if [ "$(cfg commands)" != "1" ]; then
+ 			tg_send "Команды выключены - включите их на странице SMS."
+@@ -1544,6 +1617,16 @@ cmd_ota_report() {
+ 		;;
+ 	esac
+ }
++# Ссылка на веб-терминал: присылается, когда пользователь попросил
++# /terminal, а туннель поднялся уже после запроса.
++cmd_term_report() {
++	[ -x "$TERM_BIN" ] || return 0
++	[ -f "$STATE_DIR/tg-term-wanted" ] || return 0
++	_url="$(cat "$TERM_URL_FILE" 2>/dev/null | head -1)"
++	[ -n "$_url" ] || return 0
++	term_send_link
++}
++
+ cmd_tunnel_report() {
+ 	[ -x "$TUNNEL_BIN" ] || return 0
+ 
+@@ -1698,6 +1781,7 @@ cmd_step() {
+ 	timeout 100 "$0" commands >/dev/null 2>&1
+ 	timeout 30 "$0" events >/dev/null 2>&1
+ 	timeout 30 "$0" tunnel-report >/dev/null 2>&1
++	timeout 20 "$0" term-report >/dev/null 2>&1
+ 	timeout 20 "$0" ota-report >/dev/null 2>&1
+ 	timeout 60 "$0" update-report >/dev/null 2>&1
+ 	timeout 60 "$0" forward >/dev/null 2>&1
+@@ -1771,6 +1855,7 @@ case "$1" in
+ step)     cmd_step ;;
+ events)   cmd_events ;;
+ tunnel-report) cmd_tunnel_report ;;
++term-report)   cmd_term_report ;;
+ ota-report)   cmd_ota_report ;;
+ update-report) cmd_update_report ;;
+ forward)  cmd_forward ;;
+-- 
+2.39.5
+

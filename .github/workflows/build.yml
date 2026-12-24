@@ -172,6 +172,7 @@ jobs:
           sh tests/test-term-tunnel.sh
           sh tests/test-term-newtab.sh
           sh tests/test-page-js-syntax.sh
+          sh tests/test-bot-terminal-link.sh
           sh tests/test-pkg-install-coverage.sh
           sh tests/test-spool-clean.sh
           sh tests/test-page-footer.sh
