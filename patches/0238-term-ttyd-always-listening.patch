@@ -1,0 +1,127 @@
+From 8c7d7ca83bc345ffc4b6b889f8722248b3436eb5 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Thu, 24 Dec 2026 15:36:09 GMT
+Subject: =?utf-8?b?dGVybS10dW5uZWw6IHR0eWQg0LPQsNGA0LDQvdGC0LjRgNC+0LLQsNC90L3QviDR?=
+ =?utf-8?b?gdC70YPRiNCw0LXRgiDQv9C+0YDRgiA3Njgx?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+ttyd привязан к интерфейсу lan (option interface '@lan'), и при первом
+старте после прошивки lan ещё не поднят: адреса нет, ttyd не может
+привязаться и больше не поднимается. Туннель терминала при этом
+поднимается, но пробрасывать трафик некуда - публичная ссылка отвечает
+"сайт не отправил данных".
+
+Что сделано:
+- hotplug /etc/hotplug.d/iface/50-pejir-ttyd: при подъёме lan ttyd
+  перезапускается и получает свежий адрес;
+- helper pejir-term-tunnel: перед стартом туннеля проверяет, слушает ли
+  кто-нибудь порт 7681, и если нет - перезапускает ttyd и ждёт;
+- helper берёт реальный адрес lan с интерфейса, если uci его не знает
+  (bridge, dhcp) - раньше подставлялся 127.0.0.1, где ttyd не слушает.
+---
+ package/pejir-telegram/Makefile               |  2 +
+ .../root/etc/hotplug.d/iface/50-pejir-ttyd    | 18 +++++++++
+ .../root/usr/libexec/pejir-term-tunnel        | 37 ++++++++++++++++++-
+ 3 files changed, 56 insertions(+), 1 deletion(-)
+ create mode 100755 package/pejir-telegram/root/etc/hotplug.d/iface/50-pejir-ttyd
+
+diff --git a/package/pejir-telegram/Makefile b/package/pejir-telegram/Makefile
+index b58d875..f0309a1 100644
+--- a/package/pejir-telegram/Makefile
++++ b/package/pejir-telegram/Makefile
+@@ -47,6 +47,8 @@ define Package/pejir-telegram/install
+ 	$(INSTALL_BIN) ./root/etc/uci-defaults/51-pejir-tunnel-webport $(1)/etc/uci-defaults/51-pejir-tunnel-webport
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-term-tunnel $(1)/usr/libexec/pejir-term-tunnel
+ 	$(INSTALL_BIN) ./root/etc/init.d/pejir-term-tunnel $(1)/etc/init.d/pejir-term-tunnel
++	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
++	$(INSTALL_BIN) ./root/etc/hotplug.d/iface/50-pejir-ttyd $(1)/etc/hotplug.d/iface/50-pejir-ttyd
+ 	$(INSTALL_BIN) ./root/etc/uci-defaults/53-pejir-term $(1)/etc/uci-defaults/53-pejir-term
+ 	$(INSTALL_DIR) $(1)/etc/config
+ 	$(INSTALL_CONF) ./root/etc/config/pejir_telegram $(1)/etc/config/pejir_telegram
+diff --git a/package/pejir-telegram/root/etc/hotplug.d/iface/50-pejir-ttyd b/package/pejir-telegram/root/etc/hotplug.d/iface/50-pejir-ttyd
+new file mode 100755
+index 0000000..e57dc89
+--- /dev/null
++++ b/package/pejir-telegram/root/etc/hotplug.d/iface/50-pejir-ttyd
+@@ -0,0 +1,18 @@
++#!/bin/sh
++# Перезапуск ttyd, когда поднимается lan.
++#
++# ttyd слушает только интерфейс lan (option interface '@lan'), поэтому
++# при первом старте после прошивки он может не привязаться: lan ещё
++# не поднят, адреса нет, ttyd молча не стартует - и больше не
++# поднимается. Туннель терминала при этом поднимается, но пробрасывать
++# некуда: публичная ссылка отвечает "сайт не отправил данных".
++#
++# Поэтому при подъёме lan мы перезапускаем ttyd - он гарантированно
++# получает свежий адрес.
++
++[ "${ACTION:-}" = "ifup" ] || return 0
++[ "${INTERFACE:-}" = "lan" ] || return 0
++[ -x /etc/init.d/ttyd ] || return 0
++
++/etc/init.d/ttyd enable >/dev/null 2>&1
++/etc/init.d/ttyd restart >/dev/null 2>&1
+diff --git a/package/pejir-telegram/root/usr/libexec/pejir-term-tunnel b/package/pejir-telegram/root/usr/libexec/pejir-term-tunnel
+index 4dd7721..03fed36 100755
+--- a/package/pejir-telegram/root/usr/libexec/pejir-term-tunnel
++++ b/package/pejir-telegram/root/usr/libexec/pejir-term-tunnel
+@@ -47,10 +47,43 @@ log() {
+ lan_addr() {
+ 	if [ -n "$LAN_IP" ]; then printf '%s\n' "$LAN_IP"; return 0; fi
+ 	_ip="$(uci -q get network.lan.ipaddr 2>/dev/null)"
+-	case "$_ip" in ''|*[!0-9.]*) _ip="127.0.0.1" ;; esac
++	case "$_ip" in ''|*[!0-9.]*)
++		# uci может не знать адрес (bridge, dhcp): берём его прямо
++		# с интерфейса - ttyd слушает именно lan.
++		_ip="$(ip -4 addr show br-lan 2>/dev/null | sed -n 's/.*inet \([0-9][0-9.]*\).*/\1/p' | head -1)"
++		case "$_ip" in ''|*[!0-9.]*) _ip="127.0.0.1" ;; esac
++		;;
++	esac
+ 	printf '%s\n' "$_ip"
+ }
+ 
++# Ttyd должен слушать порт - иначе туннелю некуда пробрасывать трафик,
++# а публичная ссылка отвечает "сайт не отправил данных".
++#
++# При первом старте после прошивки ttyd мог не привязаться: lan ещё
++# не поднят, адреса нет. Здесь мы это проверяем и, если никто не слушает,
++# перезапускаем ttyd и ждём, пока он поднимется.
++ensure_ttyd() {
++	[ -x /etc/init.d/ttyd ] || return 0
++	_i=0
++	while [ "$_i" -lt 10 ]; do
++		netstat -ltn 2>/dev/null | grep -q ":$TTYD_PORT" && return 0
++		sleep 1
++		_i=$((_i + 1))
++	done
++	log "терминал: ttyd не слушает порт $TTYD_PORT - перезапускаю"
++	/etc/init.d/ttyd enable >/dev/null 2>&1
++	/etc/init.d/ttyd restart >/dev/null 2>&1
++	_i=0
++	while [ "$_i" -lt 15 ]; do
++		netstat -ltn 2>/dev/null | grep -q ":$TTYD_PORT" && return 0
++		sleep 1
++		_i=$((_i + 1))
++	done
++	log "терминал: ttyd не поднялся после перезапуска"
++	return 1
++}
++
+ # Разбор ответа сервиса: печатает публичную https-ссылку.
+ # В ответе pinggy несколько ссылок (панель, документация) - нужна та,
+ # что ведёт на наш локальный порт.
+@@ -154,6 +187,8 @@ status() {
+ }
+ 
+ start() {
++	# Сначала живой ttyd: без него туннель бессмысленен.
++	ensure_ttyd || true
+ 	"$INIT" start >/dev/null 2>&1
+ 	_i=0
+ 	while [ "$_i" -lt "$WAIT_URL" ]; do
+-- 
+2.39.5
+
