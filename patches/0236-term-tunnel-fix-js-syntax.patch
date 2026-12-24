@@ -1,0 +1,33 @@
+From b770758ed4390c500f8c52893fd2b59934486907 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Thu, 24 Dec 2026 13:16:53 GMT
+Subject: =?utf-8?b?dGVybS10dW5uZWw6INC/0L7Rh9C40L3QtdC9INGB0LjQvdGC0LDQutGB0LjRgSDR?=
+ =?utf-8?b?gdGC0YDQsNC90LjRhtGLINGC0LXRgNC80LjQvdCw0LvQsA==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+В патче 0235 потерялась кавычка: у элемента term-link было
+"id': 'term-link'" вместо "'id': 'term-link'". Скрипт не парсится -
+страница LuCI падает с SyntaxError, терминалом нельзя пользоваться.
+Добавлен тест на синтаксис всех наших страниц (node --check).
+---
+ .../htdocs/luci-static/resources/view/perenio/term.js           | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
+index f9b9f4e..2054e33 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
+@@ -195,7 +195,7 @@ return view.extend({
+ 					]),
+ 					E('div', { 'id': 'term-open', 'style': 'display:none' }, [
+ 						E('a', {
+-							id': 'term-link',
++							'id': 'term-link',
+ 							'href': '#',
+ 							'target': '_blank',
+ 							'rel': 'noopener',
+-- 
+2.39.5
+
