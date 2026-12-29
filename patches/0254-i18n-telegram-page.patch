@@ -1,0 +1,59 @@
+From a3d81454275c1c4cd0a8d7037f6e923d7fdd337c Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 18:19:22 GMT
+Subject: =?utf-8?b?aTE4bjog0L/QtdGA0LXQstC+0LTRiyDRgdGC0YDQsNC90LjRhtGLIFRlbGVncmFt?=
+ =?utf-8?b?LdCx0L7RgtCw?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Переводы ru/be для новых строк страницы бота (perenio/tg) и для
+названия пункта меню в разделе «Службы»:
+  - "Telegram bot (PEJIR01)"
+  - "Telegram bot settings"
+  - "The bot token, chat ID and notification settings are on the
+     Telegram bot page."
+
+Тест test-i18n-pages.sh проверяет, что все строки страниц переведены.
+---
+ package/luci-app-perenio/po/be/luci-app-perenio.po | 9 +++++++++
+ package/luci-app-perenio/po/ru/luci-app-perenio.po | 9 +++++++++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index dede6e0f..da0cf256 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -1291,3 +1291,12 @@ msgstr "Назад да чатаў"
+ 
+ msgid "Modem device"
+ msgstr "Модэм"
++
++msgid "Telegram bot (PEJIR01)"
++msgstr "Telegram-бот (PEJIR01)"
++
++msgid "Telegram bot settings"
++msgstr "Налады Telegram-бота"
++
++msgid "The bot token, chat ID and notification settings are on the Telegram bot page."
++msgstr "Токэн бота, ID чата і налады апавяшчэнняў - на старонцы Telegram-бота."
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 3bbb877e..36d1f105 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -983,3 +983,12 @@ msgstr "Назад к чатам"
+ 
+ msgid "Modem device"
+ msgstr "Модем"
++
++msgid "Telegram bot (PEJIR01)"
++msgstr "Telegram-бот (PEJIR01)"
++
++msgid "Telegram bot settings"
++msgstr "Настройки Telegram-бота"
++
++msgid "The bot token, chat ID and notification settings are on the Telegram bot page."
++msgstr "Токен бота, ID чата и настройки оповещений - на странице Telegram-бота."
+-- 
+2.39.5
+

@@ -36,11 +36,11 @@ EV="$PKG/root/usr/libexec/pejir-tg-events"
 CONF="$PKG/root/etc/config/pejir_telegram"
 UCIDEF="$PKG/root/etc/uci-defaults/49-pejir-tg-events"
 MK="$PKG/Makefile"
-SMSJS="$DEFAULT_TREE/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js"
+TGJS="$DEFAULT_TREE/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/tg.js"
 PORU="$DEFAULT_TREE/package/luci-app-perenio/po/ru/luci-app-perenio.po"
 POBE="$DEFAULT_TREE/package/luci-app-perenio/po/be/luci-app-perenio.po"
 
-for f in "$SYS" "$TG" "$CONF" "$MK" "$SMSJS" "$PORU" "$POBE"; do
+for f in "$SYS" "$TG" "$CONF" "$MK" "$TGJS" "$PORU" "$POBE"; do
 	[ -f "$f" ] || { echo "FAIL: нет файла $f"; exit 1; }
 done
 
@@ -297,13 +297,13 @@ case "$out" in
 esac
 
 # --- 67) LuCI: настройки оповещений ----------------------------------------
-if grep -q "tg-events" "$SMSJS" && grep -q "tg-battery-low" "$SMSJS"; then
-	ok "на странице SMS есть поля оповещений и порога батареи"
+if grep -q "tg-events" "$TGJS" && grep -q "tg-battery-low" "$TGJS"; then
+	ok "на странице бота есть поля оповещений и порога батареи"
 else
-	fail "на странице SMS нет полей оповещений и порога батареи"
+	fail "на странице бота нет полей оповещений и порога батареи"
 fi
 
-if grep -q "Notify about changes in LTE, WAN, internet and battery" "$SMSJS" \
+if grep -q "Notify about changes in LTE, WAN, internet and battery" "$TGJS" \
    && grep -q "Notify about changes in LTE, WAN, internet and battery" "$PORU" \
    && grep -q "Notify about changes in LTE, WAN, internet and battery" "$POBE"; then
 	ok "подписи оповещений переведены (ru/be)"

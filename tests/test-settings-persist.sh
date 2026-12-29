@@ -38,7 +38,7 @@ ok()   { echo "OK: $1"; }
 fail() { echo "FAIL: $1"; FAILED=$((FAILED+1)); }
 
 # --- 1) страницы коммитят настройки ----------------------------------------
-for p in "mwan.js:pejir_mwan" "lte.js:network" "sms.js:pejir_telegram"; do
+for p in "mwan.js:pejir_mwan" "lte.js:network" "tg.js:pejir_telegram"; do
 	f="${p%%:*}"
 	page="$LUCI/htdocs/luci-static/resources/view/perenio/$f"
 

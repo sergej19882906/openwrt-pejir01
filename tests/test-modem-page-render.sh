@@ -45,7 +45,7 @@ else
 	ok "харнесс синтаксически корректен"
 fi
 
-for page in modem sms; do
+for page in modem sms tg; do
 	JS="$OW_TEST/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/$page.js"
 	if [ ! -f "$JS" ]; then
 		fail "нет страницы $page.js"

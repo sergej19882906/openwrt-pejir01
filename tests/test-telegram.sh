@@ -31,7 +31,7 @@ INIT="$PKG/root/etc/init.d/49-pejir-tg"
 CONF="$PKG/root/etc/config/pejir_telegram"
 MAKEFILE="$PKG/Makefile"
 ACL="$LUCI/root/usr/share/rpcd/acl.d/luci-app-perenio.json"
-PAGE="$LUCI/htdocs/luci-static/resources/view/perenio/sms.js"
+PAGE="$LUCI/htdocs/luci-static/resources/view/perenio/tg.js"
 PO="$LUCI/po/ru/luci-app-perenio.po"
 
 PEJIR_TEST_WORK="${PEJIR_TEST_WORK:-/tmp/pejir-test-telegram}"
@@ -87,7 +87,7 @@ grep -q '"/usr/libexec/pejir-tg"' "$ACL" \
 	|| fail "ACL: нет гранта на exec /usr/libexec/pejir-tg"
 
 # --- 4) страница LuCI и переводы -------------------------------------------
-for id in tg-enabled tg-token tg-chat tg-interval tg-commands tg-protect; do
+for id in tg-enabled tg-token tg-chat tg-interval tg-commands tg-protect tg-events tg-battery-low; do
 	grep -q "'$id'" "$PAGE" && ok "страница: есть поле $id" || fail "страница: нет поля $id"
 done
 grep -q "uci.set('pejir_telegram'" "$PAGE" && ok "страница: настройки пишутся через uci" \

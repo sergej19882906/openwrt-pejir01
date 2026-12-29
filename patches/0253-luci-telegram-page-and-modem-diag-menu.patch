@@ -1,0 +1,580 @@
+From 397f1828941747997696e5a10bd12f6280b783a9 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 18:19:22 GMT
+Subject: =?utf-8?b?bHVjaTogVGVsZWdyYW0t0LHQvtGCINCy0YvQvdC10YHQtdC9INC90LAg0L7RgtC0?=
+ =?utf-8?b?0LXQu9GM0L3Rg9GOINGB0YLRgNCw0L3QuNGG0YMsINC00LjQsNCz0L3QvtGB0YLQ?=
+ =?utf-8?b?uNC60LAgLSDQsiDQvNC10L3RjiDCq9Cc0L7QtNC10LzCuw==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Замечания с устройства:
+
+1. Настройки Telegram-бота были в блоке страницы SMS. Но страница SMS
+   теперь встроена как вкладка в страницу «Модем», и настройки бота
+   на этой вкладке терялись среди переписки. Бот вынесен на отдельную
+   страницу perenio/tg, а в меню добавлен пункт в разделе «Службы»
+   (admin/services/perenio-tg). На странице SMS осталась только ссылка
+   на страницу бота.
+
+2. Диагностика USB/LTE/батареи была в меню «Состояние» (Status) -
+   рядом с «SMS (Perenio)», которого там уже нет. Пункт перенесён в
+   меню «Модем» (admin/modem/diag), там он и по смыслу.
+
+Тест test-telegram-menu.sh падает на дереве без этого патча.
+---
+ .../luci-static/resources/view/perenio/sms.js | 174 +----------
+ .../luci-static/resources/view/perenio/tg.js  | 290 ++++++++++++++++++
+ .../share/luci/menu.d/luci-app-perenio.json   |  17 +-
+ 3 files changed, 313 insertions(+), 168 deletions(-)
+ create mode 100644 package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/tg.js
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index a66c2706..f6d554c3 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -12,7 +12,10 @@ var DIR_FAILED = '/var/spool/sms/failed';
+ var CONF = '/etc/smsd.conf';
+ var LOG = '/var/log/smsd.log';
+ var SMSCTL = '/usr/libexec/pejir-sms-ctl';
+-var TG = '/usr/libexec/pejir-tg';
++
++/* Пункт меню с настройками Telegram-бота. Бот вынесен на отдельную
++ * страницу, поэтому на странице SMS оставлена только ссылка на него. */
++var TG_MENU = 'admin/services/perenio-tg';
+ 
+ /* Загруженные сообщения (для поиска по номеру/тексту) и текущий фильтр. */
+ var MSGS = { inbox: [], out: [], sent: [], failed: [] };
+@@ -1380,55 +1383,10 @@ return view.extend({
+ 			});
+ 		}, this));
+ 
+-		/* Telegram: сохранить настройки, тестовое сообщение, показать ID чата. */
+-		var tgSaveBtn = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button' },
+-			_('Save'));
+-		tgSaveBtn.addEventListener('click', L.bind(this.handleTgSave, this));
+-
+-		var tgTestBtn = E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button' },
+-			_('Send a test message'));
+-		tgTestBtn.addEventListener('click', L.bind(this.handleTgTest, this));
+-
+-		var tgChatBtn = E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button' },
+-			_('Show the chat ID'));
+-		tgChatBtn.addEventListener('click', L.bind(this.handleTgChatId, this));
+-
+ 		loadTemplates();
+ 
+ 		loadCss();
+ 
+-		/* Настройки моста Telegram. Конфиг надо ЗАГРУЗИТЬ: LuCI молча
+-		 * игнорирует uci.set() для незагруженного конфига, и тогда
+-		 * uci.save() нечего применять - apply падает с "данные не
+-		 * получены". Заодно заполняем поля текущими значениями. */
+-		uci.load('pejir_telegram').then(function() {
+-			var val = function(key, dflt) {
+-				var v = uci.get('pejir_telegram', 'main', key);
+-				return (v == null || v === '') ? dflt : v;
+-			};
+-			var put = function(id, v) {
+-				var el = document.getElementById(id);
+-				if (el)
+-					el.value = v;
+-			};
+-
+-			put('tg-token', val('token', ''));
+-			put('tg-chat', val('chat', ''));
+-			put('tg-interval', val('interval', '60'));
+-			put('tg-protect', val('protect', ''));
+-
+-			var en = document.getElementById('tg-enabled');
+-			if (en)
+-				en.checked = (val('enabled', '0') == '1');
+-			var cm = document.getElementById('tg-commands');
+-			if (cm)
+-				cm.checked = (val('commands', '0') == '1');
+-			put('tg-battery-low', val('battery_low', '20'));
+-			var ev = document.getElementById('tg-events');
+-			if (ev)
+-				ev.checked = (val('events', '1') == '1');
+-		}).catch(function() {});
+-
+ 		var body = E('div', { 'class': 'pejir-sms' }, [
+ 			E('div', { 'class': 'pejir-sms-head' }, [
+ 				E('div', { 'class': 'pejir-sms-title' }, [
+@@ -1487,67 +1445,13 @@ return view.extend({
+ 					_('USSD requests are moved to the USSD tab of the Modem page - the operator answers are shown there.'))
+ 			]),
+ 
+-			E('div', { 'class': 'pejir-sms-card', 'id': 'tg-card' }, [
++			E('div', { 'class': 'pejir-sms-card' }, [
+ 				E('h3', {}, _('Telegram bridge')),
+ 				E('div', { 'class': 'pejir-sms-note' },
+-					_('All incoming SMS are forwarded to the chat. Commands: /status, /modem, /signal, /uptime, /battery, /mwan, /extroot, /disk, /net, /ping, /traceroute, /dns, /log, /led, /sms list, /wifi status, /lte status, /chatid, /help. Dangerous commands (/wifi, /lte, /file, /backup, /web, /sms, /reboot) need the protection code as the last word.')),
+-				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('Enable forwarding of incoming SMS to Telegram')),
+-					E('div', { 'class': 'v' }, [
+-						E('input', { 'type': 'checkbox', 'id': 'tg-enabled' })
+-					])
+-				]),
+-				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('Bot token')),
+-					E('div', { 'class': 'v' }, [
+-						E('input', { 'type': 'text', 'id': 'tg-token', 'class': 'pejir-sms-input',
+-							'placeholder': '1234567890:AA...' })
+-					])
+-				]),
+-				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('Chat ID')),
+-					E('div', { 'class': 'v' }, [
+-						E('input', { 'type': 'text', 'id': 'tg-chat', 'class': 'pejir-sms-input',
+-							'placeholder': '123456789' })
+-					])
+-				]),
+-				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('Polling interval, s')),
+-					E('div', { 'class': 'v' }, [
+-						E('input', { 'type': 'text', 'id': 'tg-interval', 'class': 'pejir-sms-input',
+-							'value': '60' })
+-					])
+-				]),
+-				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('Allow commands from the chat')),
+-					E('div', { 'class': 'v' }, [
+-						E('input', { 'type': 'checkbox', 'id': 'tg-commands' })
+-					])
+-				]),
+-				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('Protection code for dangerous commands')),
+-					E('div', { 'class': 'v' }, [
+-						E('input', { 'type': 'text', 'id': 'tg-protect', 'class': 'pejir-sms-input' })
+-					])
+-				]),
+-				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('Notify about changes in LTE, WAN, internet and battery')),
+-					E('div', { 'class': 'v' }, [
+-						E('input', { 'type': 'checkbox', 'id': 'tg-events' })
+-					])
+-				]),
+-				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('Battery level for the notification, %')),
+-					E('div', { 'class': 'v' }, [
+-						E('input', { 'type': 'text', 'id': 'tg-battery-low', 'class': 'pejir-sms-input',
+-							'value': '20' })
+-					])
+-				]),
++					_('The bot token, chat ID and notification settings are on the Telegram bot page.')),
+ 				E('div', { 'class': 'pejir-sms-actions' }, [
+-					tgSaveBtn, ' ', tgTestBtn, ' ', tgChatBtn
+-				]),
+-				E('div', { 'style': 'margin-top:8px' }, [
+-					E('span', { 'id': 'tg-status', 'class': 'pejir-sms-note' }, '')
++					E('a', { 'class': 'cbi-button cbi-button-neutral', 'href': L.url(TG_MENU) },
++						_('Telegram bot settings'))
+ 				])
+ 			]),
+ 
+@@ -1641,68 +1545,6 @@ return view.extend({
+ 		});
+ 	},
+ 
+-	handleTgSave: function() {
+-		var en = document.getElementById('tg-enabled');
+-		var cm = document.getElementById('tg-commands');
+-
+-		setText('tg-status', _('Saving...'));
+-
+-		/* Конфиг должен быть загружен - иначе uci.set() молча ничего
+-		 * не делает, а apply() падает с "данные не получены". */
+-		return uci.load('pejir_telegram').then(function() {
+-			uci.set('pejir_telegram', 'main', 'enabled', (en && en.checked) ? '1' : '0');
+-			uci.set('pejir_telegram', 'main', 'commands', (cm && cm.checked) ? '1' : '0');
+-			uci.set('pejir_telegram', 'main', 'token',
+-				((document.getElementById('tg-token') || {}).value || '').trim());
+-			uci.set('pejir_telegram', 'main', 'chat',
+-				((document.getElementById('tg-chat') || {}).value || '').trim());
+-			uci.set('pejir_telegram', 'main', 'interval',
+-				((document.getElementById('tg-interval') || {}).value || '60').trim() || '60');
+-			uci.set('pejir_telegram', 'main', 'protect',
+-				((document.getElementById('tg-protect') || {}).value || '').trim());
+-			var ev = document.getElementById('tg-events');
+-			uci.set('pejir_telegram', 'main', 'events', (ev && ev.checked) ? '1' : '0');
+-			uci.set('pejir_telegram', 'main', 'battery_low',
+-				((document.getElementById('tg-battery-low') || {}).value || '20').trim() || '20');
+-
+-			return uci.save();
+-		}).then(function() {
+-			return uci.apply();
+-		}).then(function() {
+-			setText('tg-status', _('Saved'));
+-		}).catch(function(e) {
+-			/* ubus-код 5 (нет данных) означает, что применять было
+-			 * нечего: настройки уже записаны. */
+-			var msg = (e && e.message) ? e.message : String(e || '');
+-			if (msg.indexOf('code 5') >= 0)
+-				setText('tg-status', _('Saved'));
+-			else
+-				setText('tg-status', _('Error: ') + msg);
+-		});
+-	},
+-
+-	handleTgTest: function() {
+-		setText('tg-status', _('Sending...'));
+-
+-		return fs.exec(TG, [ 'test' ]).then(function(r) {
+-			var out = ((r && r.stdout ? r.stdout : '') + (r && r.stderr ? r.stderr : '')).trim();
+-
+-			setText('tg-status', (r && r.code == 0) ? _('Test message sent') : out);
+-		}).catch(function(e) {
+-			setText('tg-status', _('Error: ') + (e && e.message ? e.message : String(e || '')));
+-		});
+-	},
+-
+-	handleTgChatId: function() {
+-		return fs.exec(TG, [ 'chatid' ]).then(function(r) {
+-			var out = ((r && r.stdout ? r.stdout : '') + (r && r.stderr ? r.stderr : '')).trim();
+-
+-			setText('tg-status', out || _('Chat ID is not set'));
+-		}).catch(function(e) {
+-			setText('tg-status', _('Error: ') + (e && e.message ? e.message : String(e || '')));
+-		});
+-	},
+-
+ 	handleSaveApply: null,
+ 	handleSave: null,
+ 	handleReset: null
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/tg.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/tg.js
+new file mode 100644
+index 00000000..3e9d25b7
+--- /dev/null
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/tg.js
+@@ -0,0 +1,290 @@
++'use strict';
++'require view';
++'require uci';
++'require fs';
++
++/* Настройки Telegram-бота (PEJIR01) - отдельная страница.
++ *
++ * Раньше блок бота жил на странице SMS, и после того как страницу SMS
++ * убрали из меню (SMS теперь вкладка внутри страницы «Модем»), настройки
++ * бота стало некуда открыть. Теперь у бота свой пункт меню.
++ *
++ * Настройки те же, что были: токен, чат, интервал опроса, разрешение
++ * команд из чата, код защиты опасных команд, оповещения о сбоях LTE/WAN
++ * и порог заряда для оповещения, кнопки «тестовое сообщение» и
++ * «показать ID чата».
++ */
++
++var TG = '/usr/libexec/pejir-tg';
++
++/* Оформление страницы.
++ *
++ * На странице SMS стили встроены в код (файл css на телефоне не
++ * подхватывался). Здесь то же самое: свои стили прямо в странице,
++ * чтобы карточки выглядели одинаково с остальными нашими страницами.
++ */
++var TG_CSS = [
++	".pejir-tg *,",
++	".pejir-tg *::before,",
++	".pejir-tg *::after {",
++	"	box-sizing: border-box;",
++	"}",
++	".pejir-tg {",
++	"	--pt-accent: var(--primary, #1a73e8);",
++	"	--pt-surface: var(--surface-color, #fff);",
++	"	--pt-inset: var(--surface-inset, #f1f3f4);",
++	"	--pt-input: var(--input-bg, #fff);",
++	"	--pt-text: var(--text-color, #202124);",
++	"	--pt-muted: var(--muted-text, #5f6368);",
++	"	--pt-line: var(--border-color, #e2e2e2);",
++	"	--pt-err: var(--danger, #c5221f);",
++	"}",
++	".pejir-tg-card {",
++	"	background: var(--pt-surface);",
++	"	border: 1px solid var(--pt-line);",
++	"	border-radius: 8px;",
++	"	padding: 12px;",
++	"	margin-bottom: 12px;",
++	"}",
++	".pejir-tg-card h3 {",
++	"	background: transparent;",
++	"	padding: 0;",
++	"	margin: 0 0 8px 0;",
++	"	color: var(--pt-text);",
++	"}",
++	".pejir-tg-note {",
++	"	color: var(--pt-muted);",
++	"	font-size: .9em;",
++	"	line-height: 1.4;",
++	"	margin-bottom: 8px;",
++	"}",
++	".pejir-tg-kv {",
++	"	display: flex;",
++	"	flex-wrap: wrap;",
++	"	padding: 6px 0;",
++	"	border-bottom: 1px solid var(--pt-line);",
++	"}",
++	".pejir-tg-kv .k {",
++	"	flex: 0 0 100%;",
++	"	color: var(--pt-muted);",
++	"	font-size: .9em;",
++	"}",
++	".pejir-tg-kv .v {",
++	"	flex: 1 1 100%;",
++	"	margin-top: 4px;",
++	"}",
++	".pejir-tg-input {",
++	"	width: 100%;",
++	"	max-width: 420px;",
++	"	padding: 6px 8px;",
++	"	border: 1px solid var(--pt-line);",
++	"	border-radius: 6px;",
++	"	background: var(--pt-input);",
++	"	color: var(--pt-text);",
++	"}",
++	".pejir-tg-actions {",
++	"	margin-top: 12px;",
++	"	display: flex;",
++	"	flex-wrap: wrap;",
++	"	gap: 6px;",
++	"}"
++].join('\n');
++
++/* Вставка своих стилей в документ (один раз). */
++function loadCss() {
++	if (document.getElementById('pejir-tg-css'))
++		return;
++
++	var style = E('style', { 'id': 'pejir-tg-css' }, [ TG_CSS ]);
++
++	(document.head || document.getElementsByTagName('head')[0]).appendChild(style);
++}
++
++function setText(id, s) {
++	var el = document.getElementById(id);
++
++	if (el)
++		el.textContent = s;
++}
++
++return view.extend({
++	load: function() {
++		return Promise.resolve();
++	},
++
++	render: function() {
++		var tgSaveBtn = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button' },
++			_('Save'));
++		tgSaveBtn.addEventListener('click', L.bind(this.handleTgSave, this));
++
++		var tgTestBtn = E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button' },
++			_('Send a test message'));
++		tgTestBtn.addEventListener('click', L.bind(this.handleTgTest, this));
++
++		var tgChatBtn = E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button' },
++			_('Show the chat ID'));
++		tgChatBtn.addEventListener('click', L.bind(this.handleTgChatId, this));
++
++		/* Конфиг надо ЗАГРУЗИТЬ: LuCI молча игнорирует uci.set() для
++		 * незагруженного конфига, и тогда uci.save() нечего применять -
++		 * apply падает с "данные не получены". Заодно заполняем поля
++		 * текущими значениями. */
++		uci.load('pejir_telegram').then(function() {
++			var val = function(key, dflt) {
++				var v = uci.get('pejir_telegram', 'main', key);
++				return (v == null || v === '') ? dflt : v;
++			};
++			var put = function(id, v) {
++				var el = document.getElementById(id);
++				if (el)
++					el.value = v;
++			};
++
++			put('tg-token', val('token', ''));
++			put('tg-chat', val('chat', ''));
++			put('tg-interval', val('interval', '60'));
++			put('tg-protect', val('protect', ''));
++
++			var en = document.getElementById('tg-enabled');
++			if (en)
++				en.checked = (val('enabled', '0') == '1');
++			var cm = document.getElementById('tg-commands');
++			if (cm)
++				cm.checked = (val('commands', '0') == '1');
++			put('tg-battery-low', val('battery_low', '20'));
++			var ev = document.getElementById('tg-events');
++			if (ev)
++				ev.checked = (val('events', '1') == '1');
++		}).catch(function() {});
++
++		loadCss();
++
++		return E('div', { 'class': 'pejir-tg' }, [
++			E('div', { 'class': 'pejir-tg-card', 'id': 'tg-card' }, [
++				E('h3', {}, _('Telegram bridge')),
++				E('div', { 'class': 'pejir-tg-note' },
++					_('All incoming SMS are forwarded to the chat. Commands: /status, /modem, /signal, /uptime, /battery, /mwan, /extroot, /disk, /net, /ping, /traceroute, /dns, /log, /led, /sms list, /wifi status, /lte status, /chatid, /help. Dangerous commands (/wifi, /lte, /file, /backup, /web, /sms, /reboot) need the protection code as the last word.')),
++				E('div', { 'class': 'pejir-tg-kv' }, [
++					E('div', { 'class': 'k' }, _('Enable forwarding of incoming SMS to Telegram')),
++					E('div', { 'class': 'v' }, [
++						E('input', { 'type': 'checkbox', 'id': 'tg-enabled' })
++					])
++				]),
++				E('div', { 'class': 'pejir-tg-kv' }, [
++					E('div', { 'class': 'k' }, _('Bot token')),
++					E('div', { 'class': 'v' }, [
++						E('input', { 'type': 'text', 'id': 'tg-token', 'class': 'pejir-tg-input',
++							'placeholder': '1234567890:AA...' })
++					])
++				]),
++				E('div', { 'class': 'pejir-tg-kv' }, [
++					E('div', { 'class': 'k' }, _('Chat ID')),
++					E('div', { 'class': 'v' }, [
++						E('input', { 'type': 'text', 'id': 'tg-chat', 'class': 'pejir-tg-input',
++							'placeholder': '123456789' })
++					])
++				]),
++				E('div', { 'class': 'pejir-tg-kv' }, [
++					E('div', { 'class': 'k' }, _('Polling interval, s')),
++					E('div', { 'class': 'v' }, [
++						E('input', { 'type': 'text', 'id': 'tg-interval', 'class': 'pejir-tg-input',
++							'value': '60' })
++					])
++				]),
++				E('div', { 'class': 'pejir-tg-kv' }, [
++					E('div', { 'class': 'k' }, _('Allow commands from the chat')),
++					E('div', { 'class': 'v' }, [
++						E('input', { 'type': 'checkbox', 'id': 'tg-commands' })
++					])
++				]),
++				E('div', { 'class': 'pejir-tg-kv' }, [
++					E('div', { 'class': 'k' }, _('Protection code for dangerous commands')),
++					E('div', { 'class': 'v' }, [
++						E('input', { 'type': 'text', 'id': 'tg-protect', 'class': 'pejir-tg-input' })
++					])
++				]),
++				E('div', { 'class': 'pejir-tg-kv' }, [
++					E('div', { 'class': 'k' }, _('Notify about changes in LTE, WAN, internet and battery')),
++					E('div', { 'class': 'v' }, [
++						E('input', { 'type': 'checkbox', 'id': 'tg-events' })
++					])
++				]),
++				E('div', { 'class': 'pejir-tg-kv' }, [
++					E('div', { 'class': 'k' }, _('Battery level for the notification, %')),
++					E('div', { 'class': 'v' }, [
++						E('input', { 'type': 'text', 'id': 'tg-battery-low', 'class': 'pejir-tg-input',
++							'value': '20' })
++					])
++				]),
++				E('div', { 'class': 'pejir-tg-actions' }, [
++					tgSaveBtn, ' ', tgTestBtn, ' ', tgChatBtn
++				]),
++				E('div', { 'style': 'margin-top:8px' }, [
++					E('span', { 'id': 'tg-status', 'class': 'pejir-tg-note' }, '')
++				])
++			])
++		]);
++	},
++
++	handleTgSave: function() {
++		var en = document.getElementById('tg-enabled');
++		var cm = document.getElementById('tg-commands');
++
++		setText('tg-status', _('Saving...'));
++
++		/* Конфиг должен быть загружен - иначе uci.set() молча ничего
++		 * не делает, а apply() падает с "данные не получены". */
++		return uci.load('pejir_telegram').then(function() {
++			uci.set('pejir_telegram', 'main', 'enabled', (en && en.checked) ? '1' : '0');
++			uci.set('pejir_telegram', 'main', 'commands', (cm && cm.checked) ? '1' : '0');
++			uci.set('pejir_telegram', 'main', 'token',
++				((document.getElementById('tg-token') || {}).value || '').trim());
++			uci.set('pejir_telegram', 'main', 'chat',
++				((document.getElementById('tg-chat') || {}).value || '').trim());
++			uci.set('pejir_telegram', 'main', 'interval',
++				((document.getElementById('tg-interval') || {}).value || '60').trim() || '60');
++			uci.set('pejir_telegram', 'main', 'protect',
++				((document.getElementById('tg-protect') || {}).value || '').trim());
++			var ev = document.getElementById('tg-events');
++			uci.set('pejir_telegram', 'main', 'events', (ev && ev.checked) ? '1' : '0');
++			uci.set('pejir_telegram', 'main', 'battery_low',
++				((document.getElementById('tg-battery-low') || {}).value || '20').trim() || '20');
++
++			return uci.save();
++		}).then(function() {
++			return uci.apply();
++		}).then(function() {
++			setText('tg-status', _('Saved'));
++		}).catch(function(e) {
++			/* ubus-код 5 (нет данных) означает, что применять было
++			 * нечего: настройки уже записаны. */
++			var msg = (e && e.message) ? e.message : String(e || '');
++			if (msg.indexOf('code 5') >= 0)
++				setText('tg-status', _('Saved'));
++			else
++				setText('tg-status', _('Error: ') + msg);
++		});
++	},
++
++	handleTgTest: function() {
++		setText('tg-status', _('Sending...'));
++
++		return fs.exec(TG, [ 'test' ]).then(function(r) {
++			var out = ((r && r.stdout ? r.stdout : '') + (r && r.stderr ? r.stderr : '')).trim();
++
++			setText('tg-status', (r && r.code == 0) ? _('Test message sent') : out);
++		}).catch(function(e) {
++			setText('tg-status', _('Error: ') + (e && e.message ? e.message : String(e || '')));
++		});
++	},
++
++	handleTgChatId: function() {
++		return fs.exec(TG, [ 'chatid' ]).then(function(r) {
++			var out = ((r && r.stdout ? r.stdout : '') + (r && r.stderr ? r.stderr : '')).trim();
++
++			setText('tg-status', out || _('Chat ID is not set'));
++		}).catch(function(e) {
++			setText('tg-status', _('Error: ') + (e && e.message ? e.message : String(e || '')));
++		});
++	}
++});
+\ No newline at end of file
+diff --git a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+index 937bc000..1ebd7010 100644
+--- a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+@@ -20,6 +20,19 @@
+ 			]
+ 		}
+ 	},
++	"admin/services/perenio-tg": {
++		"title": "Telegram bot (PEJIR01)",
++		"order": 10,
++		"action": {
++			"type": "view",
++			"path": "perenio/tg"
++		},
++		"depends": {
++			"acl": [
++				"luci-app-perenio"
++			]
++		}
++	},
+ 	"admin/status/perenio-battery": {
+ 		"title": "Battery and power (Perenio)",
+ 		"order": 65,
+@@ -46,9 +59,9 @@
+ 			}
+ 		}
+ 	},
+-	"admin/status/perenio-diag": {
++	"admin/modem/diag": {
+ 		"title": "USB, LTE and battery diagnostics (Perenio)",
+-		"order": 68,
++		"order": 20,
+ 		"action": {
+ 			"type": "view",
+ 			"path": "perenio/diag"
+-- 
+2.39.5
+

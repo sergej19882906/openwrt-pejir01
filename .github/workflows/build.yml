@@ -238,6 +238,7 @@ jobs:
           sh tests/test-modem-page-render.sh
           sh tests/test-modem-page-tabs.sh
           sh tests/test-modem-menu.sh
+          sh tests/test-telegram-menu.sh
           sh tests/test-overlay-cleanup.sh
           sh tests/test-sms-chats.sh
 

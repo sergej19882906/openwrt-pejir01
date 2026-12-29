@@ -49,6 +49,7 @@ const ctx = {
 		env: { locale: 'ru' },
 		resource: function(p) { return p; },
 		location: { pathname: '/admin/modem' },
+		url: function(p) { return '/cgi-bin/luci/' + p; },
 		class: function() { return function() {}; }
 	},
 	fs: { readfile: noop, exec: noop, list: noop, stat: noop, read: noop },
@@ -70,7 +71,9 @@ const ctx = {
 		querySelector: function() { return makeNode('div'); },
 		querySelectorAll: function() { return []; },
 		createElement: function(tag) { return makeNode(tag); },
-		body: makeNode('body')
+		body: makeNode('body'),
+		head: makeNode('head'),
+		getElementsByTagName: function() { return [ makeNode('head') ]; }
 	},
 	console: console,
 	Promise: Promise,

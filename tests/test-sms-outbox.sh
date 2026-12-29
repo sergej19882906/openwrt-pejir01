@@ -190,10 +190,12 @@ fi
 
 # Настройки моста Telegram: конфиг надо загрузить, иначе LuCI молча
 # игнорирует uci.set() и apply падает с "данные не получены".
-if grep -q "uci.load('pejir_telegram')" "$JS"; then
-	ok "sms.js: конфиг моста загружается перед сохранением"
+# Страница бота вынесена отдельно (tg.js).
+TGJS="$PKG/htdocs/luci-static/resources/view/perenio/tg.js"
+if grep -q "uci.load('pejir_telegram')" "$TGJS"; then
+	ok "tg.js: конфиг моста загружается перед сохранением"
 else
-	fail "sms.js: нет uci.load('pejir_telegram') - сохранение не сработает"
+	fail "tg.js: нет uci.load('pejir_telegram') - сохранение не сработает"
 fi
 
 echo ""
