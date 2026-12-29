@@ -1,0 +1,54 @@
+From ca719aff66128c3a5468c501c38d798d599985c5 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 14:48:50 GMT
+Subject: =?utf-8?b?aTE4bjog0L/QtdGA0LXQstC+0LTRiyBTdGF0dXMg0LggRGlzYWJsZWQg0YHQvtCy?=
+ =?utf-8?b?0L/QsNC00LDRjtGCINGBINCx0LDQt9C+0LLRi9C8INC60LDRgtCw0LvQvtCz0L7Q?=
+ =?utf-8?b?vCBMdUNJ?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Сборка .110 упала на шаге «Run repository tests»: test-i18n-pages.sh
+проверяет, что наши переводы не противоречат базовому каталогу LuCI
+(modules/luci-base/po/ru/base.po).
+
+Два msgid из новой страницы «Модем» переводились не так, как их
+переводит сам LuCI:
+
+    msgid "Status"   -> "Состояние"   (в LuCI: "Статус")
+    msgid "Disabled" -> "Отключён"   (в LuCI: "Отключено")
+
+Из-за этого в интерфейсе одни и те же английские слова переводились
+по-разному в зависимости от страницы: у нас «Состояние», у LuCI
+«Статус». Теперь переводы совпадают с базовым каталогом.
+
+Тест test-i18n-pages.sh (шаг 4) падает на дереве без этого патча.
+---
+ package/luci-app-perenio/po/ru/luci-app-perenio.po | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 0c07d5c7..f3d573b9 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -763,7 +763,7 @@ msgstr "Останавливаем туннель терминала..."
+ msgid "failed"
+ msgstr "ошибка"
+ msgid "Status"
+-msgstr "Состояние"
++msgstr "Статус"
+ 
+ msgid "Bands"
+ msgstr "Диапазоны"
+@@ -922,7 +922,7 @@ msgid "Activation code"
+ msgstr "Код активации"
+ 
+ msgid "Disabled"
+-msgstr "Отключён"
++msgstr "Отключено"
+ 
+ msgid "Download profile"
+ msgstr "Скачать профиль"
+-- 
+2.39.5
+
