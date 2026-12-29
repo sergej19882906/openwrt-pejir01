@@ -213,11 +213,18 @@ if [ -f "$PAGE" ]; then
 	fi
 fi
 
+# Релиз .110: страница LTE больше не отдельный пункт меню - её вкладки
+# живут на единой странице «Модем».
 if [ -f "$MENU" ]; then
-	if grep -q '"perenio/lte"' "$MENU"; then
-		ok "в меню есть пункт страницы LTE"
+	if grep -q '"perenio/modem"' "$MENU"; then
+		ok "в меню есть единая страница модема (настройки LTE - в ней)"
 	else
-		fail "в меню нет пункта страницы LTE"
+		fail "в меню нет единой страницы модера"
+	fi
+	if grep -q 'admin/status/perenio-lte' "$MENU"; then
+		fail "отдельный пункт настроек LTE всё ещё в меню - модем продублирован"
+	else
+		ok "отдельного пункта настроек LTE в меню нет"
 	fi
 fi
 

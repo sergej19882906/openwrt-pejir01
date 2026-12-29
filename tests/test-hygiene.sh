@@ -117,18 +117,19 @@ fi
 # ВАЖНО: rpcd сверяет в scope "uci" ИМЯ КОНФИГА, а не "конфиг.секция":
 # запись вида "network.lte" не даёт никаких прав (fnmatch не совпадёт с
 # именем "network"), и uci/set отвечает "Permission denied". Поэтому
-# здесь именно имена конфигов: network, pejir_telegram и pejir_mwan
-# (конфиг модуля multi-WAN, релиз .65).
+# здесь именно имена конфигов: network, pejir_telegram, pejir_mwan
+# (конфиг модуля multi-WAN, релиз .65) и pejir_modem (реестр модемов
+# для eSIM, релиз .110).
 if python3 - "$ACL" <<'PYEOF'
 import json,sys
 a=json.load(open(sys.argv[1]))
 w=sorted(a['luci-app-perenio']['write']['uci'])
-sys.exit(0 if w==['network','pejir_mwan','pejir_telegram'] else 1)
+sys.exit(0 if w==['network','pejir_modem','pejir_mwan','pejir_telegram'] else 1)
 PYEOF
 then
-	ok "ACL: write.uci = network + pejir_telegram + pejir_mwan (имена конфигов)"
+	ok "ACL: write.uci = network + pejir_telegram + pejir_mwan + pejir_modem (имена конфигов)"
 else
-	fail "ACL: write.uci не равен именам конфигов network, pejir_telegram и pejir_mwan"
+	fail "ACL: write.uci не равен именам конфигов network, pejir_telegram, pejir_mwan и pejir_modem"
 fi
 
 # --- F16a: read.uci покрывает все конфиги, которые читают страницы ---------

@@ -1,0 +1,350 @@
+From 0d4f79f896110bf108c930586b95d94a8971f55d Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 08:55:23 +0000
+Subject: [PATCH] =?UTF-8?q?eSIM:=20helper=20pejir-lpac,=20=D1=80=D0=B5?=
+ =?UTF-8?q?=D0=B5=D1=81=D1=82=D1=80=20=D0=BC=D0=BE=D0=B4=D0=B5=D0=BC=D0=BE?=
+ =?UTF-8?q?=D0=B2=20=D0=B8=20=D0=BF=D1=80=D0=B0=D0=B2=D0=B0=20LuCI?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Helper /usr/libexec/pejir-lpac - тонкая обёртка над lpac для вкладки
+eSIM. Сам lpac не умеет выбирать транспорт: драйвер задаётся переменными
+окружения. Helper делает это за страницу:
+
+  * берёт AT-порт выбранного модема: реестр pejir_modem (секция
+    modemN, номер секции = номер модема), потом /etc/pejir/at-port
+    (туда пишет порт, подтверждённый живым AT-ответом), потом перебор
+    через mdm-at;
+  * определяет, какой AT-бэкенд умеет модем: AT+CSIM (модемы на
+    чипах Qualcomm - RM520N и подобные) или AT+CCHO (ETSI TS 127 007);
+  * ВКЛЮЧАЕТ проверку TLS для HTTP-бэкенда. Это важно: в lpac проверка
+    выключена по умолчанию (ssl_verifypeer=0, ssl_verifyhost=0), то
+    есть сертификат сервера оператора (SM-DP+) без нашего участия не
+    проверяется никогда;
+  * отдаёт JSON в формате lpac, при своей ошибке - code=-1 с текстом,
+    чтобы страница показала ошибку пользователю, а не молчала.
+
+Реестр модемов /etc/config/pejir_modem: секции modem1, modem2, ...
+Номер секции - это номер модема, который helper'ам передаётся первым
+аргументом.
+
+Каталог /usr/share/pejir/esim - место для корней GSMA CI (SGP.31, IoT
+eSIM): пользователь кладёт gsma-ci.pem. Если файла нет, helper
+использует системный CA-bundle: сертификаты SM-DP+ в Consumer-профиле
+выданы публичными центрами, системного bundle достаточно.
+
+ACL LuCI: добавлен exec для /usr/libexec/pejir-lpac и чтение/запись
+секций pejir_modem.
+---
+ .../share/rpcd/acl.d/luci-app-perenio.json    |  61 +++++-----
+ package/pejir-lpac/Makefile                   |  14 +++
+ .../pejir-lpac/root/etc/config/pejir_modem    |  19 ++++
+ .../pejir-lpac/root/usr/libexec/pejir-lpac    | 104 ++++++++++++++++++
+ 4 files changed, 170 insertions(+), 28 deletions(-)
+ create mode 100644 package/pejir-lpac/root/etc/config/pejir_modem
+ create mode 100755 package/pejir-lpac/root/usr/libexec/pejir-lpac
+
+diff --git a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+index ff1f8da..0905757 100644
+--- a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+@@ -115,7 +115,8 @@
+ 			"uci": [
+ 				"network",
+ 				"pejir_telegram",
+-				"pejir_mwan"
++				"pejir_mwan",
++				"pejir_modem"
+ 			]
+ 		},
+ 		"write": {
+@@ -123,6 +124,12 @@
+ 				"/etc/init.d/47-pejir-lte restart": [
+ 					"exec"
+ 				],
++				"/etc/init.d/50-pejir-mwan restart": [
++					"exec"
++				],
++				"/etc/init.d/50-pejir-mwan stop": [
++					"exec"
++				],
+ 				"/etc/init.d/homed-zigbee restart": [
+ 					"exec"
+ 				],
+@@ -168,6 +175,9 @@
+ 				"/usr/libexec/pejir-led": [
+ 					"exec"
+ 				],
++				"/usr/libexec/pejir-lpac": [
++					"exec"
++				],
+ 				"/usr/libexec/pejir-lte-apn": [
+ 					"exec"
+ 				],
+@@ -177,70 +187,64 @@
+ 				"/usr/libexec/pejir-modem-sms-clean": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-send-sms": [
+-					"exec"
+-				],
+-				"/usr/libexec/pejir-sms-clean": [
+-					"exec"
+-				],
+-				"/usr/libexec/pejir-sms-ctl": [
++				"/usr/libexec/pejir-mwan-ctl": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-sms-ctl export": [
++				"/usr/libexec/pejir-mwan-ctl apply": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-sms-ctl template-add": [
++				"/usr/libexec/pejir-mwan-ctl check": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-sms-ctl template-del": [
++				"/usr/libexec/pejir-mwan-ctl disable": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-sms-ctl templates": [
++				"/usr/libexec/pejir-mwan-ctl enable": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-tg": [
++				"/usr/libexec/pejir-mwan-ctl status": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-term-tunnel": [
++				"/usr/libexec/pejir-send-sms": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-term-tunnel start": [
++				"/usr/libexec/pejir-sms-clean": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-term-tunnel stop": [
++				"/usr/libexec/pejir-sms-ctl": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-ussd": [
++				"/usr/libexec/pejir-sms-ctl export": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/perenio-diag": [
++				"/usr/libexec/pejir-sms-ctl template-add": [
+ 					"exec"
+ 				],
+-				"/usr/sbin/idata_load --force": [
++				"/usr/libexec/pejir-sms-ctl template-del": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-mwan-ctl": [
++				"/usr/libexec/pejir-sms-ctl templates": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-mwan-ctl status": [
++				"/usr/libexec/pejir-term-tunnel": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-mwan-ctl enable": [
++				"/usr/libexec/pejir-term-tunnel start": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-mwan-ctl disable": [
++				"/usr/libexec/pejir-term-tunnel stop": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-mwan-ctl apply": [
++				"/usr/libexec/pejir-tg": [
+ 					"exec"
+ 				],
+-				"/usr/libexec/pejir-mwan-ctl check": [
++				"/usr/libexec/pejir-ussd": [
+ 					"exec"
+ 				],
+-				"/etc/init.d/50-pejir-mwan restart": [
++				"/usr/libexec/perenio-diag": [
+ 					"exec"
+ 				],
+-				"/etc/init.d/50-pejir-mwan stop": [
++				"/usr/sbin/idata_load --force": [
+ 					"exec"
+ 				]
+ 			},
+@@ -252,7 +256,8 @@
+ 			"uci": [
+ 				"network",
+ 				"pejir_telegram",
+-				"pejir_mwan"
++				"pejir_mwan",
++				"pejir_modem"
+ 			]
+ 		}
+ 	}
+diff --git a/package/pejir-lpac/Makefile b/package/pejir-lpac/Makefile
+index 3659d71..0a213ac 100644
+--- a/package/pejir-lpac/Makefile
++++ b/package/pejir-lpac/Makefile
+@@ -97,6 +97,20 @@ define Package/pejir-lpac/install
+ 	$(INSTALL_DIR) $(1)/usr/bin
+ 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/bin/lpac $(1)/usr/bin/lpac
+ 
++	# Helper для страницы «Модем»: выбирает транспорт (AT+CSIM или
++	# AT+CCHO), включает проверку TLS и отдаёт JSON.
++	$(INSTALL_DIR) $(1)/usr/libexec
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-lpac $(1)/usr/libexec/pejir-lpac
++
++	# Реестр модемов (номер секции = номер модема для helper'ов).
++	$(INSTALL_DIR) $(1)/etc/config
++	$(INSTALL_DATA) ./root/etc/config/pejir_modem $(1)/etc/config/pejir_modem
++
++	# Каталог для корней GSMA CI (SGP.31, IoT eSIM). Сами корни
++	# пользователь кладёт сюда: gsma-ci.pem. Если файла нет, helper
++	# использует системный CA-bundle.
++	$(INSTALL_DIR) $(1)/usr/share/pejir/esim
++
+ 	$(INSTALL_DIR) $(1)/usr/lib/lpac/driver
+ 	$(CP) $(PKG_INSTALL_DIR)/usr/lib/lpac/driver/*.so $(1)/usr/lib/lpac/driver/
+ 
+diff --git a/package/pejir-lpac/root/etc/config/pejir_modem b/package/pejir-lpac/root/etc/config/pejir_modem
+new file mode 100644
+index 0000000..fee8c64
+--- /dev/null
++++ b/package/pejir-lpac/root/etc/config/pejir_modem
+@@ -0,0 +1,19 @@
++# Реестр модемов PEJIR01.
++#
++# Секция modem1 - первый (и единственный штатный) LTE-модем.
++# Номер секции - это номер модема, который передаётся helper'ам
++# первым аргументом (например /usr/libexec/pejir-lpac 1 chip-info).
++#
++# Параметры:
++#   device - AT-порт модема. Если задан, он важнее автоматически
++#            найденного (init-скрипт 41-pejir-modem пишет подтверждённый
++#            живым AT-ответом порт в /etc/pejir/at-port).
++#            Обычно задавать не нужно.
++#   label  - имя модема для интерфейса (не обязательно).
++#
++# Для второго модема добавьте секцию modem2 - страница «Модем» покажет
++# его вторым чипом в переключателе.
++
++config modem 'modem1'
++	option index '1'
++	option label 'LTE modem'
+\ No newline at end of file
+diff --git a/package/pejir-lpac/root/usr/libexec/pejir-lpac b/package/pejir-lpac/root/usr/libexec/pejir-lpac
+new file mode 100755
+index 0000000..ad7d50b
+--- /dev/null
++++ b/package/pejir-lpac/root/usr/libexec/pejir-lpac
+@@ -0,0 +1,104 @@
++#!/bin/sh
++# pejir-lpac <номер-модема> <команда> [аргументы]
++#
++# Обёртка над lpac для страницы «Модем» (вкладка eSIM).
++#
++# lpac сам по себе не умеет выбирать транспорт: драйвер задаётся
++# переменными окружения (LPAC_APDU, LPAC_APDU_AT_DEVICE, LPAC_HTTP).
++# Helper делает это за страницу:
++#
++#   * берёт AT-порт выбранного модема (реестр pejir_modem, потом
++#     /etc/pejir/at-port, потом перебор через mdm-at);
++#   * определяет, какой AT-бэкенд умеет модем: AT+CSIM (модемы на
++#     чипах Qualcomm) или AT+CCHO (ETSI TS 127 007);
++#   * ВКЛЮЧАЕТ проверку TLS для HTTP-бэкенда (SM-DP+). В lpac она по
++#     умолчанию выключена: ssl_verifypeer=0, ssl_verifyhost=0. Без
++#     LPAC_HTTP_SSL_VERIFY=1 сертификат сервера оператора не проверяется
++#     никогда, а в lpac 2.3.0 проверка выключена жёстко, в коде.
++#
++# Вывод - JSON в том же формате, что у lpac:
++#   {"type":"lpa","payload":{"code":0,"message":"success","data":...}}
++# При своей ошибке отдаёт code=-1 с текстом: страница показывает его
++# пользователю, а не молчит.
++
++set -u
++
++LPAC_BIN=/usr/bin/lpac
++MDM_AT=/usr/bin/mdm-at
++# Корни GSMA CI для SGP.31 (IoT eSIM). Если файла нет, используется
++# системный CA- bundle: сертификаты SM-DP+ в Consumer-профиле выданы
++# публичными центрами, системного bundle достаточно.
++GSMA_TRUST=/usr/share/pejir/esim/gsma-ci.pem
++
++fail() {
++	printf '{"type":"lpa","payload":{"code":-1,"message":"%s","data":""}}\n' "$1"
++	exit 1
++}
++
++MODEM="${1:-}"
++CMD="${2:-}"
++[ -n "$MODEM" ] || fail "no modem index"
++[ -n "$CMD" ] || fail "no command"
++
++[ -x "$LPAC_BIN" ] || fail "lpac is not installed"
++
++# --- AT-порт выбранного модема ---
++# Реестр модемов: секции modem1, modem2, ... Номер модема - это номер
++# секции (1, 2, ...). В секции можно задать свой AT-порт (device) -
++# тогда он важнее автоматически найденного.
++port="$(uci -q get "pejir_modem.modem${MODEM}.device" 2>/dev/null || true)"
++[ -n "$port" ] || port="$(uci -q get "pejir_modem.${MODEM}.at_port" 2>/dev/null || true)"
++if [ -z "$port" ]; then
++	# Единственный модем: порт, который подтвердил живым AT-ответом.
++	port="$(head -n 1 /etc/pejir/at-port 2>/dev/null || true)"
++fi
++if [ -z "$port" ] && [ -x "$MDM_AT" ]; then
++	port="$("$MDM_AT" --port 2>/dev/null || true)"
++fi
++[ -n "$port" ] || fail "modem $MODEM: AT port not found"
++
++[ -c "$port" ] || fail "modem $MODEM: $port is not a device"
++
++# --- Какой AT-бэкенд умеет модем ---
++# AT+CSIM - модемы на чипах Qualcomm (RM520N и подобные).
++# AT+CCHO - ETSI TS 127 007 (Fibocom FM350 и другие).
++apdu=""
++if [ -x "$MDM_AT" ]; then
++	if "$MDM_AT" "AT+CSIM=?" "$port" 2>/dev/null | grep -q "^OK"; then
++		apdu="at_csim"
++	elif "$MDM_AT" "AT+CCHO=?" "$port" 2>/dev/null | grep -q "^OK"; then
++		apdu="at"
++	fi
++else
++	# Без mdm-at проба невозможна - берём более общий ETSI-бэкенд.
++	apdu="at"
++fi
++[ -n "$apdu" ] || fail "modem $MODEM: no eUICC support (neither AT+CSIM nor AT+CCHO)"
++
++# --- Команда lpac ---
++case "$CMD" in
++	chip-info)          set -- chip info ;;
++	chip-defaultsmdp)   set -- chip defaultsmdp ;;
++	profile-list)       set -- profile list ;;
++	profile-enable)     set -- profile enable "${3:-}" ;;
++	profile-disable)    set -- profile disable "${3:-}" ;;
++	profile-delete)     set -- profile delete "${3:-}" ;;
++	profile-nickname)   set -- profile nickname "${3:-}" "${4:-}" ;;
++	profile-download)   set -- profile download "${3:-}" ;;
++	profile-discovery)  set -- profile discovery "${3:-}" ;;
++	driver-list)        set -- driver list ;;
++	version)            set -- version ;;
++	*)                  fail "unknown command: $CMD" ;;
++esac
++
++# --- Запуск lpac ---
++# Проверка TLS включается явно: в lpac она по умолчанию выключена.
++export LPAC_APDU="$apdu"
++export LPAC_APDU_AT_DEVICE="$port"
++export LPAC_HTTP=curl
++export LPAC_HTTP_SSL_VERIFY=1
++if [ -f "$GSMA_TRUST" ]; then
++	export LPAC_HTTP_TRUST_STORE="$GSMA_TRUST"
++fi
++
++exec "$LPAC_BIN" "$@"
+\ No newline at end of file
+-- 
+2.39.5
+

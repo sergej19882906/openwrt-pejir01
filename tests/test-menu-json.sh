@@ -103,12 +103,22 @@ for f, data in menus:
                             % (rel, node, path))
 
 # --- 4) обратная проверка: наши страницы должны быть в меню -----------
+# Страницы, функция которых переехала на другую страницу: файл лежит
+# в образе, но отдельного пункта меню у него нет (доступен по прямой
+# ссылке). Список с причинами - чтобы страница не выпала случайно.
+embedded = {
+	"perenio/lte": "настройки LTE переехали на страницу «Модем» (вкладки «Диапазоны», «Подключение», «SIM-карта»)",
+}
+
 for pkg in our_pkgs:
     for v in sorted(glob.glob(os.path.join(tree, pkg,
             "htdocs/luci-static/resources/view/**/*.js"), recursive=True)):
         view = os.path.relpath(v, os.path.join(
             tree, pkg, "htdocs/luci-static/resources/view"))[:-3]
         if view not in registered:
+            if view in embedded:
+                print("   (страница %s: %s)" % (view, embedded[view]))
+                continue
             errs.append("страница %s (%s) НЕ зарегистрирована в меню - "
                         "недостижима из веб-интерфейса" % (view, pkg))
 

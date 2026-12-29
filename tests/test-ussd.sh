@@ -1,5 +1,5 @@
 #!/bin/sh
-# Тест USSD-запроса (AT+CUSD) на странице SMS.
+# Тест USSD-запроса (AT+CUSD) на странице «Модем» (вкладка «USSD»).
 #
 # Проверяются три вещи:
 #   1) наличие helper'а /usr/libexec/pejir-ussd, команды AT+CUSD и
@@ -25,7 +25,9 @@ fi
 PKG="${PEJIR_PKG:-$DEFAULT_PKG}"
 HELPER="$PKG/root/usr/libexec/pejir-ussd"
 ACL="$PKG/root/usr/share/rpcd/acl.d/luci-app-perenio.json"
-JS="$PKG/htdocs/luci-static/resources/view/perenio/sms.js"
+# Релиз .110: USSD переехал со страницы SMS на вкладку «USSD» единой
+# страницы «Модем».
+JS="$PKG/htdocs/luci-static/resources/view/perenio/modem.js"
 PO="$PKG/po/ru/luci-app-perenio.po"
 
 FAILED=0
@@ -75,11 +77,11 @@ python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$ACL" 2>/dev/null \
 	&& ok "ACL: валидный JSON" || fail "ACL: JSON невалиден"
 
 # --- 3) страница -----------------------------------------------------------
-for pat in "USSD request" "ussd-code" "ussd-result" "pejir-ussd"; do
+for pat in "USSD request" "pm-ussd-code" "pm-ussd-log" "pejir-ussd"; do
 	if grep -qF "$pat" "$JS"; then
-		ok "sms.js: есть '$pat'"
+		ok "modem.js: есть '$pat'"
 	else
-		fail "sms.js: нет '$pat'"
+		fail "modem.js: нет '$pat'"
 	fi
 done
 

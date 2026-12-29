@@ -480,12 +480,33 @@ CONFIG_PACKAGE_pejir-mwan=y
 CONFIG_PACKAGE_ip-full=y
 CONFIG_PACKAGE_sqm-scripts=y
 CONFIG_PACKAGE_luci-app-sqm=y
-CONFIG_PACKAGE_collectd=y
-CONFIG_PACKAGE_luci-app-statistics=y
-CONFIG_PACKAGE_nlbwmon=y
-CONFIG_PACKAGE_luci-app-nlbwmon=y
-CONFIG_PACKAGE_banip=y
-CONFIG_PACKAGE_luci-app-banip=y
+#
+# Счётчики трафика (решение владельца порта, 29.12.2026): в образе
+# остаётся ТОЛЬКО vnstat - он самый лёгкий, работает без демона и
+# имеет свою страницу LuCI "Статистика трафика".
+#
+# Убраны:
+#   collectd + luci-app-statistics - второй счётчик со своей страницей
+#     "Статистика" (плюс тяжёлый rrdtool: librrd1 531 КБ);
+#   nlbwmon + luci-app-nlbwmon - третий счётчик ("Счётчики соединений"),
+#     он же тянул luci-lib-chartjs и kmod-nf-conntrack-netlink.
+#
+# banip и gawk убраны по той же причине: блоклист IP по внешним фидам
+# на домашнем роутере за NAT бесполезен, а gawk больше нигде не нужен.
+#
+# ВАЖНО: firewall4 и rpcd-mod-rpcsys в apk-базе числятся зависимостями
+# banip, но удалять их нельзя - firewall4 это сам фаервол (выбран
+# build.sh), rpcd-mod-rpcsys нужен LuCI. Они остаются.
+#
+# Пакеты выключаются явно ("is not set"), а не просто удаляются из
+# .config: иначе defconfig подтянет их обратно по зависимостям.
+# Проверка собранного образа - scripts/image-cleanup-check.sh.
+# CONFIG_PACKAGE_collectd is not set
+# CONFIG_PACKAGE_luci-app-statistics is not set
+# CONFIG_PACKAGE_nlbwmon is not set
+# CONFIG_PACKAGE_luci-app-nlbwmon is not set
+# CONFIG_PACKAGE_banip is not set
+# CONFIG_PACKAGE_luci-app-banip is not set
 CONFIG_PACKAGE_vnstat2=y
 CONFIG_PACKAGE_luci-app-vnstat2=y
 CONFIG_PACKAGE_picocom=y
@@ -513,6 +534,29 @@ CONFIG_PACKAGE_modeminfo-serial-gosun=y
 CONFIG_PACKAGE_pingcontrol=y
 CONFIG_PACKAGE_qminfo=y
 CONFIG_PACKAGE_xmm-modem=y
+#
+# eSIM (этап Э5 релиза .110): свой пакет pejir-lpac - менеджер профилей
+# eSIM. Собирается из апстрима lpac (ветка main, зафиксированная по
+# коммиту) со всеми APDU-бэкендами: AT (ETSI 127 007), AT+CSIM, QMI,
+# QMI-over-QRTR, uQMI, MBIM и HTTP curl.
+#
+# Официальный пакет utils/lpac из фида не годится: в версии 2.3.0 нет
+# бэкенда AT+CSIM, нет драйвера uqmi и выключена проверка TLS.
+# Подробный разбор - в patches/0241-pejir-lpac-esim.patch.
+#
+# Тянет за собой libcurl (HTTP-бэкенд для загрузки профилей по коду
+# активации). Остальное - libqmi, libmbim, uqmi - в образе уже есть.
+CONFIG_PACKAGE_pejir-lpac=y
+# HTTP-бэкенд lpac (загрузка профиля eSIM по коду активации) - curl.
+# В образе .109 curl не было вовсе, он появляется впервые.
+CONFIG_PACKAGE_libcurl=y
+#
+# PC/SC для eUICC в USB-ридере (бэкенд PCSC в lpac). Пакета pcsc-lite
+# в ветке openwrt-25.12 фида нет - он перенесён в наше дерево как
+# pejir-pcsc (package/pejir-pcsc), поэтому здесь включаем уже готовые
+# пакеты libpcsclite и pcscd из этого дерева.
+CONFIG_PACKAGE_libpcsclite=y
+CONFIG_PACKAGE_pcscd=y
 # qminfo использует сообщения QMI, которых нет в коллекции basic:
 # DMS GET SOFTWARE_VERSION, DMS GET POWER_STATE, NAS GET LTE_CPHY_CA_INFO.
 # В libqmi 1.36 они лежат только в коллекции full (data/qmi-collection-
@@ -538,6 +582,22 @@ CONFIG_PACKAGE_dropbear=y
 CONFIG_CCACHE=y
 EOF
 make defconfig
+
+# Проверяем состав образа ДО сборки: если collectd/nlbwmon/banip
+# вернулись в .config (например, их подтянул какой-то зависимый пакет
+# при defconfig), то в образе снова окажется три счётчика трафика и
+# тяжёлый gawk. Ловим это здесь, а не в готовом образе.
+CLEANUP_CHECK="$REPO_DIR/scripts/image-cleanup-check.sh"
+if [ ! -f "$CLEANUP_CHECK" ]; then
+  ann error "build.sh: image cleanup" "нет $CLEANUP_CHECK"
+  echo "ОШИБКА: нет scripts/image-cleanup-check.sh"
+  exit 1
+fi
+if ! sh "$CLEANUP_CHECK" --config .config; then
+  ann error "build.sh: image cleanup" "состав счётчиков/banip в .config неверный"
+  echo "ОШИБКА: в .config лишние счётчики трафика или banip"
+  exit 1
+fi
 
 step "6. Download sources"
 export FORCE_UNSAFE_CONFIGURE=1
@@ -641,6 +701,24 @@ if [ -n "$SU" ]; then
           echo "ОШИБКА: в образе нет mkswap (bin/mkswap)"
           exit 1
         fi
+        # Состав счётчиков трафика и banip в готовом образе.
+        # Проверяет тот же скрипт, что и .config до сборки:
+        # в образе должен остаться только vnstat, а collectd/nlbwmon/
+        # banip/gawk - исчезнуть. Firewall и rpcd-mod-rpcsys обязаны
+        # остаться (в apk-базе они числятся зависимостями banip!).
+        if command -v unsquashfs >/dev/null 2>&1; then
+          ROOTFS_LIST_FILE="$(mktemp)"
+          printf '%s\n' "$ROOTFS_LIST" > "$ROOTFS_LIST_FILE"
+          if ! sh "$CLEANUP_CHECK" --files "$ROOTFS_LIST_FILE"; then
+            rm -f "$ROOTFS_LIST_FILE"
+            ann error "build.sh: image cleanup" "в образе лишние счётчики/banip или нет vnstat/фаервола"
+            echo "ОШИБКА: состав образа не соответствует решению по счётчикам"
+            exit 1
+          fi
+          rm -f "$ROOTFS_LIST_FILE"
+          echo "  счётчики трафика и banip в образе: OK (только vnstat)"
+        fi
+
         # Модуль multi-WAN (pejir-mwan) обязан попасть в образ вместе
         # с ip-full: без /usr/libexec/ip-full правила "ip rule fwmark"
         # не работают, и балансировка молча не включается.

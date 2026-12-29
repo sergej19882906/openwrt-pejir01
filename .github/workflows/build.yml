@@ -229,6 +229,11 @@ jobs:
           sh tests/test-bot-bridge-restart.sh
           sh tests/test-bot-tunnel-port.sh
           sh tests/test-ovl-stale-copy.sh
+          sh tests/test-image-cleanup.sh
+          sh tests/test-esim-lpac.sh
+          sh tests/test-esim-helper.sh
+          sh tests/test-modem-page.sh
+          sh tests/test-sms-chats.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

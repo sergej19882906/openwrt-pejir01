@@ -147,13 +147,15 @@ else
 	fail "ACL: нет доступа на чтение uci network"
 fi
 
+# Релиз .110: настройки LTE - вкладки единой страницы «Модем», отдельного
+# пункта меню больше нет.
 if python3 -c "
 import json,sys
 d=json.load(open('$MENU'))
-sys.exit(0 if 'admin/status/perenio-lte' in d else 1)"; then
-	ok "меню: есть единый пункт 'Настройки LTE (PEJIR01)'"
+sys.exit(0 if 'admin/modem' in d and 'admin/status/perenio-lte' not in d else 1)"; then
+	ok "меню: настройки LTE внутри единой страницы «Модем»"
 else
-	fail "меню: нет пункта 'Настройки LTE (PEJIR01)'"
+	fail "меню: настройки LTE не переехали на страницу «Модем»"
 fi
 
 if python3 -c "

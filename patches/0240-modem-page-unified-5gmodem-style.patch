@@ -1,0 +1,1448 @@
+From 27f8e51fe2578b836205077821dda3a74334a6db Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Mon, 28 Dec 2026 20:44:02 GMT
+Subject: =?utf-8?b?bHVjaS1hcHAtcGVyZW5pbzog0LXQtNC40L3QsNGPINGB0YLRgNCw0L3QuNGG0LAg?=
+ =?utf-8?b?0LzQvtC00LXQvNCwICg1Rykg0LIg0YHRgtC40LvQtSBsdWNpLWFwcC01Z21vZGVt?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../share/luci/menu.d/luci-app-modeminfo.json |  51 +-
+ .../resources/view/perenio/modem.css          | 306 +++++++++
+ .../resources/view/perenio/modem.js           | 634 ++++++++++++++++++
+ .../po/be/luci-app-perenio.po                 | 155 +++++
+ .../po/ru/luci-app-perenio.po                 | 155 +++++
+ .../share/luci/menu.d/luci-app-perenio.json   |  34 +-
+ .../share/rpcd/acl.d/luci-app-perenio.json    |  15 +-
+ 7 files changed, 1281 insertions(+), 69 deletions(-)
+ create mode 100644 package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css
+ create mode 100644 package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+
+diff --git a/package/luci-app-modeminfo/root/usr/share/luci/menu.d/luci-app-modeminfo.json b/package/luci-app-modeminfo/root/usr/share/luci/menu.d/luci-app-modeminfo.json
+index 95a6784..0967ef4 100644
+--- a/package/luci-app-modeminfo/root/usr/share/luci/menu.d/luci-app-modeminfo.json
++++ b/package/luci-app-modeminfo/root/usr/share/luci/menu.d/luci-app-modeminfo.json
+@@ -1,50 +1 @@
+-{
+-	"admin/modem": {
+-		"title": "Modem",
+-		"order": 45,
+-		"action": {
+-			"type": "firstchild",
+-			"recurse": true
+-		}
+-	},
+-
+-	"admin/modem/main": {
+-		"title": "Modeminfo",
+-		"order": 10,
+-		"action": {
+-			"type": "alias",
+-			"path": "admin/modem/main/main"
+-		},
+-		"depends": {
+-			"acl": [ "luci-app-modeminfo" ],
+-			"uci": { "modeminfo": true }
+-		}
+-	},
+-
+-	"admin/modem/main/main": {
+-		"title": "Network",
+-		"order": 51,
+-		"action": {
+-			"type": "view",
+-			"path": "modem/main"
+-		}
+-	},
+-	
+-	"admin/modem/main/hw": {
+-		"title": "Hardware",
+-		"order": 52,
+-		"action": {
+-			"type": "view",
+-			"path": "modem/hw"
+-		}
+-	},
+-	
+-	"admin/modem/main/config": {
+-		"title": "Setup",
+-		"order": 53,
+-		"action": {
+-			"type": "view",
+-			"path": "modem/setup"
+-		}
+-	}
+-}
++{}
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css
+new file mode 100644
+index 0000000..6976325
+--- /dev/null
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css
+@@ -0,0 +1,306 @@
++/* Оформление единой страницы модема PEJIR01.
++ *
++ * За образец взят luci-app-5gmodem (fildunsky): та же идея - шапка с
++ * вкладками-чипами, блок сведений об операторе слева, плитки с
++ * параметрами, моноширинные числа и приглушённый второстепенный текст.
++ * Отличия: цвета берём из активной темы LuCI (Argon), чтобы страница
++ * шла в одной гамме с остальным интерфейсом, и всё ограничено
++ * префиксом .pm, чтобы не задевать другие страницы.
++ */
++
++.pm,
++.pm *,
++.pm *::before,
++.pm *::after {
++	box-sizing: border-box;
++}
++
++.pm {
++	--pm-accent: var(--primary, #1a73e8);
++	--pm-on-accent: var(--text-on-accent, #fff);
++	--pm-surface: var(--surface-color, #fff);
++	--pm-inset: var(--surface-inset, #f1f3f4);
++	--pm-input: var(--input-bg, #fff);
++	--pm-text: var(--text-color, #202124);
++	--pm-text-strong: var(--text-strong, #202124);
++	--pm-muted: var(--muted-text, #5f6368);
++	--pm-line: var(--border-color, #e2e4e8);
++	--pm-line-soft: var(--border-color-low, #f1f3f4);
++	--pm-ok: var(--success, #137333);
++	--pm-warn: var(--warning, #b06000);
++	--pm-err: var(--danger, #c5221f);
++	--pm-track: rgba(128, 128, 128, .18);
++	--pm-radius: 6px;
++	--pm-radius-lg: 8px;
++	--pm-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
++}
++
++/* --- шапка и вкладки --- */
++
++.pm-bar {
++	margin: 0 0 1em 0;
++}
++
++.pm-bar-name {
++	font-family: var(--pm-mono);
++	font-size: 1.15em;
++	font-weight: 700;
++	letter-spacing: .3px;
++	padding: .2em 0 .5em 0;
++	display: flex;
++	align-items: center;
++	gap: .5em;
++	flex-wrap: wrap;
++}
++
++.pm-tabs {
++	display: flex;
++	flex-wrap: wrap;
++	gap: .4em;
++	padding-bottom: .2em;
++}
++
++.pm-tab {
++	padding: .35em 1em;
++	border-radius: var(--pm-radius);
++	cursor: pointer;
++	font-weight: 600;
++	display: inline-flex;
++	align-items: center;
++	gap: .4em;
++	border-left: 3px solid transparent;
++}
++
++.pm-tab:hover {
++	background: var(--pm-inset);
++}
++
++.pm-tab.active {
++	border-left: 3px solid var(--pm-accent);
++	cursor: default;
++}
++
++.pm-tab-label {
++	font-family: var(--pm-mono);
++}
++
++/* --- сведения об операторе --- */
++
++.pm-info {
++	display: flex;
++	align-items: flex-start;
++	gap: 1.2em;
++	flex-wrap: wrap;
++	padding: .6em 0 .2em;
++}
++
++.pm-info-signal {
++	text-align: center;
++	min-width: 46px;
++	line-height: 1.15;
++}
++
++.pm-info-signal img {
++	width: 34px;
++	height: 34px;
++}
++
++.pm-info-signal .pm-info-csq {
++	display: block;
++	font-size: 90%;
++	font-family: var(--pm-mono);
++}
++
++.pm-info-status {
++	display: flex;
++	flex-direction: column;
++	min-width: 8em;
++}
++
++.pm-info-status > * {
++	line-height: 1.5;
++	white-space: nowrap;
++}
++
++.pm-info-operator {
++	font-weight: 600;
++}
++
++.pm-info-reg,
++.pm-info-net {
++	font-size: 88%;
++	opacity: .75;
++}
++
++.pm-info-net {
++	font-family: var(--pm-mono);
++}
++
++.pm-info-info {
++	font-size: 92%;
++	opacity: .9;
++	flex: 1 1 16em;
++	min-width: 0;
++}
++
++.pm-info-tech {
++	font-weight: 600;
++	opacity: 1;
++}
++
++.pm-info-right {
++	margin-left: auto;
++	display: flex;
++	flex-direction: column;
++	align-items: flex-end;
++	gap: 4px;
++}
++
++/* --- метка состояния --- */
++
++.pm-chip {
++	display: inline-flex;
++	align-items: center;
++	gap: .35em;
++	padding: .1em .55em;
++	border: 1px solid currentColor;
++	border-radius: 5px;
++	font-size: .8em;
++	font-weight: 700;
++	line-height: 1.5;
++}
++
++.pm-chip-ok {
++	color: var(--pm-ok);
++}
++
++.pm-chip-warn {
++	color: var(--pm-warn);
++}
++
++.pm-chip-err {
++	color: var(--pm-err);
++}
++
++.pm-chip-info {
++	color: var(--pm-muted);
++}
++
++/* --- плитки параметров --- */
++
++.pm-tiles {
++	display: grid;
++	grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
++	gap: 8px;
++	margin: .6em 0 1em 0;
++}
++
++.pm-tile {
++	border: 1px solid var(--pm-line-soft);
++	border-radius: var(--pm-radius-lg);
++	background: var(--pm-surface);
++	padding: .5em .7em;
++	min-width: 0;
++}
++
++.pm-tile-label {
++	font-size: 12px;
++	font-weight: 600;
++	color: var(--pm-muted);
++	white-space: nowrap;
++	overflow: hidden;
++	text-overflow: ellipsis;
++}
++
++.pm-tile-value {
++	font-family: var(--pm-mono);
++	font-variant-numeric: tabular-nums;
++	font-weight: 600;
++	overflow-wrap: anywhere;
++}
++
++.pm-tile-wide {
++	grid-column: 1 / -1;
++}
++
++.pm-tile-muted .pm-tile-value {
++	color: var(--pm-muted);
++	font-weight: 500;
++}
++
++/* --- секции и строки --- */
++
++.pm-section {
++	margin-bottom: 1.2em;
++}
++
++.pm-section-title {
++	font-size: .95em;
++	font-weight: 600;
++	opacity: .8;
++	padding: 0 0 .35em 0;
++	display: block;
++	user-select: none;
++}
++
++.pm-row {
++	display: grid;
++	grid-template-columns: minmax(0, 12em) minmax(0, 1fr);
++	gap: .6em;
++	align-items: center;
++	padding: .35em 0;
++	border-bottom: 1px solid var(--pm-track);
++}
++
++.pm-row:last-child {
++	border-bottom: none;
++}
++
++.pm-row-label {
++	color: var(--pm-muted);
++	font-size: .92em;
++}
++
++.pm-actions {
++	display: flex;
++	flex-wrap: wrap;
++	gap: .5em;
++	margin: .8em 0 .4em 0;
++}
++
++.pm-log {
++	margin: .4em 0 0 0;
++	padding: .6em .8em;
++	border: 1px solid var(--pm-line-soft);
++	border-radius: var(--pm-radius);
++	background: var(--pm-inset);
++	font-family: var(--pm-mono);
++	font-size: .9em;
++	white-space: pre-wrap;
++	overflow-wrap: anywhere;
++	max-height: 22em;
++	overflow: auto;
++}
++
++.pm-log:empty {
++	display: none;
++}
++
++.pm-hint {
++	color: var(--pm-muted);
++	font-size: .88em;
++	margin: .2em 0 .6em 0;
++}
++
++/* На телефоне одна колонка: подписи и поля друг под другом. */
++@media (max-width: 600px) {
++	.pm-row {
++		grid-template-columns: minmax(0, 1fr);
++		gap: .2em;
++	}
++
++	.pm-info-right {
++		margin-left: 0;
++		align-items: flex-start;
++	}
++}
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+new file mode 100644
+index 0000000..57cad49
+--- /dev/null
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -0,0 +1,634 @@
++'use strict';
++'require view';
++'require fs';
++'require uci';
++'require ui';
++'require poll';
++'require dom';
++
++/* Единая страница модема PEJIR01 (GosunCn GM510).
++ *
++ * На одной странице собрано всё, что относится к модему:
++ *   - состояние сети: оператор, тип сети, диапазон, RSSI/RSRP/SINR/RSRQ,
++ *     ARFCN, LAC/CID, температура модема, адреса;
++ *   - диапазоны 3G/4G (AT+ZBAND);
++ *   - параметры подключения: APN, тип PDP, логин и пароль, авторизация,
++ *     DNS, режим канала;
++ *   - SIM: PIN, номер SIM, сброс модема;
++ *   - USSD-запросы к оператору;
++ *   - диагностика модема.
++ *
++ * Оформление повторяет luci-app-5gmodem: шапка с вкладками-чипами,
++ * блок сведений об операторе, плитки параметров, моноширинные числа.
++ * Стили лежат в modem.css и ограничены префиксом .pm.
++ *
++ * Данные берёт фоновый сборщик pejir-modem-cache: он опрашивает модем и
++ * пишет /tmp/pejir-modem.json. Браузер только читает файл, поэтому
++ * страница не тормозит и не занимает AT-порт. */
++
++var STATE_FILE = '/tmp/pejir-modem.json';
++var APN_HELPER = '/usr/libexec/pejir-lte-apn';
++var MODEM_HELPER = '/usr/libexec/pejir-modem-ctl';
++var BAND_HELPER = '/usr/libexec/pejir-band';
++var USSD_HELPER = '/usr/libexec/pejir-ussd';
++var DIAG_HELPER = '/usr/libexec/perenio-diag';
++var LTE_INIT = '/etc/init.d/47-pejir-lte';
++
++var TABS = [
++	{ 'id': 'pm-state', 'title': _('Status') },
++	{ 'id': 'pm-bands', 'title': _('Bands') },
++	{ 'id': 'pm-conn', 'title': _('Connection') },
++	{ 'id': 'pm-sim', 'title': _('SIM card') },
++	{ 'id': 'pm-ussd', 'title': _('USSD') },
++	{ 'id': 'pm-diag', 'title': _('Diagnostics') }
++];
++
++/* Диапазоны 3G/4G: список и маски - как в стоковой прошивке
++ * (network.lte.perenio_band, AT+ZBAND). */
++var BANDS = [
++	[ 'umts01', _('3G: band 1 (2100 MHz)') ],
++	[ 'umts08', _('3G: band 8 (900 MHz)') ],
++	[ 'lte01', _('4G: band 1 (2100 MHz)') ],
++	[ 'lte03', _('4G: band 3 (1800 MHz)') ],
++	[ 'lte07', _('4G: band 7 (2600 MHz)') ],
++	[ 'lte08', _('4G: band 8 (900 MHz)') ],
++	[ 'lte20', _('4G: band 20 (800 MHz)') ],
++	[ 'lte38', _('4G: band 38 (2600 MHz, TDD)') ]
++];
++
++var PDP_TYPES = [
++	[ 'ip', _('IPv4') ],
++	[ 'ipv6', _('IPv6') ],
++	[ 'ipv4v6', _('IPv4 and IPv6') ]
++];
++
++var CHANNEL_MODES = [
++	[ 'all', _('Auto (3G and 4G)') ],
++	[ 'umts', _('3G only') ],
++	[ 'lte', _('4G only') ]
++];
++
++var AUTH_TYPES = [
++	[ 'none', _('None') ],
++	[ 'pap', _('PAP') ],
++	[ 'chap', _('CHAP') ],
++	[ 'both', _('CHAP and PAP') ]
++];
++
++/* Поля подключения: подпись, id поля и ключ в network.lte. */
++var FIELDS = [
++	{ 'id': 'pm-apn', 'label': _('APN'), 'key': 'apn', 'def': '' },
++	{ 'id': 'pm-pdptype', 'label': _('PDP type'), 'key': 'pdptype', 'def': 'ip', 'options': PDP_TYPES },
++	{ 'id': 'pm-username', 'label': _('Username'), 'key': 'username', 'def': '' },
++	{ 'id': 'pm-password', 'label': _('Password'), 'key': 'password', 'def': '', 'type': 'password' },
++	{ 'id': 'pm-auth', 'label': _('Authentication type'), 'key': 'auth', 'def': 'none', 'options': AUTH_TYPES },
++	{ 'id': 'pm-dns', 'label': _('DNS (optional)'), 'key': 'dns', 'def': '' },
++	{ 'id': 'pm-mode', 'label': _('Channel mode'), 'key': 'modes', 'def': 'all', 'options': CHANNEL_MODES }
++];
++
++/* Плитки состояния: подпись, ключ в JSON, признак «скрыть значение»
++ * (IMEI и IMSI - личные данные, показываем только последние цифры). */
++var TILES = [
++	{ 'id': 'pm-t-device', 'label': _('Modem'), 'key': 'device' },
++	{ 'id': 'pm-t-firmware', 'label': _('Firmware'), 'key': 'firmware' },
++	{ 'id': 'pm-t-mode', 'label': _('Modem mode'), 'key': 'mode' },
++	{ 'id': 'pm-t-rssi', 'label': _('RSSI'), 'key': 'rssi' },
++	{ 'id': 'pm-t-rsrp', 'label': _('RSRP'), 'key': 'rsrp' },
++	{ 'id': 'pm-t-sinr', 'label': _('SINR'), 'key': 'sinr' },
++	{ 'id': 'pm-t-rsrq', 'label': _('RSRQ'), 'key': 'rsrq' },
++	{ 'id': 'pm-t-arfcn', 'label': _('ARFCN'), 'key': 'arfcn' },
++	{ 'id': 'pm-t-lac', 'label': _('LAC'), 'key': 'lac' },
++	{ 'id': 'pm-t-cid', 'label': _('CID'), 'key': 'cid' },
++	{ 'id': 'pm-t-cell', 'label': _('Cell'), 'key': 'cell' },
++	{ 'id': 'pm-t-enbid', 'label': _('eNB ID'), 'key': 'enbid' },
++	{ 'id': 'pm-t-pci', 'label': _('PCI'), 'key': 'pci' },
++	{ 'id': 'pm-t-bwdl', 'label': _('Bandwidth DL'), 'key': 'bwdl' },
++	{ 'id': 'pm-t-chiptemp', 'label': _('Modem temperature'), 'key': 'chiptemp' },
++	{ 'id': 'pm-t-distance', 'label': _('Distance'), 'key': 'distance' },
++	{ 'id': 'pm-t-imei', 'label': _('IMEI'), 'key': 'imei', 'mask': true },
++	{ 'id': 'pm-t-iccid', 'label': _('SIM card number'), 'key': 'iccid', 'mask': true },
++	{ 'id': 'pm-t-imsi', 'label': _('IMSI'), 'key': 'imsi', 'mask': true }
++];
++
++/* Уровень сигнала по CSQ - как на странице модема. */
++var SIGNAL_STEPS = [
++	{ 'max': 10, 'icn': 'signal-000-000.svg' },
++	{ 'max': 25, 'icn': 'signal-000-025.svg' },
++	{ 'max': 50, 'icn': 'signal-025-050.svg' },
++	{ 'max': 75, 'icn': 'signal-050-075.svg' },
++	{ 'max': 999, 'icn': 'signal-075-100.svg' }
++];
++
++var ACTIVE = 'pm-state';
++var MODEM = null;
++var TIMER = null;
++
++function byId(id) {
++	return document.getElementById(id);
++}
++
++function dash(v) {
++	if (v === undefined || v === null)
++		return '-';
++
++	v = String(v).trim();
++
++	if (v === '' || v === '--')
++		return '-';
++
++	return v;
++}
++
++/* Идентификаторы показываем частично: IMEI и IMSI - личные данные,
++ * в выводе страницы им не место. */
++function mask(v) {
++	var s = dash(v);
++
++	if (s === '-')
++		return s;
++
++	var stars = new Array(s.length + 1).join('*');
++
++	if (s.length <= 4)
++		return stars;
++
++	return stars.slice(0, s.length - 4) + s.slice(-4);
++}
++
++function setText(id, text) {
++	var el = byId(id);
++
++	if (el)
++		el.textContent = text;
++}
++
++function log(id, text) {
++	setText(id, text);
++}
++
++function tile(id, label) {
++	return E('div', { 'class': 'pm-tile' }, [
++		E('div', { 'class': 'pm-tile-label' }, label),
++		E('div', { 'class': 'pm-tile-value', 'id': id }, '-')
++	]);
++}
++
++function chip(text, kind) {
++	return E('span', { 'class': 'pm-chip pm-chip-' + (kind || 'info') }, text);
++}
++
++function cur(key) {
++	var v = uci.get('network', 'lte', key);
++
++	return (v == null) ? '' : String(v);
++}
++
++function currentBands() {
++	var s = uci.get('network', 'lte', 'perenio_band');
++
++	if (s == null)
++		return [];
++
++	if (Array.isArray(s))
++		return s;
++
++	return String(s).split(/\s+/).filter(function(x) { return x != ''; });
++}
++
++function input(id, type, value) {
++	return E('input', { 'type': type, 'id': id, 'value': value, 'class': 'cbi-input-text' });
++}
++
++function select(id, options, value) {
++	var opts = [];
++
++	options.forEach(function(o) {
++		opts.push(E('option', { 'value': o[0], 'selected': (o[0] == value) }, o[1]));
++	});
++
++	return E('select', { 'id': id, 'class': 'cbi-input-select' }, opts);
++}
++
++/* Файл состояния кладёт фоновый сборщик. */
++function readState() {
++	return fs.read(STATE_FILE).then(function(text) {
++		var data = null;
++
++		try {
++			data = JSON.parse(text);
++		} catch (e) {
++			data = null;
++		}
++
++		MODEM = (data && data.modem && data.modem.length) ? data.modem[0] : null;
++
++		return MODEM;
++	}).catch(function() {
++		MODEM = null;
++
++		return null;
++	});
++}
++
++function signalIcon(per) {
++	var p = parseInt(per, 10);
++
++	if (isNaN(p))
++		p = 0;
++
++	var icn = SIGNAL_STEPS[0].icn;
++
++	SIGNAL_STEPS.forEach(function(s) {
++		if (p <= s.max)
++			icn = s.icn;
++	});
++
++	return L.resource('view/modem/icons/' + icn);
++}
++
++/* Обновление блока состояния: плитки и шапка. */
++function paintState() {
++	var m = MODEM || {};
++	var cops = dash(m.cops);
++	var parts = cops.split(',');
++	var operator = (parts.length > 1 ? parts[0] : cops).trim();
++	var tech = (parts.length > 1 ? parts[1] : '').trim();
++	var reg = dash(m.reg);
++	var online = /registered|home/i.test(reg) || /^[1-5]$/.test(reg);
++
++	setText('pm-operator', operator);
++	setText('pm-tech', tech);
++	setText('pm-reg', dash(m.reg));
++	setText('pm-csq', dash(m.csq_per) + '%');
++
++	var img = byId('pm-signal-img');
++
++	if (img)
++		img.setAttribute('src', signalIcon(m.csq_per));
++
++	var st = byId('pm-state-chip');
++
++	if (st) {
++		st.textContent = '';
++		st.appendChild(online ? chip(_('In network'), 'ok') : chip(_('Not registered'), 'err'));
++	}
++
++	TILES.forEach(function(t) {
++		var value = dash(m[t.key]);
++
++		if (t.mask)
++			value = mask(m[t.key]);
++
++		setText(t.id, value);
++	});
++
++	var ip = dash(m.ip);
++
++	setText('pm-ip', ip);
++}
++
++return view.extend({
++	load: function() {
++		return readState();
++	},
++
++	render: function() {
++		var self = this;
++		var root = E('div', { 'class': 'pm' });
++
++		/* Шапка: имя модема и вкладки. */
++		var tabs = E('div', { 'class': 'pm-tabs' });
++
++		TABS.forEach(function(t) {
++			var tab = E('div', { 'class': 'pm-tab' + (t.id == ACTIVE ? ' active' : ''),
++				'data-tab': t.id }, [
++				E('span', { 'class': 'pm-tab-label' }, t.title)
++			]);
++
++			tab.addEventListener('click', L.bind(self.showTab, self, t.id));
++			tabs.appendChild(tab);
++		});
++
++		root.appendChild(E('div', { 'class': 'pm-bar' }, [
++			E('div', { 'class': 'pm-bar-name' }, [
++				E('span', {}, 'GosunCn GM510'),
++				E('span', { 'class': 'pm-chip pm-chip-info' }, _('LTE modem'))
++			]),
++			tabs
++		]));
++
++		/* Панель «Состояние». */
++		var statePanel = E('div', { 'class': 'pm-panel', 'id': 'pm-state' }, [
++			E('div', { 'class': 'pm-info' }, [
++				E('div', { 'class': 'pm-info-signal' }, [
++					E('img', { 'id': 'pm-signal-img', 'alt': _('Signal level') }),
++					E('span', { 'class': 'pm-info-csq', 'id': 'pm-csq' }, '-')
++				]),
++				E('div', { 'class': 'pm-info-status' }, [
++					E('span', { 'class': 'pm-info-operator', 'id': 'pm-operator' }, '-'),
++					E('span', { 'class': 'pm-info-reg', 'id': 'pm-reg' }, '-'),
++					E('span', { 'class': 'pm-info-net', 'id': 'pm-tech' }, '-')
++				]),
++				E('div', { 'class': 'pm-info-info' }, [
++					E('span', { 'class': 'pm-info-tech' }, _('Connection')),
++					E('span', {}, ' '),
++					E('span', { 'id': 'pm-ip' }, '-')
++				]),
++				E('div', { 'class': 'pm-info-right' }, [
++					E('span', { 'id': 'pm-state-chip' }, '-')
++				])
++			]),
++			E('div', { 'class': 'pm-tiles', 'id': 'pm-tiles' }, TILES.map(function(t) {
++				return tile(t.id, t.label);
++			})),
++			E('div', { 'class': 'pm-actions' }, [
++				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++					'id': 'pm-refresh' }, _('Refresh'))
++			]),
++			E('div', { 'class': 'pm-log', 'id': 'pm-state-log' }, '')
++		]);
++
++		root.appendChild(statePanel);
++
++		/* Панель «Диапазоны». */
++		var bandRows = [];
++		var bandSel = currentBands();
++
++		BANDS.forEach(function(b) {
++			bandRows.push(E('div', { 'class': 'pm-row' }, [
++				E('div', { 'class': 'pm-row-label' }, b[1]),
++				E('div', {}, E('input', { 'type': 'checkbox', 'class': 'pm-band-box',
++					'id': 'pm-band-' + b[0], 'value': b[0],
++					'checked': bandSel.indexOf(b[0]) >= 0 }))
++			]));
++		});
++
++		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-bands', 'style': 'display:none' }, [
++			E('span', { 'class': 'pm-section-title' }, _('Allowed frequency bands')),
++			E('div', { 'class': 'pm-hint' }, _('The list is stored in network.lte.perenio_band and applied with the AT+ZBAND command, exactly as in the stock firmware. If nothing is selected, the modem keeps all bands enabled by default.')),
++			E('div', { 'class': 'pm-section' }, bandRows),
++			E('div', { 'class': 'pm-actions' }, [
++				E('button', { 'class': 'cbi-button cbi-button-save', 'type': 'button',
++					'id': 'pm-bands-save' }, _('Save bands')),
++				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++					'id': 'pm-bands-apply' }, _('Apply bands now')),
++				E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
++					'id': 'pm-bands-show' }, _('Show current bands'))
++			]),
++			E('div', { 'class': 'pm-log', 'id': 'pm-bands-log' }, '')
++		]));
++
++		/* Панель «Подключение». */
++		var connRows = [];
++
++		FIELDS.forEach(function(f) {
++			var value = cur(f.key);
++
++			if (value === '' && f.def)
++				value = f.def;
++
++			var field = f.options ? select(f.id, f.options, value)
++				: input(f.id, f.type || 'text', value);
++
++			connRows.push(E('div', { 'class': 'pm-row' }, [
++				E('div', { 'class': 'pm-row-label' }, f.label),
++				E('div', {}, field)
++			]));
++		});
++
++		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-conn', 'style': 'display:none' }, [
++			E('span', { 'class': 'pm-section-title' }, _('Mobile connection settings')),
++			E('div', { 'class': 'pm-hint' }, _('The settings are written to the network.lte section. Press Apply now to send them to the modem.')),
++			E('div', { 'class': 'pm-section' }, connRows),
++			E('div', { 'class': 'pm-actions' }, [
++				E('button', { 'class': 'cbi-button cbi-button-save', 'type': 'button',
++					'id': 'pm-conn-save' }, _('Save')),
++				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++					'id': 'pm-conn-apply' }, _('Apply now'))
++			]),
++			E('div', { 'class': 'pm-log', 'id': 'pm-conn-log' }, '')
++		]));
++
++		/* Панель «SIM». */
++		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-sim', 'style': 'display:none' }, [
++			E('span', { 'class': 'pm-section-title' }, _('SIM card')),
++			E('div', { 'class': 'pm-row' }, [
++				E('div', { 'class': 'pm-row-label' }, _('PIN code')),
++				E('div', {}, input('pm-pin', 'password', ''))
++			]),
++			E('div', { 'class': 'pm-actions' }, [
++				E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
++					'id': 'pm-pin-status' }, _('Check PIN')),
++				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++					'id': 'pm-pin-enable' }, _('Enable PIN')),
++				E('button', { 'class': 'cbi-button cbi-button-remove', 'type': 'button',
++					'id': 'pm-pin-disable' }, _('Disable PIN')),
++				E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
++					'id': 'pm-cnum' }, _('Read SIM number')),
++				E('button', { 'class': 'cbi-button cbi-button-remove', 'type': 'button',
++					'id': 'pm-reset' }, _('Reset modem'))
++			]),
++			E('div', { 'class': 'pm-log', 'id': 'pm-sim-log' }, '')
++		]));
++
++		/* Панель «USSD». */
++		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-ussd', 'style': 'display:none' }, [
++			E('span', { 'class': 'pm-section-title' }, _('USSD request')),
++			E('div', { 'class': 'pm-hint' }, _('The code is sent to the operator as an AT command. Common codes: *100# - balance, *101# - number, *102# - tariff.')),
++			E('div', { 'class': 'pm-row' }, [
++				E('div', { 'class': 'pm-row-label' }, _('Code')),
++				E('div', {}, input('pm-ussd-code', 'text', '*100#'))
++			]),
++			E('div', { 'class': 'pm-actions' }, [
++				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++					'id': 'pm-ussd-send' }, _('Send'))
++			]),
++			E('div', { 'class': 'pm-log', 'id': 'pm-ussd-log' }, '')
++		]));
++
++		/* Панель «Диагностика». */
++		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-diag', 'style': 'display:none' }, [
++			E('span', { 'class': 'pm-section-title' }, _('Modem diagnostics')),
++			E('div', { 'class': 'pm-hint' }, _('The report shows the USB port of the modem, the AT port, the LTE interface and the related services.')),
++			E('div', { 'class': 'pm-actions' }, [
++				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++					'id': 'pm-diag-run' }, _('Run diagnostics'))
++			]),
++			E('div', { 'class': 'pm-log', 'id': 'pm-diag-log' }, '')
++		]));
++
++		paintState();
++
++		byId('pm-refresh').addEventListener('click', L.bind(self.doRefresh, self));
++		byId('pm-bands-save').addEventListener('click', L.bind(self.doBandsSave, self));
++		byId('pm-bands-apply').addEventListener('click', L.bind(self.doBandsApply, self));
++		byId('pm-bands-show').addEventListener('click', L.bind(self.doBandsShow, self));
++		byId('pm-conn-save').addEventListener('click', L.bind(self.doConnSave, self));
++		byId('pm-conn-apply').addEventListener('click', L.bind(self.doConnApply, self));
++		byId('pm-pin-status').addEventListener('click', L.bind(self.doPinStatus, self));
++		byId('pm-pin-enable').addEventListener('click', L.bind(self.doPinEnable, self));
++		byId('pm-pin-disable').addEventListener('click', L.bind(self.doPinDisable, self));
++		byId('pm-cnum').addEventListener('click', L.bind(self.doCnum, self));
++		byId('pm-reset').addEventListener('click', L.bind(self.doReset, self));
++		byId('pm-ussd-send').addEventListener('click', L.bind(self.doUssd, self));
++		byId('pm-diag-run').addEventListener('click', L.bind(self.doDiag, self));
++
++		TIMER = poll.add(L.bind(self.doRefresh, self), 10);
++
++		return root;
++	},
++
++	showTab: function(id) {
++		ACTIVE = id;
++
++		TABS.forEach(function(t) {
++			var panel = byId(t.id);
++
++			if (panel)
++				panel.style.display = (t.id == id) ? '' : 'none';
++
++			var tab = document.querySelector('.pm-tab[data-tab=' + t.id + ']');
++
++			if (tab)
++				tab.classList.toggle('active', t.id == id);
++		});
++	},
++
++	doRefresh: function() {
++		var self = this;
++
++		return readState().then(function() {
++			paintState();
++		}).catch(function() {
++			paintState();
++		});
++	},
++
++	doBandsSave: function(ev) {
++		var btn = ev.currentTarget;
++		var picked = [];
++
++		BANDS.forEach(function(b) {
++			var box = byId('pm-band-' + b[0]);
++
++			if (box && box.checked)
++				picked.push(b[0]);
++		});
++
++		btn.disabled = true;
++
++		/* Список пишем одним значением - так же, как на странице настроек
++		 * LTE: uci сам разложит его по элементам списка. */
++		uci.set('network', 'lte', 'perenio_band', picked);
++
++		return uci.save().then(function() {
++			return uci.apply();
++		}).then(function() {
++			btn.disabled = false;
++			log('pm-bands-log', _('Bands saved. Press Apply bands now to send them to the modem.'));
++		}).catch(function(e) {
++			btn.disabled = false;
++			log('pm-bands-log', _('Failed to save: ') + (e && e.message ? e.message : e));
++		});
++	},
++
++	doBandsApply: function(ev) {
++		return this.runHelper(ev, BAND_HELPER, [ 'apply' ], 'pm-bands-log',
++			_('Sending the setting to the modem...'));
++	},
++
++	doBandsShow: function(ev) {
++		return this.runHelper(ev, BAND_HELPER, [ 'show' ], 'pm-bands-log',
++			_('Reading the modem bands...'));
++	},
++
++	doConnSave: function(ev) {
++		var btn = ev.currentTarget;
++
++		btn.disabled = true;
++
++		FIELDS.forEach(function(f) {
++			var el = byId(f.id);
++			var v = el ? el.value : '';
++
++			if (f.key == 'dns' && String(v).trim() === '')
++				uci.unset('network', 'lte', f.key);
++			else
++				uci.set('network', 'lte', f.key, v);
++		});
++
++		return uci.save().then(function() {
++			return uci.apply();
++		}).then(function() {
++			btn.disabled = false;
++			log('pm-conn-log', _('Saved. Press Apply now to send the settings to the modem.'));
++		}).catch(function(e) {
++			btn.disabled = false;
++			log('pm-conn-log', _('Failed to save: ') + (e && e.message ? e.message : e));
++		});
++	},
++
++	doConnApply: function(ev) {
++		return this.runHelper(ev, LTE_INIT, [ 'restart' ], 'pm-conn-log',
++			_('Sending the settings to the modem...'));
++	},
++
++	doPinStatus: function(ev) {
++		return this.runHelper(ev, MODEM_HELPER, [ 'pin-status' ], 'pm-sim-log',
++			_('Reading the SIM status...'));
++	},
++
++	doPinEnable: function(ev) {
++		var pin = (byId('pm-pin') || {}).value || '';
++
++		return this.runHelper(ev, MODEM_HELPER, [ 'pin-set', pin ], 'pm-sim-log',
++			_('Enabling the PIN...'));
++	},
++
++	doPinDisable: function(ev) {
++		var pin = (byId('pm-pin') || {}).value || '';
++
++		return this.runHelper(ev, MODEM_HELPER, [ 'pin-disable', pin ], 'pm-sim-log',
++			_('Disabling the PIN...'));
++	},
++
++	doCnum: function(ev) {
++		return this.runHelper(ev, MODEM_HELPER, [ 'cnum' ], 'pm-sim-log',
++			_('Reading the SIM number...'));
++	},
++
++	doReset: function(ev) {
++		return this.runHelper(ev, MODEM_HELPER, [ 'reset' ], 'pm-sim-log',
++			_('Resetting the modem...'));
++	},
++
++	doUssd: function(ev) {
++		var code = (byId('pm-ussd-code') || {}).value || '';
++
++		return this.runHelper(ev, USSD_HELPER, [ code ], 'pm-ussd-log',
++			_('Sending the USSD request...'));
++	},
++
++	doDiag: function(ev) {
++		return this.runHelper(ev, DIAG_HELPER, [], 'pm-diag-log',
++			_('Collecting the diagnostics...'));
++	},
++
++	/* Общий запуск helper'а: кнопка блокируется, в лог пишется вывод. */
++	runHelper: function(ev, path, args, logId, busyText) {
++		var btn = ev.currentTarget;
++
++		btn.disabled = true;
++		log(logId, busyText);
++
++		return fs.exec(path, args).then(function(r) {
++			var out = (r && r.stdout ? r.stdout : '') + (r && r.stderr ? r.stderr : '');
++
++			btn.disabled = false;
++			log(logId, out.trim() || _('Done'));
++		}).catch(function(e) {
++			btn.disabled = false;
++			log(logId, _('Error: ') + (e && e.message ? e.message : String(e || '')));
++		});
++	}
++});
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index 45045f5..da9b3f2 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -1070,3 +1070,158 @@ msgstr "Спыняем туннель тэрмінала..."
+ 
+ msgid "failed"
+ msgstr "памылка"
++msgid "Status"
++msgstr "Статус"
++
++msgid "Bands"
++msgstr "Дыяпазоны"
++
++msgid "Connection"
++msgstr "Падключэнне"
++
++msgid "USSD"
++msgstr "USSD"
++
++msgid "Diagnostics"
++msgstr "Дыягнастыка"
++
++msgid "Modem"
++msgstr "Мадэм"
++
++msgid "Modem 5G (PEJIR01)"
++msgstr "Мадэм 5G (PEJIR01)"
++
++msgid "Firmware"
++msgstr "Прашыўка"
++
++msgid "Modem mode"
++msgstr "Рэжым мадэма"
++
++msgid "RSSI"
++msgstr "RSSI"
++
++msgid "RSRP"
++msgstr "RSRP"
++
++msgid "SINR"
++msgstr "SINR"
++
++msgid "RSRQ"
++msgstr "RSRQ"
++
++msgid "ARFCN"
++msgstr "ARFCN"
++
++msgid "LAC"
++msgstr "LAC"
++
++msgid "CID"
++msgstr "CID"
++
++msgid "Cell"
++msgstr "Сектар"
++
++msgid "eNB ID"
++msgstr "ID базавай станцыі"
++
++msgid "PCI"
++msgstr "PCI"
++
++msgid "Bandwidth DL"
++msgstr "Паласа DL"
++
++msgid "Modem temperature"
++msgstr "Тэмпература мадэма"
++
++msgid "Distance"
++msgstr "Адлегласць"
++
++msgid "IMEI"
++msgstr "IMEI"
++
++msgid "SIM card number"
++msgstr "Нумар SIM-карты"
++
++msgid "IMSI"
++msgstr "IMSI"
++
++msgid "In network"
++msgstr "У сетцы"
++
++msgid "Not registered"
++msgstr "Не зарэгістраваны"
++
++msgid "LTE modem"
++msgstr "LTE-мадэм"
++
++msgid "Allowed frequency bands"
++msgstr "Дазволеныя дыяпазоны"
++
++msgid "The list is stored in network.lte.perenio_band and applied with the AT+ZBAND command, exactly as in the stock firmware. If nothing is selected, the modem keeps all bands enabled by default."
++msgstr "Спіс захоўваецца ў network.lte.perenio_band і прымяняецца камандай AT+ZBAND - як у стокавай прашыўцы. Калі нічога не выбрана, мадэм па змаўчанні пакідае ўсе дыяпазоны ўключанымі."
++
++msgid "Mobile connection settings"
++msgstr "Налады мабільнага падключэння"
++
++msgid "The settings are written to the network.lte section. Press Apply now to send them to the modem."
++msgstr "Налады запісваюцца ў секцыю network.lte. Націсніце «Прымяніць», каб адправіць іх мадэму."
++
++msgid "PIN code"
++msgstr "Код PIN"
++
++msgid "Check PIN"
++msgstr "Праверыць PIN"
++
++msgid "Enable PIN"
++msgstr "Уключыць PIN"
++
++msgid "Disable PIN"
++msgstr "Адключыць PIN"
++
++msgid "Read SIM number"
++msgstr "Прачытаць нумар SIM"
++
++msgid "Reset modem"
++msgstr "Перазагрузіць мадэм"
++
++msgid "The code is sent to the operator as an AT command. Common codes: *100# - balance, *101# - number, *102# - tariff."
++msgstr "Код адпраўляецца аператару камандай AT. Звычайныя коды: *100# - баланс, *101# - нумар, *102# - тарыф."
++
++msgid "Code"
++msgstr "Код"
++
++msgid "Modem diagnostics"
++msgstr "Дыягнастыка мадэма"
++
++msgid "The report shows the USB port of the modem, the AT port, the LTE interface and the related services."
++msgstr "Справаздача паказвае USB-порт мадэма, AT-порт, інтэрфейс LTE і звязаныя службы."
++
++msgid "Run diagnostics"
++msgstr "Збіраць дыягнастыку"
++
++msgid "Bands saved. Press Apply bands now to send them to the modem."
++msgstr "Дыяпазоны захаваны. Націсніце «Прымяніць дыяпазоны», каб адправіць іх мадэму."
++
++msgid "Saved. Press Apply now to send the settings to the modem."
++msgstr "Захавана. Націсніце «Прымяніць», каб адправіць налады мадэму."
++
++msgid "Reading the SIM status..."
++msgstr "Чытаем стан SIM-карты..."
++
++msgid "Enabling the PIN..."
++msgstr "Уключаем PIN..."
++
++msgid "Disabling the PIN..."
++msgstr "Адключаем PIN..."
++
++msgid "Reading the SIM number..."
++msgstr "Чытаем нумар SIM-карты..."
++
++msgid "Resetting the modem..."
++msgstr "Перазагружаем мадэм..."
++
++msgid "Sending the USSD request..."
++msgstr "Адпраўляем USSD-запыт..."
++
++msgid "Collecting the diagnostics..."
++msgstr "Збіраем дыягнастыку..."
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 76edd2d..becb734 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -762,3 +762,158 @@ msgstr "Останавливаем туннель терминала..."
+ 
+ msgid "failed"
+ msgstr "ошибка"
++msgid "Status"
++msgstr "Состояние"
++
++msgid "Bands"
++msgstr "Диапазоны"
++
++msgid "Connection"
++msgstr "Подключение"
++
++msgid "USSD"
++msgstr "USSD"
++
++msgid "Diagnostics"
++msgstr "Диагностика"
++
++msgid "Modem"
++msgstr "Модем"
++
++msgid "Modem 5G (PEJIR01)"
++msgstr "Модем 5G (PEJIR01)"
++
++msgid "Firmware"
++msgstr "Прошивка"
++
++msgid "Modem mode"
++msgstr "Режим модема"
++
++msgid "RSSI"
++msgstr "RSSI"
++
++msgid "RSRP"
++msgstr "RSRP"
++
++msgid "SINR"
++msgstr "SINR"
++
++msgid "RSRQ"
++msgstr "RSRQ"
++
++msgid "ARFCN"
++msgstr "ARFCN"
++
++msgid "LAC"
++msgstr "LAC"
++
++msgid "CID"
++msgstr "CID"
++
++msgid "Cell"
++msgstr "Сектор"
++
++msgid "eNB ID"
++msgstr "ID базовой станции"
++
++msgid "PCI"
++msgstr "PCI"
++
++msgid "Bandwidth DL"
++msgstr "Полоса DL"
++
++msgid "Modem temperature"
++msgstr "Температура модема"
++
++msgid "Distance"
++msgstr "Расстояние"
++
++msgid "IMEI"
++msgstr "IMEI"
++
++msgid "SIM card number"
++msgstr "Номер SIM-карты"
++
++msgid "IMSI"
++msgstr "IMSI"
++
++msgid "In network"
++msgstr "В сети"
++
++msgid "Not registered"
++msgstr "Не зарегистрирован"
++
++msgid "LTE modem"
++msgstr "LTE-модем"
++
++msgid "Allowed frequency bands"
++msgstr "Разрешённые диапазоны"
++
++msgid "The list is stored in network.lte.perenio_band and applied with the AT+ZBAND command, exactly as in the stock firmware. If nothing is selected, the modem keeps all bands enabled by default."
++msgstr "Список хранится в network.lte.perenio_band и применяется командой AT+ZBAND - как в стоковой прошивке. Если ничего не выбрано, модем по умолчанию оставляет включёнными все диапазоны."
++
++msgid "Mobile connection settings"
++msgstr "Настройки мобильного подключения"
++
++msgid "The settings are written to the network.lte section. Press Apply now to send them to the modem."
++msgstr "Настройки записываются в секцию network.lte. Нажмите «Применить», чтобы отправить их модему."
++
++msgid "PIN code"
++msgstr "Код PIN"
++
++msgid "Check PIN"
++msgstr "Проверить PIN"
++
++msgid "Enable PIN"
++msgstr "Включить PIN"
++
++msgid "Disable PIN"
++msgstr "Отключить PIN"
++
++msgid "Read SIM number"
++msgstr "Прочитать номер SIM"
++
++msgid "Reset modem"
++msgstr "Перезагрузить модем"
++
++msgid "The code is sent to the operator as an AT command. Common codes: *100# - balance, *101# - number, *102# - tariff."
++msgstr "Код отправляется оператору командой AT. Обычные коды: *100# - баланс, *101# - номер, *102# - тариф."
++
++msgid "Code"
++msgstr "Код"
++
++msgid "Modem diagnostics"
++msgstr "Диагностика модема"
++
++msgid "The report shows the USB port of the modem, the AT port, the LTE interface and the related services."
++msgstr "Отчёт показывает USB-порт модема, AT-порт, интерфейс LTE и связанные службы."
++
++msgid "Run diagnostics"
++msgstr "Собрать диагностику"
++
++msgid "Bands saved. Press Apply bands now to send them to the modem."
++msgstr "Диапазоны сохранены. Нажмите «Применить диапазоны», чтобы отправить их модему."
++
++msgid "Saved. Press Apply now to send the settings to the modem."
++msgstr "Сохранено. Нажмите «Применить», чтобы отправить настройки модему."
++
++msgid "Reading the SIM status..."
++msgstr "Читаем состояние SIM-карты..."
++
++msgid "Enabling the PIN..."
++msgstr "Включаем PIN..."
++
++msgid "Disabling the PIN..."
++msgstr "Отключаем PIN..."
++
++msgid "Reading the SIM number..."
++msgstr "Читаем номер SIM-карты..."
++
++msgid "Resetting the modem..."
++msgstr "Перезагружаем модем..."
++
++msgid "Sending the USSD request..."
++msgstr "Отправляем USSD-запрос..."
++
++msgid "Collecting the diagnostics..."
++msgstr "Собираем диагностику..."
+diff --git a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+index ee2f21f..8e775e4 100644
+--- a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+@@ -1,4 +1,25 @@
+ {
++	"admin/modem": {
++		"title": "Modem",
++		"order": 45,
++		"action": {
++			"type": "firstchild",
++			"recurse": true
++		}
++	},
++	"admin/modem/pejir": {
++		"title": "Modem 5G (PEJIR01)",
++		"order": 10,
++		"action": {
++			"type": "view",
++			"path": "perenio/modem"
++		},
++		"depends": {
++			"acl": [
++				"luci-app-perenio"
++			]
++		}
++	},
+ 	"admin/status/perenio-battery": {
+ 		"title": "Battery and power (Perenio)",
+ 		"order": 65,
+@@ -75,19 +96,6 @@
+ 			]
+ 		}
+ 	},
+-	"admin/status/perenio-lte": {
+-		"title": "LTE settings (PEJIR01)",
+-		"order": 71,
+-		"action": {
+-			"type": "view",
+-			"path": "perenio/lte"
+-		},
+-		"depends": {
+-			"acl": [
+-				"luci-app-perenio"
+-			]
+-		}
+-	},
+ 	"admin/status/perenio-mwan": {
+ 		"title": "Multi-WAN: WAN and LTE (PEJIR01)",
+ 		"order": 72,
+diff --git a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+index 0d296ad..ff1f8da 100644
+--- a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+@@ -9,6 +9,9 @@
+ 				"/etc/config/idata": [
+ 					"read"
+ 				],
++				"/etc/config/pejir_mwan": [
++					"read"
++				],
+ 				"/etc/pejir/term/password": [
+ 					"read"
+ 				],
+@@ -33,6 +36,12 @@
+ 				"/tmp/pejir-battery-volt": [
+ 					"read"
+ 				],
++				"/tmp/pejir-modem.json": [
++					"read"
++				],
++				"/tmp/pejir-mwan.state": [
++					"read"
++				],
+ 				"/tmp/pejir-signal": [
+ 					"read"
+ 				],
+@@ -95,12 +104,6 @@
+ 				],
+ 				"/var/spool/sms/sent/*": [
+ 					"read"
+-				],
+-				"/etc/config/pejir_mwan": [
+-					"read"
+-				],
+-				"/tmp/pejir-mwan.state": [
+-					"read"
+ 				]
+ 			},
+ 			"ubus": {
+-- 
+2.39.5
+

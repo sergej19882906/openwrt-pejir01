@@ -1,0 +1,249 @@
+From c1551f9d3f606856915f4b4e2b541eb3e3d31990 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 08:47:58 +0000
+Subject: [PATCH] =?UTF-8?q?pejir-lpac:=20eSIM=20(lpac)=20=D1=81=D0=BE=20?=
+ =?UTF-8?q?=D0=B2=D1=81=D0=B5=D0=BC=D0=B8=20APDU-=D0=B1=D1=8D=D0=BA=D0=B5?=
+ =?UTF-8?q?=D0=BD=D0=B4=D0=B0=D0=BC=D0=B8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Менеджер профилей eSIM для страницы «Модем». Собран из апстрима
+estkme-group/lpac, ветка main, зафиксированная по коммиту
+11d9cbc5848caf71c3d1e2f87df5011e3e102d81.
+
+Почему своя сборка, а не официальный пакет utils/lpac из фида
+openwrt-25.12 (версия 2.3.0) - разбор исходников:
+
+  * AT-бэкенд в 2.3.0 только один, AT+CCHO. Бэкенда AT+CSIM, который
+    нужен модемам на чипах Qualcomm (RM520N и подобные), там нет
+    вообще - он появляется только в main (at_etsi_csim.c);
+  * драйвера uqmi в 2.3.0 нет, он есть только в main. То есть опция
+    LPAC_WITH_UQMI в официальном Makefile ни на что не влияет;
+  * проверка TLS в 2.3.0 выключена безусловно: в driver/http/curl.c
+    стоит CURLOPT_SSL_VERIFYPEER=0 и CURLOPT_SSL_VERIFYHOST=0, то
+    есть сертификат сервера оператора (SM-DP+) не проверяется никогда;
+  * в 2.3.0 сломан stdio-бэкенд: json_print возвращает bool, а applet
+    ждёт int.
+
+В main есть всё нужное: driver_apdu_at (AT+CCHO) и driver_apdu_at_csim
+(AT+CSIM) собираются оба, есть uqmi, qmi, qmi_qrtr, mbim, а проверка
+TLS управляема (CURLOPT_CAINFO и переменные окружения).
+
+Ветка main не зафиксирована релизом, поэтому собираем конкретный
+коммит: ветку могут сломать в любой момент, а нам нужен
+воспроизводимый образ.
+
+Два патча к апстриму:
+
+  * 010-cmake-policy-version-minimum: cJSON, который lpac тянет через
+    FetchContent, объявляет cmake_minimum_required(VERSION 3.0...4.0),
+    а в OpenWrt 25.12 cmake уже 4.2, где версии ниже 3.5 не
+    поддерживаются. CMAKE_POLICY_VERSION_MINIMUM=3.5 это обходит;
+  * 020-cmake-curl-pkgconfig: пакет curl в OpenWrt не ставит
+    CURLConfig.cmake, поэтому find_package(CURL) не сработал бы.
+    Переходим на pkg-config, который OpenWrt предоставляет.
+
+Включены бэкенды: AT (ETSI 127 007), AT+CSIM, QMI, QMI-over-QRTR,
+uQMI, MBIM, HTTP curl. PCSC выключен: пакета pcsc-lite в ветке
+openwrt-25.12 фида нет, а он нужен только для съёмной eSIM-карты в
+USB-ридере.
+
+Зависимости: libcurl (HTTP-бэкенд SM-DP+), libqmi и libmbim (уже в
+нашем образе), uqmi (CLI для uQMI-бэкенда, тоже уже в образе).
+В образ попадает /usr/bin/lpac, библиотеки lpac-utils и euicc и
+драйверы в /usr/lib/lpac/driver.
+---
+ package/pejir-lpac/Makefile                   | 109 ++++++++++++++++++
+ .../010-cmake-policy-version-minimum.patch    |  28 +++++
+ .../patches/020-cmake-curl-pkgconfig.patch    |  26 +++++
+ 3 files changed, 163 insertions(+)
+ create mode 100644 package/pejir-lpac/Makefile
+ create mode 100644 package/pejir-lpac/patches/010-cmake-policy-version-minimum.patch
+ create mode 100644 package/pejir-lpac/patches/020-cmake-curl-pkgconfig.patch
+
+diff --git a/package/pejir-lpac/Makefile b/package/pejir-lpac/Makefile
+new file mode 100644
+index 0000000..3659d71
+--- /dev/null
++++ b/package/pejir-lpac/Makefile
+@@ -0,0 +1,109 @@
++# SPDX-License-Identifier: AGPL-3.0-only
++#
++# lpac - менеджер профилей eSIM (eUICC LPA).
++#
++# СВОЯ СБОРКА вместо официального пакета openwrt/packages/utils/lpac
++# версии 2.3.0. Разбор исходников (29.12.2026) показал, что 2.3.0 не
++# подходит по трём причинам:
++#
++#   * AT-бэкенд только один - AT+CCHO (ETS TS 127 007). Бэкенда AT+CSIM,
++#     который нужен модемам на чипах Qualcomm (RM520N и подобные), в 2.3.0
++#     нет вообще;
++#   * драйвера uqmi в 2.3.0 нет - он появляется только в main. То есть
++#     опция LPAC_WITH_UQMI в официальном Makefile ни на что не влияет;
++#   * проверка TLS в 2.3.0 выключена безусловно: в driver/http/curl.c
++#     стоит CURLOPT_SSL_VERIFYPEER=0 и CURLOPT_SSL_VERIFYHOST=0, то есть
++#     сертификат сервера оператора (SM-DP+) не проверяется никогда.
++#
++# В main есть всё нужное: driver_apdu_at (AT+CCHO) и driver_apdu_at_csim
++# (AT+CSIM) собираются оба, есть драйверы uqmi, qmi, qmi_qrtr, mbim, pcsc,
++# а проверка TLS управляема (CURLOPT_CAINFO и переменные окружения).
++#
++# Ветка main не зафиксирована релизом, поэтому собираем конкретный коммит:
++# ветку могут сломать в любой момент, а нам нужен воспроизводимый образ.
++
++include $(TOPDIR)/rules.mk
++
++PKG_NAME:=pejir-lpac
++PKG_VERSION:=2.3.0
++PKG_RELEASE:=1
++PKG_MAINTAINER:=PEJIR01 port <support@pejir01.local>
++PKG_LICENSE:=AGPL-3.0-only LGPL-2.0-only
++PKG_LICENSE_FILES:=LICENSES
++
++PKG_COMMIT:=11d9cbc5848caf71c3d1e2f87df5011e3e102d81
++PKG_SOURCE:=lpac-$(PKG_COMMIT).tar.gz
++PKG_SOURCE_URL:=https://codeload.github.com/estkme-group/lpac/tar.gz/$(PKG_COMMIT)
++PKG_HASH:=4634557227057c02c83ade859d17a1eec260a525787cbad1b7a66dd106693f66
++
++include $(INCLUDE_DIR)/package.mk
++include $(INCLUDE_DIR)/cmake.mk
++
++# BUILD_TESTING=OFF обязателен: тесты самого lpac требуют библиотеку
++# Criterion, которой в OpenWrt нет.
++#
++# LPAC_WITH_APDU_PCSC выключен: пакета pcsc-lite в ветке openwrt-25.12
++# фида нет (в master и openwrt-24.10 он есть), а тянуть его сюда -
++# отдельная работа. Остальные бэкенды (AT, AT+CSIM, QMI, QMI-over-QRTR,
++# uQMI, MBIM) покрывают все модемы с eUICC; PCSC нужен только для
++# съёмной eSIM-карты в USB-ридере.
++CMAKE_OPTIONS += \
++	-DBUILD_TESTING=OFF \
++	-DLPAC_WITH_APDU_AT=ON \
++	-DLPAC_WITH_APDU_PCSC=OFF \
++	-DLPAC_WITH_APDU_QMI=ON \
++	-DLPAC_WITH_APDU_QMI_QRTR=ON \
++	-DLPAC_WITH_APDU_UQMI=ON \
++	-DLPAC_WITH_APDU_MBIM=ON \
++	-DLPAC_WITH_HTTP_CURL=ON
++
++# qmi-glib >= 1.36.0 нужен для QMI-бэкенда (в образах OpenWrt 25.12
++# libqmi 1.36.0 - подходит ровно).
++# libcurl нужен для HTTP-бэкенда (SM-DP+).
++# uqmi - CLI, которым lpac сам вызывает модем (уже есть в нашем образе).
++define Package/pejir-lpac
++  SECTION:=utils
++  CATEGORY:=Utilities
++  TITLE:=eUICC eSIM LPA (все APDU-бэкенды)
++  DEPENDS:= \
++    +libcurl \
++    +libqmi \
++    +libmbim \
++    +uqmi \
++    +glib2 \
++    +libqmi:libqmi-dev \
++    +libmbim:libmbim-dev \
++    +libcurl:libcurl-dev
++  # OpenWrt 25.12 проверяет, что все NEEDED-библиотеки пакета объявлены
++  # в provides, и роняет сборку с "missing dependencies for the following
++  # libraries". Наш бинарь lpac тянет liblpac-utils.so и
++  # libeuicc-driver-loader.so.2, а драйверы .so - liblpac-utils.so,
++  # поэтому объявляем их явно.
++  PROVIDES:=liblpac-utils.so libeuicc-driver-loader.so.2
++  URL:=https://github.com/estkme-group/lpac
++endef
++
++define Package/pejir-lpac/description
++  lpac is an eUICC eSIM LPA manager written in C. It manages eSIM profiles
++  on eUICC SIM cards or modules using multiple backends: AT (ETSI 127 007),
++  AT+CSIM, QMI, QMI over QRTR, uQMI and MBIM.
++
++  This is a build from the upstream main branch pinned to a specific commit,
++  because the released 2.3.0 has no AT+CSIM backend, no uQMI backend and
++  disables TLS certificate verification.
++endef
++
++define Package/pejir-lpac/install
++	$(INSTALL_DIR) $(1)/usr/bin
++	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/bin/lpac $(1)/usr/bin/lpac
++
++	$(INSTALL_DIR) $(1)/usr/lib/lpac/driver
++	$(CP) $(PKG_INSTALL_DIR)/usr/lib/lpac/driver/*.so $(1)/usr/lib/lpac/driver/
++
++	$(INSTALL_DIR) $(1)/usr/lib
++	$(CP) $(PKG_INSTALL_DIR)/usr/lib/liblpac-utils.so* $(1)/usr/lib/
++	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libeuicc*.so* $(1)/usr/lib/
++	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libeuicc-driver-loader*.so* $(1)/usr/lib/
++endef
++
++$(eval $(call BuildPackage,pejir-lpac))
+\ No newline at end of file
+diff --git a/package/pejir-lpac/patches/010-cmake-policy-version-minimum.patch b/package/pejir-lpac/patches/010-cmake-policy-version-minimum.patch
+new file mode 100644
+index 0000000..e64083e
+--- /dev/null
++++ b/package/pejir-lpac/patches/010-cmake-policy-version-minimum.patch
+@@ -0,0 +1,28 @@
++From: PEJIR01 port <support@pejir01.local>
++Subject: [PATCH] build: cmake policy version for the bundled cJSON
++
++The cJSON sources that lpac pulls in with FetchContent declare
++cmake_minimum_required(VERSION 3.0...4.0). CMake 4 removed support for
++compatibility levels older than 3.5, so configuring the package fails
++with "Compatibility with CMake < 3.5 has been removed".
++
++Setting CMAKE_POLICY_VERSION_MINIMUM to 3.5 keeps the cJSON build
++working while the rest of the project keeps its own policy settings.
++
++---
++--- a/CMakeLists.txt
+++++ b/CMakeLists.txt
++@@ -5,7 +5,13 @@
++     HOMEPAGE_URL "https://github.com/estkme-group/lpac"
++     DESCRIPTION "C-based eUICC LPA."
++     LANGUAGES C)
+++# cJSON (подтягивается FetchContent) требует cmake_minimum_required(VERSION 3.0),
+++# а в OpenWrt 25.12 cmake уже 4.2 - там версии ниже 3.5 не поддерживаются.
+++# CMAKE_POLICY_VERSION_MINIMUM говорит cmake, какую минимальную политику
+++# считать для чужих проектов с меньшей версией.
+++set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
++ set(CMAKE_C_STANDARD 99)
+++
++ set(CMAKE_C_STANDARD_REQUIRED ON)
++ 
++ include(CMakeDependentOption)
+diff --git a/package/pejir-lpac/patches/020-cmake-curl-pkgconfig.patch b/package/pejir-lpac/patches/020-cmake-curl-pkgconfig.patch
+new file mode 100644
+index 0000000..17b44b8
+--- /dev/null
++++ b/package/pejir-lpac/patches/020-cmake-curl-pkgconfig.patch
+@@ -0,0 +1,26 @@
++From: PEJIR01 port <support@pejir01.local>
++Subject: [PATCH] build: find libcurl through pkg-config
++
++OpenWrt's curl package does not install the CMake package config files
++(CURLConfig.cmake) - only the pkg-config file, the headers and
++curl-config. find_package(CURL) therefore fails during the build.
++
++Switch the HTTP backend to pkg-config, which is what OpenWrt provides.
++The resulting target is the same imported library, so the code does not
++change.
++
++---
++--- a/driver/CMakeLists.txt
+++++ b/driver/CMakeLists.txt
++@@ -177,8 +177,9 @@
++     if(WIN32)
++         target_link_libraries(driver_http_curl PRIVATE ${DL_LIBRARY})
++     else()
++-        find_package(CURL REQUIRED COMPONENTS HTTPS)
++-        target_link_libraries(driver_http_curl PRIVATE CURL::libcurl)
+++        find_package(PkgConfig REQUIRED)
+++        pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
+++        target_link_libraries(driver_http_curl PRIVATE PkgConfig::CURL)
++     endif()
++     install(TARGETS driver_http_curl LIBRARY DESTINATION ${DRIVER_INSTALL_PATH})
++ endif()
+-- 
+2.39.5
+

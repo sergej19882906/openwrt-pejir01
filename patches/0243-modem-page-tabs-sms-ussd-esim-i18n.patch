@@ -1,0 +1,895 @@
+From 79674d464531a858811f5eba25bc5598b25d5b0e Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 09:16:37 GMT
+Subject: =?utf-8?b?0KHRgtGA0LDQvdC40YbQsCDCq9Cc0L7QtNC10LzCuzog0LLQutC70LDQtNC60Lgg?=
+ =?utf-8?b?U01TINC4IGVTSU0sINC/0LXRgNC10LrQu9GO0YfQsNGC0LXQu9GMINC80L7QtNC1?=
+ =?utf-8?b?0LzQvtCyLCDQstGL0L3QvtGBIFVTU0Q=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Страница «Модем» доведена до финального вида:
+
+  * вкладка «SMS» - страница сообщений подключается модулем
+    view.perenio.sms. Экземпляр view подменяет содержимое контейнера
+    LuCI (конструктор View выводит «Loading view…» в #view), поэтому
+    берём прототип класса и вызываем render() сами - так this в
+    методах страницы остаётся правильным;
+  * вкладка «USSD» - USSD уходит со страницы SMS, там теперь
+    ссылка на вкладку «USSD» страницы «Модем»;
+  * вкладка «eSIM» - условная: появляется, если в образе есть lpac.
+    Наличие eUICC проверяется при открытии вкладки (AT-порт делят
+    фоновые потребители - SMS и LTE), при отсутствии eUICC вкладка
+    убирается совсем;
+  * переключатель модемов в шапке - список модемов из
+    /tmp/pejir-modem.json, для одного модема не показывается;
+  * переводы ru/be на 19 новых строк.
+---
+ .../resources/view/perenio/modem.css          |  75 ++++
+ .../resources/view/perenio/modem.js           | 413 +++++++++++++++++-
+ .../luci-static/resources/view/perenio/sms.js |  68 +--
+ .../po/be/luci-app-perenio.po                 |  57 +++
+ .../po/ru/luci-app-perenio.po                 |  57 +++
+ 5 files changed, 598 insertions(+), 72 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css
+index 6976325..19eebd8 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css
+@@ -304,3 +304,78 @@
+ 		align-items: flex-start;
+ 	}
+ }
++
++/* Переключатель модемов в шапке: чипы как в остальном интерфейсе. */
++.pm-modems {
++	display: inline-flex;
++	flex-wrap: wrap;
++	gap: .3em;
++	margin-left: .5em;
++}
++
++.pm-modems .pm-chip {
++	cursor: pointer;
++}
++
++/* Вкладка SMS: содержимое подключается модулем view.perenio.sms,
++ * поэтому здесь только рамка и отступы. */
++#pm-sms-body {
++	margin-top: .4em;
++}
++
++/* Вкладка eSIM: карточка чипа и карточки профилей. */
++.pm-esim-chip {
++	display: grid;
++	grid-template-columns: max-content minmax(0, 1fr);
++	gap: .3em .8em;
++	align-items: center;
++	margin: .4em 0 .8em 0;
++	padding: .7em .9em;
++	border: 1px solid var(--pm-line-soft);
++	border-radius: var(--pm-radius);
++	background: var(--pm-inset);
++}
++
++.pm-esim-chip .pm-row-label {
++	color: var(--pm-muted);
++	font-size: .85em;
++}
++
++.pm-esim-profile {
++	display: grid;
++	grid-template-columns: minmax(0, 1fr) max-content max-content;
++	gap: .6em;
++	align-items: center;
++	padding: .6em .8em;
++	margin-bottom: .4em;
++	border: 1px solid var(--pm-line-soft);
++	border-radius: var(--pm-radius);
++	background: var(--pm-inset);
++}
++
++.pm-esim-profile-name {
++	font-weight: 600;
++}
++
++.pm-esim-profile-iccid {
++	color: var(--pm-muted);
++	font-family: var(--pm-mono);
++	font-size: .85em;
++	word-break: break-all;
++}
++
++.pm-esim-profile-actions {
++	display: flex;
++	gap: .4em;
++	flex-wrap: wrap;
++}
++
++@media (max-width: 600px) {
++	.pm-esim-chip {
++		grid-template-columns: minmax(0, 1fr);
++	}
++
++	.pm-esim-profile {
++		grid-template-columns: minmax(0, 1fr);
++	}
++}
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index 57cad49..36f0dd6 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -33,16 +33,28 @@ var BAND_HELPER = '/usr/libexec/pejir-band';
+ var USSD_HELPER = '/usr/libexec/pejir-ussd';
+ var DIAG_HELPER = '/usr/libexec/perenio-diag';
+ var LTE_INIT = '/etc/init.d/47-pejir-lte';
++/* eSIM: helper сам выбирает транспорт (AT+CSIM или AT+CCHO), включает
++ * проверку TLS и отдаёт JSON. Номер модема - первым аргументом. */
++var LPAC_HELPER = '/usr/libexec/pejir-lpac';
++/* Страница SMS подключается как модуль, а не как отдельный view:
++ * создание экземпляра view подменяет содержимое контейнера LuCI,
++ * поэтому мы берём прототип и вызываем render() сами. */
++var SMS_VIEW = 'view.perenio.sms';
+ 
+ var TABS = [
+ 	{ 'id': 'pm-state', 'title': _('Status') },
+ 	{ 'id': 'pm-bands', 'title': _('Bands') },
+ 	{ 'id': 'pm-conn', 'title': _('Connection') },
+ 	{ 'id': 'pm-sim', 'title': _('SIM card') },
++	{ 'id': 'pm-sms', 'title': _('SMS') },
+ 	{ 'id': 'pm-ussd', 'title': _('USSD') },
+ 	{ 'id': 'pm-diag', 'title': _('Diagnostics') }
+ ];
+ 
++/* Вкладка eSIM условная: она есть только если в образе есть lpac и
++ * у выбранного модема есть eUICC. Никаких серых вкладок. */
++var ESIM_TAB = { 'id': 'pm-esim', 'title': _('eSIM') };
++
+ /* Диапазоны 3G/4G: список и маски - как в стоковой прошивке
+  * (network.lte.perenio_band, AT+ZBAND). */
+ var BANDS = [
+@@ -110,6 +122,95 @@ var TILES = [
+ 	{ 'id': 'pm-t-imsi', 'label': _('IMSI'), 'key': 'imsi', 'mask': true }
+ ];
+ 
++/* Подключение страницы SMS как модуля.
++ *
++ * Создавать экземпляр view нельзя: конструктор View подменяет
++ * содержимое контейнера LuCI (ставит «Loading view…» и сам
++ * вызывает load/render), и наша страница исчезла бы. Поэтому берём
++ * прототип класса и вызываем render() вручную - так this в методах
++ * страницы остаётся правильным.
++ */
++function loadSms() {
++	if (SMS_DONE)
++		return;
++
++	var box = byId('pm-sms-body');
++
++	if (!box)
++		return;
++
++	SMS_DONE = true;
++
++	try {
++		var cls = require(SMS_VIEW);
++		var inst = (typeof cls === 'function') ? Object.create(cls.prototype) : cls;
++
++		dom.content(box, inst.render());
++	} catch (e) {
++		SMS_DONE = false;
++
++		box.textContent = _('Failed to load the messages page: ') +
++			(e && e.message ? e.message : String(e || ''));
++	}
++}
++
++/* Разбор ответа helper'а pejir-lpac: {"type":"lpa","payload":{...}} */
++function parseLpac(text) {
++	var raw = String(text || '').trim();
++	var out = null;
++
++	/* lpac печатает несколько JSON-строк подряд (тип и payload),
++	 * поэтому разбираем построчно и берём последний с payload. */
++	raw.split('\n').forEach(function(line) {
++		line = line.trim();
++
++		if (!line || line.charAt(0) !== '{')
++			return;
++
++		try {
++			var j = JSON.parse(line);
++
++			if (j && j.payload)
++				out = j.payload;
++		} catch (e) {
++			/* не JSON - пропускаем */
++		}
++	});
++
++	return out;
++}
++
++/* Вызов helper'а eSIM: команда нашей обёртки + аргументы. */
++function esimCall(cmd, args) {
++	var argv = [ String(CUR), cmd ].concat(args || []);
++
++	return fs.exec(LPAC_HELPER, argv).then(function(r) {
++		var out = ((r && r.stdout ? r.stdout : '') + (r && r.stderr ? r.stderr : '')).trim();
++		var payload = parseLpac(out);
++
++		if (!payload)
++			return { ok: false, code: -1, message: out || _('No answer from lpac'), data: null };
++
++		return {
++			ok: (payload.code === 0 || payload.code === undefined),
++			code: payload.code,
++			message: payload.message || '',
++			data: payload.data
++		};
++	}).catch(function(e) {
++		return { ok: false, code: -1, message: (e && e.message) ? e.message : String(e || ''), data: null };
++	});
++}
++
++/* Есть ли в образе lpac? */
++function hasLpac() {
++	return fs.access('/usr/bin/lpac', fs.R_OK).then(function() {
++		return true;
++	}).catch(function() {
++		return false;
++	});
++}
++
+ /* Уровень сигнала по CSQ - как на странице модема. */
+ var SIGNAL_STEPS = [
+ 	{ 'max': 10, 'icn': 'signal-000-000.svg' },
+@@ -122,6 +223,14 @@ var SIGNAL_STEPS = [
+ var ACTIVE = 'pm-state';
+ var MODEM = null;
+ var TIMER = null;
++/* Все модемы, которые нашёл сборщик, и номер выбранного. */
++var MODEMS = [];
++var CUR = 1;
++/* Есть ли в образе lpac и есть ли у модема eUICC. */
++var HAS_LPAC = false;
++var HAS_ESIM = false;
++/* SMS-модуль подключается один раз за жизнь страницы. */
++var SMS_DONE = false;
+ 
+ function byId(id) {
+ 	return document.getElementById(id);
+@@ -220,16 +329,43 @@ function readState() {
+ 			data = null;
+ 		}
+ 
+-		MODEM = (data && data.modem && data.modem.length) ? data.modem[0] : null;
++		MODEMS = (data && data.modem && data.modem.length) ? data.modem : [];
++
++		if (CUR > MODEMS.length)
++			CUR = MODEMS.length || 1;
++
++		MODEM = MODEMS[CUR - 1] || null;
+ 
+ 		return MODEM;
+ 	}).catch(function() {
++		MODEMS = [];
+ 		MODEM = null;
+ 
+ 		return null;
+ 	});
+ }
+ 
++/* Все вкладки: базовые плюс eSIM, если в образе есть lpac.
++ *
++ * Само наличие eUICC проверяется при открытии вкладки (нужен AT-обмен с
++ * модемом). Если eUICC нет, вкладка убирается совсем. */
++function tabs() {
++	if (HAS_LPAC)
++		return TABS.concat([ ESIM_TAB ]);
++
++	return TABS;
++}
++
++/* Имя модема для переключателя: модель из данных, иначе номер. */
++function modemName(m, index) {
++	var name = dash(m && (m.model || m.product || m.name));
++
++	if (name !== '-')
++		return name;
++
++	return _('Modem') + ' ' + index;
++}
++
+ function signalIcon(per) {
+ 	var p = parseInt(per, 10);
+ 
+@@ -247,6 +383,35 @@ function signalIcon(per) {
+ }
+ 
+ /* Обновление блока состояния: плитки и шапка. */
++/* Переключатель модемов в шапке. Один модем - переключателя нет. */
++function paintModems() {
++	var box = byId('pm-modems');
++
++	if (!box)
++		return;
++
++	box.textContent = '';
++
++	if (MODEMS.length < 2)
++		return;
++
++	MODEMS.forEach(function(m, i) {
++		var n = i + 1;
++		var sel = (n == CUR);
++		var b = E('span', { 'class': 'pm-chip ' + (sel ? 'pm-chip-ok' : 'pm-chip-info'),
++			'id': 'pm-modem-' + n }, modemName(m, n));
++
++		b.addEventListener('click', L.bind(function() {
++			CUR = n;
++
++			paintModems();
++			paintState();
++		}, this));
++
++		box.appendChild(b);
++	});
++}
++
+ function paintState() {
+ 	var m = MODEM || {};
+ 	var cops = dash(m.cops);
+@@ -285,11 +450,23 @@ function paintState() {
+ 	var ip = dash(m.ip);
+ 
+ 	setText('pm-ip', ip);
++
++	paintModems();
+ }
+ 
+ return view.extend({
+ 	load: function() {
+-		return readState();
++		return readState().then(function() {
++			/* Проверяем только наличие файла lpac - без обращения к модему.
++			 * Наличие eUICC проверяется при открытии вкладки eSIM: AT-порт
++			 * не дёргается при каждом открытии страницы, его делят
++			 * фоновые потребители (SMS и LTE). */
++			return hasLpac().then(function(ok) {
++				HAS_LPAC = ok;
++
++				return null;
++			});
++		});
+ 	},
+ 
+ 	render: function() {
+@@ -299,7 +476,7 @@ return view.extend({
+ 		/* Шапка: имя модема и вкладки. */
+ 		var tabs = E('div', { 'class': 'pm-tabs' });
+ 
+-		TABS.forEach(function(t) {
++		tabs().forEach(function(t) {
+ 			var tab = E('div', { 'class': 'pm-tab' + (t.id == ACTIVE ? ' active' : ''),
+ 				'data-tab': t.id }, [
+ 				E('span', { 'class': 'pm-tab-label' }, t.title)
+@@ -312,7 +489,8 @@ return view.extend({
+ 		root.appendChild(E('div', { 'class': 'pm-bar' }, [
+ 			E('div', { 'class': 'pm-bar-name' }, [
+ 				E('span', {}, 'GosunCn GM510'),
+-				E('span', { 'class': 'pm-chip pm-chip-info' }, _('LTE modem'))
++				E('span', { 'class': 'pm-chip pm-chip-info' }, _('LTE modem')),
++				E('span', { 'class': 'pm-modems', 'id': 'pm-modems' })
+ 			]),
+ 			tabs
+ 		]));
+@@ -431,6 +609,14 @@ return view.extend({
+ 			E('div', { 'class': 'pm-log', 'id': 'pm-sim-log' }, '')
+ 		]));
+ 
++		/* Панель «SMS». Содержимое подключается модулем view.perenio.sms:
++		 * отдельный экземпляр view подменял бы контейнер LuCI, поэтому
++		 * берём прототип и вызываем render() сами. */
++		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-sms', 'style': 'display:none' }, [
++			E('span', { 'class': 'pm-section-title' }, _('Messages')),
++			E('div', { 'id': 'pm-sms-body' }, '')
++		]));
++
+ 		/* Панель «USSD». */
+ 		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-ussd', 'style': 'display:none' }, [
+ 			E('span', { 'class': 'pm-section-title' }, _('USSD request')),
+@@ -446,6 +632,36 @@ return view.extend({
+ 			E('div', { 'class': 'pm-log', 'id': 'pm-ussd-log' }, '')
+ 		]));
+ 
++		/* Панель «eSIM». Условная: создаётся, только если в образе есть
++		 * lpac. Наличие eUICC проверяется при открытии вкладки - AT-порт
++		 * не дёргается при каждом открытии страницы, потому что его
++		 * делят фоновые потребители (SMS и LTE). */
++		if (HAS_LPAC) {
++			root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-esim', 'style': 'display:none' }, [
++				E('span', { 'class': 'pm-section-title' }, _('eSIM')),
++				E('div', { 'class': 'pm-hint' }, _('Profiles of the eUICC of the selected modem. The modem must have an eUICC; a removable eSIM card works through a USB reader (PC/SC).')),
++				E('div', { 'class': 'pm-esim-chip' }, [
++					E('div', { 'class': 'pm-row-label' }, _('eUICC')),
++					E('div', { 'class': 'pm-tile-value', 'id': 'pm-esim-eid' }, '-'),
++					E('div', { 'class': 'pm-row-label' }, _('ICCID')),
++					E('div', { 'class': 'pm-tile-value', 'id': 'pm-esim-iccid' }, '-')
++				]),
++				E('span', { 'class': 'pm-section-title' }, _('Profiles')),
++				E('div', { 'id': 'pm-esim-profiles' }, ''),
++				E('div', { 'class': 'pm-row' }, [
++					E('div', { 'class': 'pm-row-label' }, _('Activation code')),
++					E('div', {}, input('pm-esim-code', 'text', ''))
++				]),
++				E('div', { 'class': 'pm-actions' }, [
++					E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++						'id': 'pm-esim-refresh' }, _('Refresh')),
++					E('button', { 'class': 'cbi-button cbi-button-save', 'type': 'button',
++						'id': 'pm-esim-download' }, _('Download profile'))
++				]),
++				E('div', { 'class': 'pm-log', 'id': 'pm-esim-log' }, '')
++			]));
++		}
++
+ 		/* Панель «Диагностика». */
+ 		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-diag', 'style': 'display:none' }, [
+ 			E('span', { 'class': 'pm-section-title' }, _('Modem diagnostics')),
+@@ -473,6 +689,11 @@ return view.extend({
+ 		byId('pm-ussd-send').addEventListener('click', L.bind(self.doUssd, self));
+ 		byId('pm-diag-run').addEventListener('click', L.bind(self.doDiag, self));
+ 
++		if (HAS_LPAC) {
++			byId('pm-esim-refresh').addEventListener('click', L.bind(self.doEsimRefresh, self));
++			byId('pm-esim-download').addEventListener('click', L.bind(self.doEsimDownload, self));
++		}
++
+ 		TIMER = poll.add(L.bind(self.doRefresh, self), 10);
+ 
+ 		return root;
+@@ -481,7 +702,10 @@ return view.extend({
+ 	showTab: function(id) {
+ 		ACTIVE = id;
+ 
+-		TABS.forEach(function(t) {
++		if (id == 'pm-sms')
++			loadSms();
++
++		tabs().forEach(function(t) {
+ 			var panel = byId(t.id);
+ 
+ 			if (panel)
+@@ -492,6 +716,25 @@ return view.extend({
+ 			if (tab)
+ 				tab.classList.toggle('active', t.id == id);
+ 		});
++
++		if (id == 'pm-esim')
++			this.doEsimRefresh();
++	},
++
++	/* Убрать вкладку: eSIM исчезает, если у модема нет eUICC. */
++	removeTab: function(id) {
++		var tab = document.querySelector('.pm-tab[data-tab=' + id + ']');
++
++		if (tab && tab.parentNode)
++			tab.parentNode.removeChild(tab);
++
++		var panel = byId(id);
++
++		if (panel && panel.parentNode)
++			panel.parentNode.removeChild(panel);
++
++		if (ACTIVE == id)
++			ACTIVE = 'pm-state';
+ 	},
+ 
+ 	doRefresh: function() {
+@@ -614,6 +857,166 @@ return view.extend({
+ 			_('Collecting the diagnostics...'));
+ 	},
+ 
++	/* Обновление вкладки eSIM: сперва чип, потом профили. */
++	doEsimRefresh: function(ev) {
++		var self = this;
++		var btn = ev ? ev.currentTarget : null;
++
++		if (btn)
++			btn.disabled = true;
++
++		return esimCall('chip-info').then(function(res) {
++			if (!res.ok) {
++				HAS_ESIM = false;
++
++				/* eUICC нет - вкладки eSIM в интерфейсе не должно быть
++				 * вовсе, поэтому убираем её и возвращаемся к состоянию. */
++				self.removeTab('pm-esim');
++				self.showTab('pm-state');
++
++				return false;
++			}
++
++			var d = res.data || {};
++
++			setText('pm-esim-eid', dash(d.eid));
++			setText('pm-esim-iccid', dash(d.iccid));
++
++			return self.esimProfiles();
++		}).then(function(ok) {
++			if (btn)
++				btn.disabled = false;
++
++			return ok;
++		}).catch(function(e) {
++			if (btn)
++				btn.disabled = false;
++
++			log('pm-esim-log', _('Error: ') + (e && e.message ? e.message : String(e || '')));
++
++			return false;
++		});
++	},
++
++	/* Список профилей eSIM. */
++	esimProfiles: function() {
++		return esimCall('profile-list').then(function(res) {
++			var box = byId('pm-esim-profiles');
++
++			if (!box)
++				return false;
++
++			box.textContent = '';
++
++			if (!res.ok) {
++				log('pm-esim-log', _('Failed to read the profiles: ') + res.message);
++
++				return false;
++			}
++
++			var list = res.data;
++
++			if (!Array.isArray(list))
++				list = (list && list.profiles) ? list.profiles : [];
++
++			if (!list.length) {
++				box.appendChild(E('div', { 'class': 'pm-hint' }, _('No profiles on the eUICC')));
++
++				return true;
++			}
++
++			list.forEach(function(p) {
++				var id = (p.iccid || p.id || '');
++				var on = (p.enabled === true || p.enabled === 'true' || p.state === 'enabled');
++				var row = E('div', { 'class': 'pm-esim-profile' }, [
++					E('div', { 'class': 'pm-esim-profile-main' }, [
++						E('div', { 'class': 'pm-esim-profile-name' }, dash(p.nickname || p.label || _('Profile'))),
++						E('div', { 'class': 'pm-esim-profile-iccid' }, dash(id))
++					]),
++					E('div', { 'class': 'pm-esim-profile-side' }, [
++						chip(on ? _('Enabled') : _('Disabled'), on ? 'ok' : 'info')
++					]),
++					E('div', { 'class': 'pm-esim-profile-actions' }, [
++						E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
++							'id': 'pm-esim-toggle-' + id }, on ? _('Disable') : _('Enable')),
++						E('button', { 'class': 'cbi-button cbi-button-remove', 'type': 'button',
++							'id': 'pm-esim-delete-' + id }, _('Delete'))
++					])
++				]);
++
++				row.querySelector('.pm-esim-profile-actions').addEventListener('click', L.bind(function(ev) {
++					var b = ev.currentTarget;
++					var act = b.getAttribute('data-act');
++
++					return self.esimAction(act, id);
++				}, this));
++
++				row.querySelectorAll('button').forEach(function(b) {
++					if (b.id.indexOf('-toggle-') >= 0)
++						b.setAttribute('data-act', on ? 'disable' : 'enable');
++					else
++						b.setAttribute('data-act', 'delete');
++				});
++
++				box.appendChild(row);
++			});
++
++			return true;
++		});
++	},
++
++	/* Действие с профилем: включить, выключить или удалить. */
++	esimAction: function(act, id) {
++		var cmd = (act === 'delete') ? 'profile-delete'
++			: (act === 'disable' ? 'profile-disable' : 'profile-enable');
++
++		return esimCall(cmd, [ id ]).then(function(res) {
++			if (!res.ok) {
++				log('pm-esim-log', _('Failed: ') + res.message);
++
++				return false;
++			}
++
++			log('pm-esim-log', _('Done'));
++
++			return this.esimProfiles();
++		});
++	},
++
++	/* Загрузка профиля по коду активации. */
++	doEsimDownload: function(ev) {
++		var btn = ev.currentTarget;
++		var code = (byId('pm-esim-code') || {}).value || '';
++
++		if (!code.trim()) {
++			log('pm-esim-log', _('Enter the activation code'));
++
++			return Promise.resolve(false);
++		}
++
++		btn.disabled = true;
++
++		return esimCall('profile-download', [ code.trim() ]).then(function(res) {
++			btn.disabled = false;
++
++			if (!res.ok) {
++				log('pm-esim-log', _('Failed to download the profile: ') + res.message);
++
++				return false;
++			}
++
++			log('pm-esim-log', _('The profile is downloaded'));
++
++			return this.esimProfiles();
++		}).catch(function(e) {
++			btn.disabled = false;
++
++			log('pm-esim-log', _('Error: ') + (e && e.message ? e.message : String(e || '')));
++
++			return false;
++		});
++	},
++
+ 	/* Общий запуск helper'а: кнопка блокируется, в лог пишется вывод. */
+ 	runHelper: function(ev, path, args, logId, busyText) {
+ 		var btn = ev.currentTarget;
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index 619b21d..22bcdf7 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -11,7 +11,6 @@ var DIR_SENT = '/var/spool/sms/sent';
+ var DIR_FAILED = '/var/spool/sms/failed';
+ var CONF = '/etc/smsd.conf';
+ var LOG = '/var/log/smsd.log';
+-var USSD = '/usr/libexec/pejir-ussd';
+ var SMSCTL = '/usr/libexec/pejir-sms-ctl';
+ var TG = '/usr/libexec/pejir-tg';
+ 
+@@ -974,23 +973,6 @@ function readInbox() {
+ 	return readSpoolAll();
+ }
+ 
+-/* USSD-запрос к модему (AT+CUSD). Ответ оператора приходит в stdout,
+- * код возврата - в code. Если модем молчит (активен LTE-вызов, AT-порт
+- * заблокирован), предлагаем повторить с перезапуском LTE-соединения. */
+-function runUssd(code, restartLte) {
+-	var args = restartLte ? [ '--restart-lte', code ] : [ code ];
+-
+-	return fs.exec(USSD, args).then(function(r) {
+-		var out = (r && r.stdout ? r.stdout : '').trim();
+-		var err = (r && r.stderr ? r.stderr : '').trim();
+-		var ok = r && (r.code === 0 || r.code === undefined);
+-
+-		return { ok: ok, text: ok ? (out || _('Empty response')) : (out || err) };
+-	}).catch(function(e) {
+-		return { ok: false, text: (e && e.message) ? e.message : String(e || '') };
+-	});
+-}
+-
+ /* Исходящие: в очереди на отправку, отправленные и неотправленные */
+ function readOutbox() {
+ 	return readSpoolAll();
+@@ -1041,54 +1023,12 @@ function startRefresh() {
+ }
+ 
+ return view.extend({
+-	handleUssd: function() {
+-		return this.ussdRun(false);
+-	},
+-
+-	handleUssdRetry: function() {
+-		return this.ussdRun(true);
+-	},
+-
+-	ussdRun: function(restartLte) {
+-		var input = document.getElementById('ussd-code');
+-		var code = (input && input.value ? input.value : '').trim();
+-		var retry = document.getElementById('ussd-retry');
+-
+-		if (!code) {
+-			setText('ussd-result', _('Enter a USSD code'));
+-			return Promise.resolve();
+-		}
+-
+-		setText('ussd-result', _('Waiting for the operator...'));
+-
+-		if (retry)
+-			retry.style.display = 'none';
+-
+-		return runUssd(code, restartLte).then(function(r) {
+-			setText('ussd-result', r.text || _('Request failed'));
+-
+-			if (!r.ok && retry)
+-				retry.style.display = '';
+-		});
+-	},
+-
+ 	render: function() {
+ 		var sendBtn = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button' },
+ 				_('Send'));
+ 
+ 		sendBtn.addEventListener('click', L.bind(this.handleSend, this));
+ 
+-		var ussdBtn = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button' },
+-				_('Send request'));
+-
+-		ussdBtn.addEventListener('click', L.bind(this.handleUssd, this));
+-
+-		var ussdRetryBtn = E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
+-				'id': 'ussd-retry', 'style': 'display:none' },
+-				_('Retry with LTE restart'));
+-
+-		ussdRetryBtn.addEventListener('click', L.bind(this.handleUssdRetry, this));
+-
+ 		/* Поиск по переписке: фильтрует все списки на странице. */
+ 		var filterInput = E('input', { 'type': 'text', 'id': 'sms-filter',
+ 			'placeholder': _('number or text') });
+@@ -1292,14 +1232,8 @@ return view.extend({
+ 
+ 			E('div', { 'class': 'pejir-sms-card' }, [
+ 				E('h3', {}, _('USSD request')),
+-				E('input', { 'type': 'text', 'id': 'ussd-code', 'value': '*100#',
+-					'class': 'pejir-sms-input', 'placeholder': '*100#' }),
+-				E('div', { 'class': 'pejir-sms-actions' }, [
+-					ussdBtn, ' ', ussdRetryBtn
+-				]),
+-				E('div', { 'id': 'ussd-result', 'class': 'pejir-sms-note' }, ''),
+ 				E('div', { 'class': 'pejir-sms-note' },
+-					_('The request is sent to the modem directly (AT+CUSD). While the LTE data call is active, the modem does not answer AT commands - in that case use the retry button.'))
++					_('USSD requests are moved to the USSD tab of the Modem page - the operator answers are shown there.'))
+ 			]),
+ 
+ 			E('div', { 'class': 'pejir-sms-card', 'id': 'tg-card' }, [
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index da9b3f2..b98ccca 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -1225,3 +1225,60 @@ msgstr "Адпраўляем USSD-запыт..."
+ 
+ msgid "Collecting the diagnostics..."
+ msgstr "Збіраем дыягнастыку..."
++
++msgid "Activation code"
++msgstr "Код актывацыі"
++
++msgid "Disabled"
++msgstr "Адключаны"
++
++msgid "Download profile"
++msgstr "Спампаваць профіль"
++
++msgid "Enter the activation code"
++msgstr "Увядзіце код актывацыі"
++
++msgid "Failed to download the profile: "
++msgstr "Не ўдалося спампаваць профіль: "
++
++msgid "Failed to load the messages page: "
++msgstr "Не ўдалося загрузіць старонку паведамленняў: "
++
++msgid "Failed to read the profiles: "
++msgstr "Не ўдалося прачытаць профілі: "
++
++msgid "Failed: "
++msgstr "Памылка: "
++
++msgid "ICCID"
++msgstr "ICCID"
++
++msgid "No answer from lpac"
++msgstr "Няма адказу ад lpac"
++
++msgid "No profiles on the eUICC"
++msgstr "На eUICC няма профіляў"
++
++msgid "Profile"
++msgstr "Профіль"
++
++msgid "Profiles"
++msgstr "Профілі"
++
++msgid "Profiles of the eUICC of the selected modem. The modem must have an eUICC; a removable eSIM card works through a USB reader (PC/SC)."
++msgstr "Профілі eUICC выбранага мадема. Мадем павінен мець eUICC; здымная eSIM-карта працуе праз USB-рыдэр (PC/SC)."
++
++msgid "SMS"
++msgstr "SMS"
++
++msgid "The profile is downloaded"
++msgstr "Профіль спампаваны"
++
++msgid "USSD requests are moved to the USSD tab of the Modem page - the operator answers are shown there."
++msgstr "USSD-запросы перанесеныя на ўкладку «USSD» старонкі «Мадем» - адказы аператара паказваюцца там."
++
++msgid "eSIM"
++msgstr "eSIM"
++
++msgid "eUICC"
++msgstr "eUICC"
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index becb734..029801a 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -917,3 +917,60 @@ msgstr "Отправляем USSD-запрос..."
+ 
+ msgid "Collecting the diagnostics..."
+ msgstr "Собираем диагностику..."
++
++msgid "Activation code"
++msgstr "Код активации"
++
++msgid "Disabled"
++msgstr "Отключён"
++
++msgid "Download profile"
++msgstr "Скачать профиль"
++
++msgid "Enter the activation code"
++msgstr "Введите код активации"
++
++msgid "Failed to download the profile: "
++msgstr "Не удалось скачать профиль: "
++
++msgid "Failed to load the messages page: "
++msgstr "Не удалось загрузить страницу сообщений: "
++
++msgid "Failed to read the profiles: "
++msgstr "Не удалось прочитать профили: "
++
++msgid "Failed: "
++msgstr "Ошибка: "
++
++msgid "ICCID"
++msgstr "ICCID"
++
++msgid "No answer from lpac"
++msgstr "Нет ответа от lpac"
++
++msgid "No profiles on the eUICC"
++msgstr "На eUICC нет профилей"
++
++msgid "Profile"
++msgstr "Профиль"
++
++msgid "Profiles"
++msgstr "Профили"
++
++msgid "Profiles of the eUICC of the selected modem. The modem must have an eUICC; a removable eSIM card works through a USB reader (PC/SC)."
++msgstr "Профили eUICC выбранного модема. Модем должен иметь eUICC; съёмная eSIM-карта работает через USB-ридер (PC/SC)."
++
++msgid "SMS"
++msgstr "SMS"
++
++msgid "The profile is downloaded"
++msgstr "Профиль скачан"
++
++msgid "USSD requests are moved to the USSD tab of the Modem page - the operator answers are shown there."
++msgstr "USSD-запросы перенесены на вкладку «USSD» страницы «Модем» - ответы оператора показываются там."
++
++msgid "eSIM"
++msgstr "eSIM"
++
++msgid "eUICC"
++msgstr "eUICC"
+-- 
+2.39.5
+

@@ -1,0 +1,480 @@
+From 38256d4949fdb20a1bbfc9b0a2792656e07473d5 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 09:28:33 GMT
+Subject: =?utf-8?b?U01TOiDQv9C10YDQtdC/0LjRgdC60LAg0L/QviDRh9Cw0YLQsNC8IC0g0L7RgtC0?=
+ =?utf-8?b?0LXQu9GM0L3Ri9C5INC00LjQsNC70L7QsyDQvdCwINC60LDQttC00YvQuSDQvdC+?=
+ =?utf-8?b?0LzQtdGA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+На странице SMS переписка была одним общим списком. На телефоне так
+не работает: там у каждого номера свой чат. Теперь на странице есть
+вкладка «Чаты» (открыта по умолчанию) со списком диалогов:
+
+  * номер собеседника, последнее сообщение, время и счётчик входящих;
+  * по клику на чат открывается переписка с этим номером, кнопка
+    «Назад к чатам» возвращает к списку;
+  * номер открытого чата подставляется в поле отправки - писать сразу
+    тому же собеседнику.
+
+Собеседник определяется по направлению сообщения: у входящих это
+отправитель (заголовок «From:»), у отправленных, в очереди и
+неотправленных - получатель («To:»). Раньше получатель не разбирался
+вовсе: парсер брал только «From:», а у отправленного сообщения в этом
+заголовке наш собственный номер - из-за чего отправленные сообщения
+невозможно было разложить по чатам.
+
+Номер, записанный по-разному («+7 (900) 000-00-00» и «+79000000000»),
+считается одним и тем же собеседником: для сравнения убираются пробелы,
+дефисы и скобки. Имя отправителя («A1») остаётся именем.
+
+Стили списка чатов добавлены и в код страницы (стили встроены прямо
+в sms.js), и в файл sms.css - копии должны совпадать.
+---
+ .../resources/view/perenio/sms.css            |  66 +++++
+ .../luci-static/resources/view/perenio/sms.js | 250 +++++++++++++++++-
+ .../po/be/luci-app-perenio.po                 |   6 +
+ .../po/ru/luci-app-perenio.po                 |   6 +
+ 4 files changed, 321 insertions(+), 7 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.css b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.css
+index ace65645..779d849f 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.css
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.css
+@@ -183,6 +183,72 @@
+ 	font-size: 15px;
+ }
+ 
++/* --- Список чатов (как в телефоне: отдельный чат на каждый номер) --- */
++.pejir-sms-chatlist {
++	display: flex;
++	flex-direction: column;
++}
++
++.pejir-sms-chat-item {
++	display: flex;
++	align-items: center;
++	gap: 10px;
++	padding: 8px 6px;
++	border-radius: 10px;
++	cursor: pointer;
++}
++
++.pejir-sms-chat-item:hover {
++	background: var(--ps-inset);
++}
++
++.pejir-sms-chat-main {
++	flex: 1 1 auto;
++	min-width: 0;
++}
++
++.pejir-sms-chat-name {
++	font-weight: 600;
++	color: var(--ps-text-strong);
++	overflow: hidden;
++	text-overflow: ellipsis;
++	white-space: nowrap;
++}
++
++.pejir-sms-chat-text {
++	font-size: 13px;
++	color: var(--ps-muted);
++	overflow: hidden;
++	text-overflow: ellipsis;
++	white-space: nowrap;
++}
++
++.pejir-sms-chat-side {
++	display: flex;
++	flex-direction: column;
++	align-items: flex-end;
++	gap: 4px;
++	font-size: 11px;
++	color: var(--ps-muted);
++}
++
++.pejir-sms-chat-badge {
++	min-width: 18px;
++	padding: 0 5px;
++	border-radius: 9px;
++	background: var(--ps-accent);
++	color: var(--ps-on-accent);
++	font-size: 11px;
++	text-align: center;
++}
++
++.pejir-sms-chat-head {
++	display: flex;
++	align-items: center;
++	gap: 8px;
++	margin-bottom: 10px;
++}
++
+ /* --- Переписка --- */
+ /* Переписка на широком экране: колонка по центру, иначе пузыри
+  * разъезжаются по краям и между ними пустое поле. */
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index 22bcdf75..23e849a1 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -18,8 +18,11 @@ var TG = '/usr/libexec/pejir-tg';
+ var MSGS = { inbox: [], out: [], sent: [], failed: [] };
+ var FILTER = '';
+ 
+-/* Активная вкладка переписки: all | inbox | out | failed. */
+-var TAB = 'all';
++/* Активная вкладка переписки: chats | all | inbox | out | failed. */
++var TAB = 'chats';
++
++/* Открытый чат (собеседник). null - показываем список чатов. */
++var CHAT = null;
+ 
+ /* Кнопка-вкладка переписки со счётчиком сообщений. */
+ function tabBtn(id, label, countId, active) {
+@@ -32,6 +35,10 @@ function tabBtn(id, label, countId, active) {
+ 	b.addEventListener('click', function() {
+ 		TAB = id;
+ 
++		/* Уходим с вкладки чатов - открытый чат закрываем. */
++		if (id != 'chats')
++			CHAT = null;
++
+ 		Array.prototype.forEach.call(
+ 			document.querySelectorAll('.pejir-sms-tab'), function(el) {
+ 				if (el.getAttribute('data-tab') == id)
+@@ -245,6 +252,72 @@ var SMS_CSS = [
+ 	"	font-size: 15px;",
+ 	"}",
+ 	"",
++	"/* --- Список чатов (как в телефоне: отдельный чат на каждый номер) --- */",
++	".pejir-sms-chatlist {",
++	"		display: flex;",
++	"		flex-direction: column;",
++	"}",
++	"",
++	".pejir-sms-chat-item {",
++	"		display: flex;",
++	"		align-items: center;",
++	"		gap: 10px;",
++	"		padding: 8px 6px;",
++	"		border-radius: 10px;",
++	"		cursor: pointer;",
++	"}",
++	"",
++	".pejir-sms-chat-item:hover {",
++	"		background: var(--ps-inset);",
++	"}",
++	"",
++	".pejir-sms-chat-main {",
++	"		flex: 1 1 auto;",
++	"		min-width: 0;",
++	"}",
++	"",
++	".pejir-sms-chat-name {",
++	"		font-weight: 600;",
++	"		color: var(--ps-text-strong);",
++	"		overflow: hidden;",
++	"		text-overflow: ellipsis;",
++	"		white-space: nowrap;",
++	"}",
++	"",
++	".pejir-sms-chat-text {",
++	"		font-size: 13px;",
++	"		color: var(--ps-muted);",
++	"		overflow: hidden;",
++	"		text-overflow: ellipsis;",
++	"		white-space: nowrap;",
++	"}",
++	"",
++	".pejir-sms-chat-side {",
++	"		display: flex;",
++	"		flex-direction: column;",
++	"		align-items: flex-end;",
++	"		gap: 4px;",
++	"		font-size: 11px;",
++	"		color: var(--ps-muted);",
++	"}",
++	"",
++	".pejir-sms-chat-badge {",
++	"		min-width: 18px;",
++	"		padding: 0 5px;",
++	"		border-radius: 9px;",
++	"		background: var(--ps-accent);",
++	"		color: var(--ps-on-accent);",
++	"		font-size: 11px;",
++	"		text-align: center;",
++	"}",
++	"",
++	".pejir-sms-chat-head {",
++	"		display: flex;",
++	"		align-items: center;",
++	"		gap: 8px;",
++	"		margin-bottom: 10px;",
++	"}",
++	"",
+ 	"/* --- Переписка --- */",
+ 	"/* Переписка на широком экране: колонка по центру, иначе пузыри",
+ 	" * разъезжаются по краям и между ними пустое поле. */",
+@@ -659,7 +732,11 @@ function parseMessage(txt) {
+ 	else
+ 		body = lines.slice();
+ 
++	/* Отправитель и получатель - по отдельности. У входящих "From:" - это
++	 * номер собеседника, у отправленных "From:" - наш собственный номер,
++	 * а собеседник лежит в "To:". Для списка чатов нужен собеседник. */
+ 	var from = hdr['from'] || hdr['to'] || '';
++	var to = hdr['to'] || '';
+ 	var date = hdr['date'] || hdr['sent'] || '';
+ 
+ 	/* Старый формат: тело само начинается с номера и даты. */
+@@ -671,7 +748,7 @@ function parseMessage(txt) {
+ 		body = body.slice(2);
+ 	}
+ 
+-	return { from: from, date: date, text: body.join('\n').trim() };
++	return { from: from, to: to, date: date, text: body.join('\n').trim() };
+ }
+ 
+ /* Дата из заголовка сообщения в epoch.
+@@ -877,6 +954,133 @@ function msgRow(x) {
+ 	]);
+ }
+ 
++/* --- Чаты: отдельный диалог на каждый номер -----------------------------
++ *
++ * Как в телефоне: переписка разложена по собеседникам, а не одним общим
++ * списком. Собеседник - отправитель для входящих, получатель (заголовок
++ * "To:") для отправленных, очереди и неотправленных. Если номер записан
++ * по-разному ("+7 (900) 000-00-00" и "+79000000000"), это один и тот же
++ * чат: для сравнения убираем пробелы, дефисы и скобки.
++ */
++
++/* Номер в виде, по которому можно сравнивать: цифры и плюс. */
++function normalizeChat(v) {
++	var t = String(v || '').trim();
++
++	if (!t)
++		return '';
++
++	/* Буквы в номере не бывает - значит это имя отправителя. */
++	if (/^[0-9+][0-9 ()\-]*$/.test(t))
++		return t.replace(/[\s()\-]/g, '');
++
++	return t;
++}
++
++/* Собеседник сообщения. */
++function chatKey(x) {
++	var m = x.m || {};
++
++	if (x.dir == 'in')
++		return normalizeChat(m.from);
++
++	return normalizeChat(m.to || m.from);
++}
++
++/* Список чатов: по собеседнику, свежие сверху. */
++function buildChats() {
++	var map = {}, list = [];
++
++	allMessages().filter(matchFilter).forEach(function(x) {
++		var k = chatKey(x);
++
++		if (!k)
++			return;
++
++		var c = map[k];
++
++		if (!c) {
++			c = map[k] = { key: k, msgs: [], last: null, inCount: 0 };
++			list.push(c);
++		}
++
++		c.msgs.push(x);
++
++		if (!c.last || x.m.mtime >= c.last.m.mtime)
++			c.last = x;
++
++		if (x.dir == 'in')
++			c.inCount++;
++	});
++
++	list.sort(function(a, b) {
++		return b.last.m.mtime - a.last.m.mtime;
++	});
++
++	return list;
++}
++
++/* Открыть чат: показать переписку с одним собеседником. */
++function openChat(key) {
++	CHAT = key;
++	TAB = 'chats';
++
++	/* Номер чата подставляем в поле отправки: писать сразу тому же
++	 * собеседнику, с которым открыт чат. */
++	var to = document.getElementById('sms-to');
++
++	if (to && /^[0-9+][0-9]*$/.test(key))
++		to.value = key;
++
++	renderChat();
++}
++
++/* Закрыть чат: вернуться к списку чатов. */
++function closeChat() {
++	CHAT = null;
++	renderChat();
++}
++
++/* Список чатов - как список диалогов в телефоне. */
++function renderChatList(box) {
++	var chats = buildChats();
++
++	if (!chats.length) {
++		box.appendChild(E('div', { 'class': 'pejir-sms-empty' },
++			FILTER ? _('Nothing found') : _('No SMS')));
++		return;
++	}
++
++	chats.forEach(function(c) {
++		var last = c.last || {};
++		var m = last.m || {};
++		var preview = (m.text || '').replace(/\s+/g, ' ').trim();
++
++		if (preview.length > 60)
++			preview = preview.slice(0, 60) + '\u2026';
++
++		var item = E('div', { 'class': 'pejir-sms-chat-item',
++			'id': 'sms-chat-' + c.key.replace(/[^0-9A-Za-z+]/g, '_') }, [
++			E('div', { 'class': 'pejir-sms-av' }, initialOf(c.key)),
++			E('div', { 'class': 'pejir-sms-chat-main' }, [
++				E('div', { 'class': 'pejir-sms-chat-name' }, c.key),
++				E('div', { 'class': 'pejir-sms-chat-text' }, preview)
++			]),
++			E('div', { 'class': 'pejir-sms-chat-side' }, [
++				E('span', { 'class': 'pejir-sms-chat-time' }, timeLabel(m.mtime || 0)),
++				c.inCount ? E('span', { 'class': 'pejir-sms-chat-badge' },
++					String(c.inCount)) : ''
++			])
++		]);
++
++		item.addEventListener('click', L.bind(function() {
++			openChat(c.key);
++		}, this));
++
++		box.appendChild(item);
++	});
++}
++
+ /* Переписка одним списком: пузыри, разделители дат, счётчики вкладок. */
+ function renderChat() {
+ 	var box = document.getElementById('sms-chat');
+@@ -885,7 +1089,7 @@ function renderChat() {
+ 		return;
+ 
+ 	var all = allMessages().filter(matchFilter);
+-	var counts = { all: all.length, inbox: 0, out: 0, failed: 0 };
++	var counts = { all: all.length, inbox: 0, out: 0, failed: 0, chats: 0 };
+ 
+ 	all.forEach(function(x) {
+ 		if (x.dir == 'in')
+@@ -896,6 +1100,8 @@ function renderChat() {
+ 			counts.out++;
+ 	});
+ 
++	counts.chats = buildChats().length;
++
+ 	setTabCounts(counts);
+ 
+ 	var list = all.filter(matchTab);
+@@ -906,7 +1112,36 @@ function renderChat() {
+ 
+ 	box.innerHTML = '';
+ 
+-	if (!list.length) {
++	/* Вкладка "Чаты": либо список диалогов, либо переписка с одним
++	 * собеседником (когда чат открыт). */
++	if (TAB == 'chats') {
++		if (!CHAT) {
++			renderChatList(box);
++			return;
++		}
++
++		var back = E('button', { 'class': 'cbi-button cbi-button-neutral',
++			'type': 'button', 'id': 'sms-chat-back' }, _('Back to chats'));
++
++		back.addEventListener('click', function() {
++			closeChat();
++		});
++
++		box.appendChild(E('div', { 'class': 'pejir-sms-chat-head' }, [
++			back,
++			E('span', { 'class': 'pejir-sms-chat-name' }, CHAT)
++		]));
++
++		list = list.filter(function(x) {
++			return chatKey(x) == CHAT;
++		});
++
++		if (!list.length) {
++			box.appendChild(E('div', { 'class': 'pejir-sms-empty' }, _('No SMS')));
++			return;
++		}
++	}
++	else if (!list.length) {
+ 		box.appendChild(E('div', { 'class': 'pejir-sms-empty' },
+ 			FILTER ? _('Nothing found') : _('No SMS')));
+ 		return;
+@@ -928,7 +1163,7 @@ function renderChat() {
+ 
+ /* Обновить счётчики на вкладках. */
+ function setTabCounts(counts) {
+-	var ids = { all: 'sms-tab-all', inbox: 'sms-tab-inbox',
++	var ids = { chats: 'sms-tab-chats', all: 'sms-tab-all', inbox: 'sms-tab-inbox',
+ 		out: 'sms-tab-out', failed: 'sms-tab-failed' };
+ 
+ 	Object.keys(ids).forEach(function(k) {
+@@ -1186,7 +1421,8 @@ return view.extend({
+ 					E('span', { 'class': 'pejir-sms-pill', 'id': 'sms-svc' }, _('checking…'))
+ 				]),
+ 				E('div', { 'class': 'pejir-sms-tabs' }, [
+-					tabBtn('all', _('All messages'), 'sms-tab-all', true),
++					tabBtn('chats', _('Chats'), 'sms-tab-chats', true),
++					tabBtn('all', _('All messages'), 'sms-tab-all'),
+ 					tabBtn('inbox', _('Incoming messages'), 'sms-tab-inbox'),
+ 					tabBtn('out', _('Sent messages'), 'sms-tab-out'),
+ 					tabBtn('failed', _('Failed messages'), 'sms-tab-failed')
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index b98ccca6..7b74083b 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -1282,3 +1282,9 @@ msgstr "eSIM"
+ 
+ msgid "eUICC"
+ msgstr "eUICC"
++
++msgid "Chats"
++msgstr "Чаты"
++
++msgid "Back to chats"
++msgstr "Назад да чатаў"
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 029801a6..0c07d5c7 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -974,3 +974,9 @@ msgstr "eSIM"
+ 
+ msgid "eUICC"
+ msgstr "eUICC"
++
++msgid "Chats"
++msgstr "Чаты"
++
++msgid "Back to chats"
++msgstr "Назад к чатам"
+-- 
+2.39.5
+
