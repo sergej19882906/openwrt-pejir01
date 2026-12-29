@@ -90,9 +90,17 @@ if [ -f "$PAGE" ]; then
 		&& ok "страница зовёт helper pejir-lpac" \
 		|| fail "страница не зовёт helper pejir-lpac"
 
-	grep -q '/usr/bin/lpac' "$PAGE" \
-		&& ok "страница проверяет наличие lpac в образе" \
+	grep -q "esimCall('present')" "$PAGE" \
+		&& ok "страница проверяет наличие lpac через helper" \
 		|| fail "страница не проверяет наличие lpac в образе"
+
+	# В LuCI 25.12 у модуля fs нет метода access: звов его страница падала бы
+	# с TypeError при открытии - вкладка eSIM не показывалась бы никогда.
+	if grep -q 'fs\.access' "$PAGE"; then
+		fail "страница зовёт fs.access - в LuCI 25.12 такого метода нет, страница упадёт"
+	else
+		ok "страница не зовёт fs.access (в LuCI 25.12 такого метода нет)"
+	fi
 
 	# переключатель модемов
 	grep -q 'pm-modems' "$PAGE" \

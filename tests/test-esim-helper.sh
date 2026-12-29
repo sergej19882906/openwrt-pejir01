@@ -84,6 +84,13 @@ case "$OUT" in
 	*) fail "в JSON-ошибке нет текста сообщения" ;;
 esac
 
+# --- Проверка наличия lpac ---
+if grep -q '"present"' "$H"; then
+	ok "helper умеет отвечать, установлен ли lpac (present)"
+else
+	fail "helper не умеет проверять наличие lpac - страница не покажет вкладку eSIM"
+fi
+
 # --- Реестр модемов ---
 if [ -f "$CFG" ]; then
 	ok "реестр модемов есть ($CFG)"

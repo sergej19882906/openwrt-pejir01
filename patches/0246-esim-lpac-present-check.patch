@@ -1,0 +1,71 @@
+From 5f8f69ce0ead2c741b1ca33d1e353a7d6e9730f1 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 10:18:11 GMT
+Subject: =?utf-8?b?ZVNJTTog0L/RgNC+0LLQtdGA0LrQsCDQvdCw0LvQuNGH0LjRjyBscGFjINCx0LXQ?=
+ =?utf-8?b?tyBmcy5hY2Nlc3MgKNC/0LDRgtGHIDAyNDYp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+В LuCI 25.12 у модуля fs нет метода access (есть list, stat, lstat, read,
+write, remove, exec). Страница «Модем» проверяла наличие lpac именно так:
+
+    fs.access('/usr/bin/lpac', fs.R_OK)
+
+Обращение к несуществующему методу - TypeError, а он ловился в цепочке
+load() страницы: страница не открывалась вообще, а вместе с ней - и
+вкладка eSIM.
+
+Теперь наличие lpac спрашивает helper: команда "present" проверяет
+наличие бинаря и AT-порт не трогает (проверка идёт до поиска порта),
+так что модем зря не дёргается при открытии страницы.
+---
+ .../luci-static/resources/view/perenio/modem.js       | 11 ++++++++---
+ package/pejir-lpac/root/usr/libexec/pejir-lpac        |  8 ++++++++
+ 2 files changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index 36f0dd68..ce5a4daa 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -202,10 +202,15 @@ function esimCall(cmd, args) {
+ 	});
+ }
+ 
+-/* Есть ли в образе lpac? */
++/* Есть ли в образе lpac?
++ *
++ * Проверять наличие файла методом access у модуля fs нельзя: в LuCI 25.12 такого
++ * метода у модуля fs нет (есть list, stat, read, exec...), и страница
++ * падала бы с TypeError при открытии. Поэтому спрашиваем helper:
++ * команда "present" проверяет наличие бинаря lpac и AT-порт не трогает. */
+ function hasLpac() {
+-	return fs.access('/usr/bin/lpac', fs.R_OK).then(function() {
+-		return true;
++	return esimCall('present').then(function(res) {
++		return !!(res && res.ok);
+ 	}).catch(function() {
+ 		return false;
+ 	});
+diff --git a/package/pejir-lpac/root/usr/libexec/pejir-lpac b/package/pejir-lpac/root/usr/libexec/pejir-lpac
+index ad7d50bc..ab4bf4a5 100755
+--- a/package/pejir-lpac/root/usr/libexec/pejir-lpac
++++ b/package/pejir-lpac/root/usr/libexec/pejir-lpac
+@@ -42,6 +42,14 @@ CMD="${2:-}"
+ 
+ [ -x "$LPAC_BIN" ] || fail "lpac is not installed"
+ 
++# Команда "present": только проверка, что lpac установлен. Её зовёт страница
++# "Модем", чтобы показать вкладку eSIM только если lpac есть в образе.
++# AT-порт при этом НЕ трогается - проверка идёт до поиска порта.
++if [ "$CMD" = "present" ]; then
++	printf '{"type":"lpa","payload":{"code":0,"message":"present","data":""}}\n'
++	exit 0
++fi
++
+ # --- AT-порт выбранного модема ---
+ # Реестр модемов: секции modem1, modem2, ... Номер модема - это номер
+ # секции (1, 2, ...). В секции можно задать свой AT-порт (device) -
+-- 
+2.39.5
+
