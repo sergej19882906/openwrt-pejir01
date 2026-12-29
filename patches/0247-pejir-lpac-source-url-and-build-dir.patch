@@ -1,0 +1,119 @@
+From 25596b912fdf06a1e6280ecf2a6695fa0b818239 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 12:06:19 GMT
+Subject: =?utf-8?b?cGVqaXItbHBhYzog0L/QvtGH0LjQvdC60LAg0LfQsNCz0YDRg9C30LrQuCDQuNGB?=
+ =?utf-8?b?0YXQvtC00L3QuNC60L7QsiAoNDA0KSDQuCDQutCw0YLQsNC70L7Qs9CwINGB0LHQ?=
+ =?utf-8?b?vtGA0LrQuA==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Сборка репозитория упала на шаге Build: curl получил 404 от
+https://codeload.github.com/estkme-group/lpac/tar.gz/<commit>/lpac-<commit>.tar.gz,
+после чего OpenWrt перебрал зеркала sources.cdn/openwrt.org и тоже получил
+404 - "No more mirrors to try - giving up".
+
+Причина в том, как OpenWrt склеивает адрес: scripts/download.pl берёт
+PKG_SOURCE_URL и добавляет "/ + PKG_SOURCE", то есть
+https://codeload.github.com/estkme-group/lpac/tar.gz/<commit>/lpac-<commit>.tar.gz.
+codeload такого файла не отдаёт: архив лежит по адресу без имени файла.
+Сам OpenWrt (utils/lpac в openwrt/packages) решает это знаком "?" в конце
+URL: codeload отдаёт архив по имени, которое передали в URL.
+
+Вторая проблема того же пакета: корневой каталог в архиве - lpac-<commit>,
+а OpenWrt по умолчанию ждёт каталог PKG_NAME-PKG_VERSION (pejir-lpac-2.3.0).
+include/unpack.mk распаковывает архив без --strip-components, поэтому
+исходники оказались бы в build_dir/lpac-<commit>/, а cmake искал бы
+CMakeLists.txt в пустом pejir-lpac-2.3.0/ и упал бы. Теперь PKG_BUILD_DIR
+явно указывает на lpac-<commit>.
+
+Заодно убраны зависимости вида +libqmi:libqmi-dev, +libmbim:libmbim-dev,
++libcurl:libcurl-dev: отдельных -dev-пакетов в OpenWrt 25.12 нет,
+заголовки и .pc-файлы лежат внутри самих libqmi, libmbim и libcurl.
+Такие зависимости OpenWrt считает несуществующими и ругается
+предупреждением на каждой сборке.
+---
+ package/pejir-lpac/Makefile | 40 +++++++++++++++++++++++++++----------
+ 1 file changed, 29 insertions(+), 11 deletions(-)
+
+diff --git a/package/pejir-lpac/Makefile b/package/pejir-lpac/Makefile
+index 0a213ac7..ddb75ab5 100644
+--- a/package/pejir-lpac/Makefile
++++ b/package/pejir-lpac/Makefile
+@@ -26,14 +26,28 @@ include $(TOPDIR)/rules.mk
+ 
+ PKG_NAME:=pejir-lpac
+ PKG_VERSION:=2.3.0
+-PKG_RELEASE:=1
++PKG_RELEASE:=2
+ PKG_MAINTAINER:=PEJIR01 port <support@pejir01.local>
+ PKG_LICENSE:=AGPL-3.0-only LGPL-2.0-only
+ PKG_LICENSE_FILES:=LICENSES
+ 
+ PKG_COMMIT:=11d9cbc5848caf71c3d1e2f87df5011e3e102d81
+ PKG_SOURCE:=lpac-$(PKG_COMMIT).tar.gz
+-PKG_SOURCE_URL:=https://codeload.github.com/estkme-group/lpac/tar.gz/$(PKG_COMMIT)
++
++# Знак "?" в конце URL - обязателен. OpenWrt склеивает адрес как
++# "PKG_SOURCE_URL + / + PKG_SOURCE", то есть получается
++#   https://codeload.github.com/estkme-group/lpac/tar.gz/<sha>?/lpac-<sha>.tar.gz
++# Именно так качает сам OpenWrt (см. utils/lpac в openwrt/packages):
++# codeload отдаёт архив по имени файла, который передали в URL.
++# Без "?" получается 404 - сборка падает на скачивании исходников.
++PKG_SOURCE_URL:=https://codeload.github.com/estkme-group/lpac/tar.gz/$(PKG_COMMIT)?
++
++# Корневой каталог в архиве - lpac-<commit>, а не pejir-lpac-2.3.0,
++# как ждёт OpenWrt по умолчанию. Без этого распаковка уезжает в
++# build_dir/lpac-<commit>/, а сборка ищет CMakeLists.txt в пустом
++# pejir-lpac-2.3.0/ и падает.
++PKG_BUILD_DIR:=$(BUILD_DIR)/lpac-$(PKG_COMMIT)
++
+ PKG_HASH:=4634557227057c02c83ade859d17a1eec260a525787cbad1b7a66dd106693f66
+ 
+ include $(INCLUDE_DIR)/package.mk
+@@ -42,11 +56,13 @@ include $(INCLUDE_DIR)/cmake.mk
+ # BUILD_TESTING=OFF обязателен: тесты самого lpac требуют библиотеку
+ # Criterion, которой в OpenWrt нет.
+ #
+-# LPAC_WITH_APDU_PCSC выключен: пакета pcsc-lite в ветке openwrt-25.12
+-# фида нет (в master и openwrt-24.10 он есть), а тянуть его сюда -
+-# отдельная работа. Остальные бэкенды (AT, AT+CSIM, QMI, QMI-over-QRTR,
+-# uQMI, MBIM) покрывают все модемы с eUICC; PCSC нужен только для
+-# съёмной eSIM-карты в USB-ридере.
++# LPAC_WITH_APDU_PCSC выключен: в OpenWrt 25.12 pcsc-lite есть в фиде
++# (он и в образе - build.sh включает pcscd и libpcsclite), но собирает
++# lpac-драйвер PCSC через find_package(PCSCLite REQUIRED), а cmake-конфига
++# PCSCLite в пакете нет - только pkg-config libpcsclite.pc и заголовки.
++# Остальные бэкенды (AT, AT+CSIM, QMI, QMI-over-QRTR, uQMI, MBIM)
++# покрывают все модемы с eUICC; PCSC нужен только для съёмной eSIM-карты
++# в USB-ридере, а на PEJIR01 eUICC нет.
+ CMAKE_OPTIONS += \
+ 	-DBUILD_TESTING=OFF \
+ 	-DLPAC_WITH_APDU_AT=ON \
+@@ -61,6 +77,11 @@ CMAKE_OPTIONS += \
+ # libqmi 1.36.0 - подходит ровно).
+ # libcurl нужен для HTTP-бэкенда (SM-DP+).
+ # uqmi - CLI, которым lpac сам вызывает модем (уже есть в нашем образе).
++#
++# Отдельных -dev-пакетов (libqmi-dev, libmbim-dev, libcurl-dev) в OpenWrt
++# 25.12 нет: заголовки и .pc-файлы лежат внутри самих libqmi, libmbim и
++# libcurl. Такие зависимости OpenWrt считает несуществующими и ругается
++# предупреждением, поэтому их не объявляем.
+ define Package/pejir-lpac
+   SECTION:=utils
+   CATEGORY:=Utilities
+@@ -70,10 +91,7 @@ define Package/pejir-lpac
+     +libqmi \
+     +libmbim \
+     +uqmi \
+-    +glib2 \
+-    +libqmi:libqmi-dev \
+-    +libmbim:libmbim-dev \
+-    +libcurl:libcurl-dev
++    +glib2
+   # OpenWrt 25.12 проверяет, что все NEEDED-библиотеки пакета объявлены
+   # в provides, и роняет сборку с "missing dependencies for the following
+   # libraries". Наш бинарь lpac тянет liblpac-utils.so и
+-- 
+2.39.5
+

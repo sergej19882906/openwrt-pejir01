@@ -231,6 +231,7 @@ jobs:
           sh tests/test-ovl-stale-copy.sh
           sh tests/test-image-cleanup.sh
           sh tests/test-esim-lpac.sh
+          sh tests/test-esim-lpac-source.sh
           sh tests/test-esim-helper.sh
           sh tests/test-modem-page.sh
           sh tests/test-sms-chats.sh
