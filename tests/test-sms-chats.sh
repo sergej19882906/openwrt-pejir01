@@ -130,6 +130,7 @@ function grab(name) {
 
 const normalizeChat = grab('normalizeChat');
 const chatKey = grab('chatKey');
+const parseMessage = grab('parseMessage');
 
 let fails = 0;
 
@@ -169,6 +170,23 @@ check('в очереди собеседник - получатель',
 
 check('один и тот же номер, записанный по-разному, - один чат',
 	normalizeChat('+7 (900) 000-00-00') === normalizeChat('+79000000000'));
+
+// Имя отправителя: smstools3 пишет несколько заголовков в одной строке.
+// Раньше в имя попадал хвост строки - и в переписке, и в списке чатов.
+const named = parseMessage('From: A1 , From_TOA: D0 alphanumeric, unknown\n' +
+	'From_SMSC: 375296009014\nSent: 26-11-27 22:04:13\n\nТекст\n');
+check('имя отправителя не захватывает хвост строки',
+	named.from === 'A1', JSON.stringify(named.from));
+
+const numeric = parseMessage('From: +375293146555\nSent: 26-11-27 21:00:00\n\nТекст\n');
+check('номер отправителя разбирается как есть',
+	numeric.from === '+375293146555', JSON.stringify(numeric.from));
+
+const sent = parseMessage('To: +375293146555\nFrom: +375447001122\n' +
+	'Sent: 26-11-27 21:10:00\n\nТекст\n');
+check('у отправленного разобраны и отправитель, и получатель',
+	sent.from === '+375447001122' && sent.to === '+375293146555',
+	JSON.stringify(sent));
 
 process.exit(fails ? 1 : 0);
 JS

@@ -1,0 +1,79 @@
+From b1ce0d27164768f097a2f2407da9928681dfff8f Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 09:54:33 GMT
+Subject: =?utf-8?b?U01TOiDQuNC80Y8g0L7RgtC/0YDQsNCy0LjRgtC10LvRjyDRgNCw0LfQsdC40YDQ?=
+ =?utf-8?b?sNC10YLRgdGPINC/0YDQsNCy0LjQu9GM0L3Qviwg0LDQstCw0YLQsNGAINGH0LDR?=
+ =?utf-8?b?gtCwIC0g0YbQuNGE0YDQsA==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+smstools3 пишет несколько заголовков в одной строке:
+
+    From: A1 , From_TOA: D0 alphanumeric, unknown
+
+Разбор брал значение заголовка до конца строки, и имя отправителя
+превращалось в "A1 , From_TOA: D0 alphanumeric, unknown". Это видно и
+в переписке (подпись над пузырём), и в списке чатов (имя собеседника).
+Теперь значение заголовка заканчивается там, где начинается следующий,
+а хвостовые запятые отбрасываются: получается "A1".
+
+Заодно аватар чата: у телефонных номеров первый символ - плюс, он и
+был бы аватаром. Теперь берётся первая значащая буква или цифра.
+---
+ .../luci-static/resources/view/perenio/sms.js | 23 +++++++++++++++----
+ 1 file changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index 23e849a1..a66c2706 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -717,11 +717,18 @@ function parseMessage(txt) {
+ 		}
+ 
+ 		if (sep >= 0) {
++			/* Заголовков в строке может быть несколько: smstools3 пишет
++			 * "From: A1 , From_TOA: D0 alphanumeric, unknown" одной строкой.
++			 * Раньше значение бралось до конца строки, и имя отправителя
++			 * превращалось в "A1 , From_TOA: D0 alphanumeric, unknown" -
++			 * это видно и в переписке, и в списке чатов. Теперь значение
++			 * заголовка заканчивается там, где начинается следующий. */
+ 			for (i = 0; i < sep; i++) {
+-				var m = lines[i].match(/^([A-Za-z][A-Za-z-]*):[ \t]*(.*)$/);
++				var re = /([A-Za-z][A-Za-z_-]*):[ \t]*(.*?)(?=[ \t]+[A-Za-z][A-Za-z_-]*:|$)/g;
++				var mm;
+ 
+-				if (m)
+-					hdr[m[1].toLowerCase()] = m[2];
++				while ((mm = re.exec(lines[i])) !== null)
++					hdr[mm[1].toLowerCase()] = mm[2].trim().replace(/[\s,;]+$/, '');
+ 			}
+ 
+ 			body = lines.slice(sep + 1);
+@@ -963,6 +970,14 @@ function msgRow(x) {
+  * чат: для сравнения убираем пробелы, дефисы и скобки.
+  */
+ 
++/* Аватар чата: первая значащая буква или цифра. У телефонных номеров
++ * первый символ - плюс, он и был бы аватаром, поэтому берём цифру. */
++function chatInitial(key) {
++	var m = String(key || '').trim().match(/[0-9A-Za-zА-Яа-я]/);
++
++	return m ? m[0].toUpperCase() : '?';
++}
++
+ /* Номер в виде, по которому можно сравнивать: цифры и плюс. */
+ function normalizeChat(v) {
+ 	var t = String(v || '').trim();
+@@ -1061,7 +1076,7 @@ function renderChatList(box) {
+ 
+ 		var item = E('div', { 'class': 'pejir-sms-chat-item',
+ 			'id': 'sms-chat-' + c.key.replace(/[^0-9A-Za-z+]/g, '_') }, [
+-			E('div', { 'class': 'pejir-sms-av' }, initialOf(c.key)),
++			E('div', { 'class': 'pejir-sms-av' }, chatInitial(c.key)),
+ 			E('div', { 'class': 'pejir-sms-chat-main' }, [
+ 				E('div', { 'class': 'pejir-sms-chat-name' }, c.key),
+ 				E('div', { 'class': 'pejir-sms-chat-text' }, preview)
+-- 
+2.39.5
+
