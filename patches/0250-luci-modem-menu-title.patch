@@ -1,0 +1,63 @@
+From 0e1d97b091ccfbb8c1fd76db240d4a0b5097ffba Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 17:43:21 GMT
+Subject: =?utf-8?b?bHVjaTog0LIg0LzQtdC90Y4g0LzQvtC00LXQvCDQvdCw0LfRi9Cy0LDQtdGC0YHR?=
+ =?utf-8?b?jyDCq9Cc0L7QtNC10LzCuywg0L7RgtC00LXQu9GM0L3QsNGPINGB0YLRgNCw0L3Q?=
+ =?utf-8?b?uNGG0LAgU01TINC40Lcg0LzQtdC90Y4g0YPQsdGA0LDQvdCw?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Два замечания с устройства:
+
+1. Пункт меню назывался "Modem 5G (PEJIR01)" - в русском интерфейсе это
+   выглядит как имя другого устройства. Заменено на "Modem device":
+   именно этот msgid в базовом каталоге LuCI переводится как «Модем»,
+   так что в русском интерфейсе пункт называется «Модем», а не
+   «Модем 5G (PEJIR01)».
+
+2. Отдельная страница "SMS (Perenio)" осталась в меню. Страница SMS
+   теперь встроена в вкладку «SMS» страницы «Модем», отдельный пункт
+   в меню не нужен (сама страница остаётся, на неё ссылается вкладка).
+
+Тест test-modem-menu.sh падает на дереве без этого патча.
+---
+ .../usr/share/luci/menu.d/luci-app-perenio.json   | 15 +--------------
+ 1 file changed, 1 insertion(+), 14 deletions(-)
+
+diff --git a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+index 8e775e48..937bc000 100644
+--- a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+@@ -8,7 +8,7 @@
+ 		}
+ 	},
+ 	"admin/modem/pejir": {
+-		"title": "Modem 5G (PEJIR01)",
++		"title": "Modem device",
+ 		"order": 10,
+ 		"action": {
+ 			"type": "view",
+@@ -33,19 +33,6 @@
+ 			}
+ 		}
+ 	},
+-	"admin/status/perenio-sms": {
+-		"title": "SMS (Perenio)",
+-		"order": 66,
+-		"action": {
+-			"type": "view",
+-			"path": "perenio/sms"
+-		},
+-		"depends": {
+-			"fs": {
+-				"/usr/bin/smsd": "executable"
+-			}
+-		}
+-	},
+ 	"admin/status/perenio-idata": {
+ 		"title": "Factory data (Perenio)",
+ 		"order": 67,
+-- 
+2.39.5
+

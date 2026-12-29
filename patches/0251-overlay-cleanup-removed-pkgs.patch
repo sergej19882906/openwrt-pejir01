@@ -1,0 +1,129 @@
+From a612922254d3eee2233d07376ec838a8f31aa4df Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 17:43:21 GMT
+Subject: =?utf-8?b?b3ZlcmxheTog0LLRi9GH0LjRidCw0Y7RgtGB0Y8g0L7RgdGC0LDRgtC60Lgg0YPQ?=
+ =?utf-8?b?tNCw0LvRkdC90L3Ri9GFINC/0LDQutC10YLQvtCyINC/0L7RgdC70LUg0L7QsdC9?=
+ =?utf-8?b?0L7QstC70LXQvdC40Y8g0L3QsCAuMTEw?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+На устройстве, обновлённом с сохранением настроек, LuCI продолжала
+показывать разделы «Статистика» (collectd) и «Bandwidth Monitor»
+(nlbwmon), а страница графиков отдавала «No RRD data found». В самом
+образе .110 этих пакетов нет - значит, файлы остались в overlay.
+
+Добавлен uci-defaults-скрипт, который при первом старте после прошивки
+удаляет остатки collectd, rrdtool, nlbwmon, banip и gawk: меню LuCI,
+страницы графиков и счётчика соединений, их конфиги, ACL и переводы.
+
+Файлы удаляются через объединённый корень (/), а не через
+/overlay/upper: только так overlayfs создаёт whiteout, и файл из нижнего
+(rom) слоя тоже исчезает.
+
+Скрипт прописан в install пакета luci-app-perenio: у этого пакета свой
+блок install, и файлы из root/ копируются поимённо - без строки в
+install скрипт молча пропадал бы из образа (на это и смотрит тест
+test-pkg-install-coverage.sh).
+
+Тест test-overlay-cleanup.sh падает на дереве без этого патча.
+---
+ package/luci-app-perenio/Makefile             |  4 ++
+ .../etc/uci-defaults/99-pejir-cleanup-removed | 69 +++++++++++++++++++
+ 2 files changed, 73 insertions(+)
+ create mode 100755 package/luci-app-perenio/root/etc/uci-defaults/99-pejir-cleanup-removed
+
+diff --git a/package/luci-app-perenio/Makefile b/package/luci-app-perenio/Makefile
+index 38dc335d..b09701af 100644
+--- a/package/luci-app-perenio/Makefile
++++ b/package/luci-app-perenio/Makefile
+@@ -58,6 +58,10 @@ define Package/luci-app-perenio/install
+ 		$(1)/etc/uci-defaults/50-perenio-wifi
+ 	$(INSTALL_BIN) ./root/etc/uci-defaults/51-pejir-wifi-dualband \
+ 		$(1)/etc/uci-defaults/51-pejir-wifi-dualband
++	# Вычистка остатков удалённых пакетов после обновления (релиз .110):
++	# без неё в меню остаются разделы «Статистика» и «Bandwidth Monitor».
++	$(INSTALL_BIN) ./root/etc/uci-defaults/99-pejir-cleanup-removed \
++		$(1)/etc/uci-defaults/99-pejir-cleanup-removed
+ 	$(INSTALL_DIR) $(1)/usr/share/pejir
+ 	$(INSTALL_BIN) ./root/usr/share/pejir/wifi-config.sh \
+ 		$(1)/usr/share/pejir/wifi-config.sh
+diff --git a/package/luci-app-perenio/root/etc/uci-defaults/99-pejir-cleanup-removed b/package/luci-app-perenio/root/etc/uci-defaults/99-pejir-cleanup-removed
+new file mode 100755
+index 00000000..676ed315
+--- /dev/null
++++ b/package/luci-app-perenio/root/etc/uci-defaults/99-pejir-cleanup-removed
+@@ -0,0 +1,69 @@
++#!/bin/sh
++# Вычистка остатков удалённых пакетов после обновления на релиз .110.
++#
++# ЧТО ДЕЛАЕМ:
++#   В .110 из образа убраны три счётчика трафика (collectd с rrdtool,
++#   nlbwmon и banip с gawk) - остался только vnstat. В самом образе их
++#   файлов нет, но на устройстве, обновлённом с сохранением настроек, они
++#   остаются в overlay: LuCI продолжала показывать разделы "Статистика"
++#   (collectd) и "Bandwidth Monitor" (nlbwmon), а страница графиков
++#   отдавала "No RRD data found" - сам collectd в образе уже нет.
++#
++#   Файлы удаляются через ОБЪЕДИНЁННЫЙ корень (/), а не через
++#   /overlay/upper: только так overlayfs создаёт whiteout и файл из
++#   нижнего (rom) слоя тоже исчезает. Нет файла - ничего не делаем.
++#
++# ПОЧЕМУ ОТДЕЛЬНЫЙ СКРИПТ:
++#   uci-defaults выполняется один раз при первом старте после прошивки -
++#   ровно то, что нужно для чистки остатков. Проверка на устройстве -
++#   check_rel110.sh (раздел 110).
++
++LOG=/tmp/pejir-cleanup-removed.log
++: > "$LOG"
++
++rm_list()
++{
++	for f in "$@"; do
++		[ -e "$f" ] || continue
++		rm -f "$f" 2>/dev/null
++		if [ -e "$f" ]; then
++			printf 'НЕ УДАЛОСЬ убрать %s\n' "$f" >> "$LOG"
++		else
++			printf 'убрано %s\n' "$f" >> "$LOG"
++		fi
++	done
++}
++
++rm_list \
++	/etc/config/collectd /etc/init.d/collectd \
++	/etc/config/luci_statistics /etc/init.d/luci_statistics \
++	/usr/sbin/collectd \
++	/usr/share/luci/menu.d/luci-app-statistics.json \
++	/usr/share/rpcd/acl.d/luci-app-statistics.json \
++	/usr/bin/rrdtool /usr/bin/rrdupdate /usr/lib/librrd.so.0 \
++	/usr/sbin/nlbw /usr/sbin/nlbwmon \
++	/etc/config/nlbwmon /etc/init.d/nlbwmon \
++	/etc/hotplug.d/iface/30-nlbwmon \
++	/usr/share/luci/menu.d/luci-app-nlbwmon.json \
++	/usr/bin/gawk \
++	/etc/init.d/banip /etc/config/banip \
++	/usr/share/luci/menu.d/luci-app-banip.json \
++	/www/cgi-bin/banip \
++	/www/luci-static/resources/nlbw.chart.min.js \
++	/usr/lib/lua/luci/i18n/luci-app-statistics.ru.lmo \
++	/usr/lib/lua/luci/i18n/luci-app-nlbwmon.ru.lmo \
++	/usr/lib/lua/luci/i18n/luci-app-banip.ru.lmo
++
++for d in /etc/banip \
++	  /www/luci-static/resources/view/statistics \
++	  /www/luci-static/resources/view/nlbw; do
++	[ -d "$d" ] || continue
++	rm -rf "$d" 2>/dev/null
++	if [ -d "$d" ]; then
++		printf 'НЕ УДАЛОСЬ убрать каталог %s\n' "$d" >> "$LOG"
++	else
++		printf 'убран каталог %s\n' "$d" >> "$LOG"
++	fi
++done
++
++exit 0
+\ No newline at end of file
+-- 
+2.39.5
+

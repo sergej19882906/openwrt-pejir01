@@ -1,0 +1,69 @@
+From b282b1a69af746262b1dec97ce72c0e194ba7edd Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 17:43:21 GMT
+Subject: =?utf-8?b?bHVjaTog0YHRgtGA0LDQvdC40YbQsCDCq9Cc0L7QtNC10LzCuyDQvdC1INC/0LDQ?=
+ =?utf-8?b?tNCw0LXRgiAtINC70L7QutCw0LvRjNC90LDRjyB0YWJzINC/0LXRgNC10LrRgNGL?=
+ =?utf-8?b?0LLQsNC70LAg0YTRg9C90LrRhtC40Y4gdGFicygp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+На устройстве страница «Модем» не открывалась:
+    TypeError: tabs is not a function
+
+Причина - затенение имён в JavaScript. В render() объявлено:
+
+    var tabs = E('div', { 'class': 'pm-tabs' });
+    tabs().forEach(function(t) { ... });
+
+Объявление var поднимается до вершины функции, поэтому локальная переменная
+tabs ЗАТЕНЯЛА одноимённую функцию tabs() выше по файлу. Вызов tabs() шёл
+по переменной (это DOM-узел, а не функция) - отсюда TypeError. Страница
+не рисовалась вообще: падало ещё до первой вкладки.
+
+Переменная переименована в tabBar. Заодно проверен весь файл: других
+затенений нет (функции и переменные сверены списком).
+
+Тест test-modem-page-tabs.sh падает на дереве без этого патча: он
+ищет во всех наших страницах случаи, где локальная переменная затеняет
+функцию того же имени.
+---
+ .../htdocs/luci-static/resources/view/perenio/modem.js    | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index ce5a4daa..6ede602d 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -479,7 +479,9 @@ return view.extend({
+ 		var root = E('div', { 'class': 'pm' });
+ 
+ 		/* Шапка: имя модема и вкладки. */
+-		var tabs = E('div', { 'class': 'pm-tabs' });
++		/* Имя НЕ tabs: локальная переменная затенила бы функцию tabs()
++		 * выше, и вызов tabs() упал бы с "tabs is not a function". */
++		var tabBar = E('div', { 'class': 'pm-tabs' });
+ 
+ 		tabs().forEach(function(t) {
+ 			var tab = E('div', { 'class': 'pm-tab' + (t.id == ACTIVE ? ' active' : ''),
+@@ -488,7 +490,7 @@ return view.extend({
+ 			]);
+ 
+ 			tab.addEventListener('click', L.bind(self.showTab, self, t.id));
+-			tabs.appendChild(tab);
++			tabBar.appendChild(tab);
+ 		});
+ 
+ 		root.appendChild(E('div', { 'class': 'pm-bar' }, [
+@@ -497,7 +499,7 @@ return view.extend({
+ 				E('span', { 'class': 'pm-chip pm-chip-info' }, _('LTE modem')),
+ 				E('span', { 'class': 'pm-modems', 'id': 'pm-modems' })
+ 			]),
+-			tabs
++			tabBar
+ 		]));
+ 
+ 		/* Панель «Состояние». */
+-- 
+2.39.5
+

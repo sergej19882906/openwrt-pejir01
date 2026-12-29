@@ -235,6 +235,10 @@ jobs:
           sh tests/test-esim-lpac-source.sh
           sh tests/test-esim-helper.sh
           sh tests/test-modem-page.sh
+          sh tests/test-modem-page-render.sh
+          sh tests/test-modem-page-tabs.sh
+          sh tests/test-modem-menu.sh
+          sh tests/test-overlay-cleanup.sh
           sh tests/test-sms-chats.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом

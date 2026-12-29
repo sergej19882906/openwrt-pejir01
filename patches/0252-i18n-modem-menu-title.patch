@@ -1,0 +1,48 @@
+From 0c9b3aec186d56ac3fbe2f09dbb1eb24222d2b78 Mon Sep 17 00:00:00 2001
+From: t <t@l>
+Date: Tue, 29 Dec 2026 17:58:47 GMT
+Subject: =?utf-8?b?aTE4bjog0L/QtdGA0LXQstC+0LQg0L3QsNC30LLQsNC90LjRjyDQv9GD0L3QutGC?=
+ =?utf-8?b?0LAg0LzQtdC90Y4gwqvQnNC+0LTQtdC8wrs=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Пункт меню модема переименован в "Modem device" (патч 0250) - именно
+этот msgid в базовом каталоге LuCI переводится как «Модем».
+
+Но в нашем каталоге перевода названия пунктов меню тоже должны быть:
+без них пункт в русском интерфейсе остался бы английским. Добавлены
+переводы ru: «Модем» (совпадает с базовым каталогом - конфликта нет) и
+be: «Модэм».
+
+Тест test-menu-i18n.sh падает на дереве без этого патча.
+---
+ package/luci-app-perenio/po/be/luci-app-perenio.po | 3 +++
+ package/luci-app-perenio/po/ru/luci-app-perenio.po | 3 +++
+ 2 files changed, 6 insertions(+)
+
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index 7b74083b..dede6e0f 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -1288,3 +1288,6 @@ msgstr "Чаты"
+ 
+ msgid "Back to chats"
+ msgstr "Назад да чатаў"
++
++msgid "Modem device"
++msgstr "Модэм"
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index f3d573b9..3bbb877e 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -980,3 +980,6 @@ msgstr "Чаты"
+ 
+ msgid "Back to chats"
+ msgstr "Назад к чатам"
++
++msgid "Modem device"
++msgstr "Модем"
+-- 
+2.39.5
+
