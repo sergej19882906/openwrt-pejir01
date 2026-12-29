@@ -507,6 +507,13 @@ CONFIG_PACKAGE_luci-app-sqm=y
 # CONFIG_PACKAGE_luci-app-nlbwmon is not set
 # CONFIG_PACKAGE_banip is not set
 # CONFIG_PACKAGE_luci-app-banip is not set
+#
+# rpcd-mod-rpcsys выбирается ЯВНО: в образе .109 он попадал в сборку
+# только как зависимость banip/luci-app-banip. С выключением banip
+# (и его страницы LuCI) из образа выпал и rpcsys.so - LuCI теряет
+# rpc-методы system.*, а проверка образа падает на
+# "в образе нет usr/lib/rpcd/rpcsys.so". Выбираем его явно.
+CONFIG_PACKAGE_rpcd-mod-rpcsys=y
 CONFIG_PACKAGE_vnstat2=y
 CONFIG_PACKAGE_luci-app-vnstat2=y
 CONFIG_PACKAGE_picocom=y

@@ -71,6 +71,16 @@ for p in vnstat2 luci-app-vnstat2; do
 	fi
 done
 
+# РЕГРЕССИЯ (релиз .110): rpcd-mod-rpcsys попадал в образ только как
+# зависимость banip/luci-app-banip. С выключением banip из образа
+# выпал и rpcsys.so (usr/lib/rpcd/rpcsys.so), и сборка .110 упала на
+# проверке состава образа. Теперь пакет выбирается ЯВНО.
+if grep -q "^CONFIG_PACKAGE_rpcd-mod-rpcsys=y" "$REPO/build.sh"; then
+	ok "build.sh явно включает rpcd-mod-rpcsys (иначе выпадет rpcsys.so)"
+else
+	fail "build.sh не включает rpcd-mod-rpcsys явно - образ останется без rpcsys.so"
+fi
+
 # --- 3. Синтетический список файлов образа ---
 cat > "$WORK/files.good" <<'LIST'
 squashfs-root/etc/init.d/vnstat
