@@ -195,6 +195,7 @@ jobs:
           sh tests/test-header-preload.sh
           sh tests/test-settings-persist.sh
           sh tests/test-be-i18n.sh
+          sh tests/test-be-i18n-removed-domains.sh
           sh tests/test-menu-i18n.sh
           sh tests/test-mwan-counters.sh
           sh tests/test-telegram-tunnel-service.sh
@@ -236,6 +237,7 @@ jobs:
           sh tests/test-esim-helper.sh
           sh tests/test-modem-page.sh
           sh tests/test-modem-page-render.sh
+          sh tests/test-modem-page-dom-order.sh
           sh tests/test-modem-page-tabs.sh
           sh tests/test-modem-menu.sh
           sh tests/test-telegram-menu.sh

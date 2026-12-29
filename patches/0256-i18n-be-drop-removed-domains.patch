@@ -1,0 +1,2767 @@
+From e35e329294894695203bd786f2695c6b29c9b44d Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Tue, 29 Dec 2026 20:59:40 GMT
+Subject: =?utf-8?b?aTE4bjog0LjQtyDQsdC10LvQvtGA0YPRgdGB0LrQvtCz0L4g0L/QsNC60LXRgtCw?=
+ =?utf-8?b?INGD0LHRgNCw0L3RiyDQutCw0YLQsNC70L7Qs9C4IGJhbmlwLCBubGJ3bW9uINC4?=
+ =?utf-8?b?IHN0YXRpc3RpY3MgKNC/0LDQutC10YLRiyDRg9Cx0YDQsNC90Ysg0LjQtyDQvtCx?=
+ =?utf-8?b?0YDQsNC30LAp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ package/luci-i18n-pejir-be/Makefile           |   16 +-
+ package/luci-i18n-pejir-be/po/be/banip.po     |  977 ------------
+ package/luci-i18n-pejir-be/po/be/nlbwmon.po   |  383 -----
+ .../luci-i18n-pejir-be/po/be/statistics.po    | 1331 -----------------
+ 4 files changed, 11 insertions(+), 2696 deletions(-)
+ delete mode 100644 package/luci-i18n-pejir-be/po/be/banip.po
+ delete mode 100644 package/luci-i18n-pejir-be/po/be/nlbwmon.po
+ delete mode 100644 package/luci-i18n-pejir-be/po/be/statistics.po
+
+diff --git a/package/luci-i18n-pejir-be/Makefile b/package/luci-i18n-pejir-be/Makefile
+index f6fc1616..14b64967 100644
+--- a/package/luci-i18n-pejir-be/Makefile
++++ b/package/luci-i18n-pejir-be/Makefile
+@@ -33,9 +33,15 @@ endef
+ #
+ # Набор доменов совпадает с набором русских каталогов в образе:
+ # base (luci-base и все luci-mod-*), firewall, package-manager, ddns,
+-# sqm, statistics, nlbwmon, banip, vnstat2, status (luci-mod-status),
+-# atinout, modeminfo, argon-config (тема Argon), amneziawg и страницы
+-# порта - luci-app-perenio и luci-app-pejir-ota.
++# sqm, vnstat2, status (luci-mod-status), atinout, modeminfo,
++# argon-config (тема Argon), amneziawg и страницы порта -
++# luci-app-perenio и luci-app-pejir-ota.
++#
++# Каталогов для banip, nlbwmon и statistics (счётчики трафика) здесь
++# нет: сами пакеты убраны из образа, а вместе с ними ушли и русские
++# каталоги luci-app-statistics, luci-app-nlbwmon и banip. Раньше эти
++# три домена оставались в образе как .be.lmo - каталоги страниц, которых
++# в системе нет.
+ #
+ # Файлы .po берём из штатных ru-каталогов и переводим машинным
+ # переводом ru -> be, поэтому msgid остаются английскими (как и
+@@ -43,8 +49,8 @@ endef
+ #
+ # Набор доменов совпадает с набором русских каталогов в образе:
+ # base (luci-base и все luci-mod-*), firewall, package-manager, ddns,
+-# sqm, statistics, nlbwmon, banip, vnstat2, status (luci-mod-status),
+-# atinout, modeminfo, argon-config (тема Argon) и amneziawg.
++# sqm, vnstat2, status (luci-mod-status), atinout, modeminfo,
++# argon-config (тема Argon) и amneziawg.
+ # Страницы порта (luci-app-perenio и luci-app-pejir-ota) переводятся
+ # своими пакетами - там уже есть свой каталог po/be.
+ define Package/luci-i18n-pejir-be/install
+diff --git a/package/luci-i18n-pejir-be/po/be/banip.po b/package/luci-i18n-pejir-be/po/be/banip.po
+deleted file mode 100644
+index 5008b5aa..00000000
+--- a/package/luci-i18n-pejir-be/po/be/banip.po
++++ /dev/null
+@@ -1,977 +0,0 @@
+-# Belarusian translation of the LuCI banip interface.
+-#
+-# LuCI 25.12 ships no Belarusian catalog of its own; this one was
+-# machine-translated from the Russian catalog of the same strings.
+-#
+-msgid ""
+-msgstr ""
+-"Content-Type: text/plain; charset=UTF-8\n"
+-"Language: be\n"
+-"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+-
+-msgid "-- Please choose (optional) --"
+-msgstr "-- Калі ласка, абярыце (неабавязкова) --"
+-
+-msgid "-- Set Selection --"
+-msgstr "-- Абярыце набор --"
+-
+-msgid "-- default --"
+-msgstr "- па змаўчанні -"
+-
+-msgid "<IP-Address>"
+-msgstr "<IP-адрас>"
+-
+-msgid "<IP-Address><CSV-Separator>"
+-msgstr "<IP-адрас><CSV-падзельнік>"
+-
+-msgid "<IP-Address><Space><Netmask>"
+-msgstr "<IP-адрас><Прабел><Маска падсеткі>"
+-
+-msgid "<JSON Lines><IP-Address><JSON Lines>"
+-msgstr "<JSON Lines><IP-адрас><JSON Lines>"
+-
+-msgid "<Suricata Syntax>"
+-msgstr "<Сінтаксіс Suricata>"
+-
+-msgid "AFRINIC - serving Africa and the Indian Ocean region"
+-msgstr "AFRINIC - абслугоўванне Афрыкі і рэгіёна Індыйскага акіяна"
+-
+-msgid "APNIC - serving the Asia Pacific region"
+-msgstr "APNIC - абслугоўванне Азіяцка-Ціхаакіянскага рэгіёна"
+-
+-msgid "ARIN - serving Canada and the United States"
+-msgstr "ARIN - абслугоўванне Канады і ЗША"
+-
+-msgid "ASN Selection"
+-msgstr "Выбар ASN"
+-
+-msgid "ASNs"
+-msgstr "Аўтаномныя сістэмы"
+-
+-msgid "Active Feeds"
+-msgstr "Актыўныя падпіскі"
+-
+-msgid "AdGuardHome login error"
+-msgstr "Памылка ўваходу ў AdGuardHome"
+-
+-msgid "Add feed"
+-msgstr "Дадаць"
+-
+-msgid "Additional trigger delay in seconds before banIP processing begins."
+-msgstr "Дадатковая затрымка ў секундах перад пачаткам працы banIP."
+-
+-msgid "Advanced Settings"
+-msgstr "Пашыраныя налады"
+-
+-msgid "Allow Protocol/Ports"
+-msgstr "Дазволіць пратакол/парты"
+-
+-msgid "Allow VLAN Forwards"
+-msgstr "Дазволіць пераадрасацыю VLAN"
+-
+-msgid "Allowlist Feed URLs"
+-msgstr "Дазволеныя URL-адрасы каналаў"
+-
+-msgid "Allowlist Only"
+-msgstr "Толькі спіс дазволаў"
+-
+-msgid "\"\"Allowlist modifications have been saved, reload banIP that changes take \"\"effect."
+-msgstr "\"\"Змены ў Allowlist былі захаваныя, перазагрузіце BanIP, каб змены \"\"ўступілі ў сілу."
+-
+-msgid "\"\"Always allow a protocol (tcp/udp) with certain ports or port ranges in WAN-\"\"Input and WAN-Forward chain."
+-msgstr "\"\"Заўсёды дазваляць пратакол (TCP/UDP) з вызначанымі партамі або дыяпазонамі \"\"партоў у ланцужку WAN-Input і WAN-Forward."
+-
+-msgid "Always allow certain VLAN forwards."
+-msgstr "Заўсёды дазваляць пэўныя пераадрасацыі VLAN."
+-
+-msgid "Always block certain VLAN forwards."
+-msgstr "Заўсёды блакаваць пэўныя пераадрасацыі VLAN."
+-
+-msgid "Auto Allow Uplink"
+-msgstr "Аўтаматычна дазваляць выходныя злучэнні"
+-
+-msgid "Auto Allowlist"
+-msgstr "Аўтаматычны спіс дазволаў"
+-
+-msgid "Auto Block Subnet"
+-msgstr "Аўтаблакіроўка падсеткі"
+-
+-msgid "Auto Blocklist"
+-msgstr "Аўтаматычны блок-ліст"
+-
+-msgid "Auto Detection"
+-msgstr "Аўтавызначэнне"
+-
+-msgid "Auto-added IPs"
+-msgstr "Аўтадабаўленыя IP"
+-
+-msgid "\"\"Automatically add entire subnets to the blocklist Set based on an additional \"\"RDAP request with the suspicious IP."
+-msgstr "Аўтаматычнае даданне цэлых падсетак у спіс блакіровак Set на аснове дадатковага запыту RDAP з падазроным IP."
+-
+-msgid "\"\"Automatically add resolved domains and suspicious IPs to the local banIP \"\"blocklist."
+-msgstr "\"\"Аўтаматычна дадаваць дамены і падазроныя IP-адрасы ў спіс \"\"блакіровак banIP."
+-
+-msgid "\"\"Automatically add resolved domains and uplink IPs to the local banIP \"\"allowlist."
+-msgstr "\"\"Аўтаматычна дадаваць выяўленыя дамены і падазроныя IP-адрасы ў \"\"лакальны спіс блакіровак banIP."
+-
+-msgid "Backup Directory"
+-msgstr "Каталог рэзервовых копій"
+-
+-msgid "Base Directory"
+-msgstr "Базавы каталог"
+-
+-msgid "Base working directory while banIP processing."
+-msgstr "Базавы працоўны каталог пры апрацоўцы banIP."
+-
+-msgid "Block VLAN Forwards"
+-msgstr "Блакаванне пераадрасацыі VLAN"
+-
+-msgid "Block packets with spoofed source IP addresses in all supported chains."
+-msgstr "\"\"Блакаваць пакеты з падробленымі IP-адрасамі крыніцы ва ўсіх \" \"падтрымліваемых ланцужках."
+-
+-msgid "Blocked Packets"
+-msgstr "Заблакаваныя пакеты"
+-
+-msgid "Blocklist Feed"
+-msgstr "Фільтр(ы) блакіровак"
+-
+-msgid "Blocklist Set Expiry"
+-msgstr "Задаць тэрмін дзеяння блок-ліста"
+-
+-msgid "\"\"Blocklist modifications have been saved, reload banIP that changes take \"\"effect."
+-msgstr "\"\"Змены ў спісе блакіровак захаваны. Перазапусціце banIP для прымянення \"\"змен."
+-
+-msgid "Burst size in packets for the shared NFT log limit."
+-msgstr "Памер усплёску (у пакетах) для агульнага абмежавання часопіса NFT."
+-
+-msgid "CPU Cores"
+-msgstr "Ядры CPU"
+-
+-msgid "Cancel"
+-msgstr "Адмена"
+-
+-msgid "Chain"
+-msgstr "Ланцуг"
+-
+-msgid "Chain Priority"
+-msgstr "Прыярытэт ланцужка"
+-
+-msgid "Changes on this tab needs a banIP service reload to take effect."
+-msgstr "\"\"Каб змены на гэтай укладцы ўступілі ў сілу, неабходна перазагрузка \"\"службы banIP."
+-
+-msgid "Changes on this tab needs a banIP service restart to take effect."
+-msgstr "Для ўступлення ў сілу змен на гэтай укладцы патрабуецца перазапуск службы banIP."
+-
+-msgid "Clear"
+-msgstr "Ачысціць"
+-
+-msgid "Collection of IP addresses based on Autonomous System Numbers."
+-msgstr "Калекцыя IP-адрасоў, заснаваная на нумарах аўтаномных сістэм (ASN)."
+-
+-msgid "\"\"Configuration of the banIP package to ban incoming and outgoing IPs via \"\"named nftables Sets. For further information please check the %s."
+-msgstr "\"\"Конфигурация пакета banIP для блокировки входящих и исходящих IP-адресов с \"\"помощью именованных наборов nftables. Для получения дополнительной \"\"информации ознакомьтесь с %s."
+-
+-msgid "Count"
+-msgstr "Коль-ць"
+-
+-msgid "Countries"
+-msgstr "Краіны"
+-
+-msgid "Country Selection"
+-msgstr "Выбар краіны"
+-
+-msgid "Custom Feed"
+-msgstr "Карыстацкі спіс"
+-
+-msgid "Custom Feed Editor"
+-msgstr "Рэдактар карыстацкіх спісаў"
+-
+-msgid "Custom feed file cleared, the maintainers feeds are used again."
+-msgstr "\"\"Файл карыстацкіх спісаў вычышчаны — зноў выкарыстоўваецца файл спісаў ад распрацоўнікаў.\""
+-
+-msgid "Custom feed file saved."
+-msgstr "Файл спісаў захаваны."
+-
+-msgid "\"\"Deduplicate IP addresses across all active Sets with the same direction and \"\"port limitation."
+-msgstr "\"\"Дэдуплікацыя IP-адрасоў ва ўсіх актыўных наборах з аднолькавым напрамкам і абмежаваннем \"\"порта."
+-
+-msgid "Deduplicate IPs"
+-msgstr "Дубліраванне IP-адрасоў"
+-
+-msgid "Description"
+-msgstr "Апісанне"
+-
+-msgid "\"\"Detect relevant network devices, interfaces, subnets, protocols and \"\"utilities automatically."
+-msgstr "Аўтаматычнае выяўленне адпаведных сеткавых прылад, інтэрфейсаў, падсетак, пратаколаў і ўтыліт."
+-
+-msgid "Disable"
+-msgstr "Адключыць"
+-
+-msgid "Don't check SSL server certificates during download."
+-msgstr "\"\"Не правяраць <abbr title=\"Secure Sockets Layer\">SSL</abbr>-сертыфікаты \"\"сервераў пры загрузцы."
+-
+-msgid "Download"
+-msgstr "Спампаваць"
+-
+-msgid "Download Insecure"
+-msgstr "Небяспечная загрузка"
+-
+-msgid "Download Parameters"
+-msgstr "Параметры загрузкі"
+-
+-msgid "Download Retries"
+-msgstr "Паўторныя спробы загрузкі"
+-
+-msgid "Download Utility"
+-msgstr "Утыліта для загрузкі"
+-
+-msgid "Drop packets silently or actively reject Inbound traffic."
+-msgstr "\"\"Аўтаматычна адкідвайце пакеты або актыўна адхіляйце ўваходны трафік."
+-
+-msgid "Duplicate feed name: %s"
+-msgstr "Повторяющееся имя подписки: %s"
+-
+-msgid "E-Mail Notification"
+-msgstr "Апавяшчэнне па пошце"
+-
+-msgid "E-Mail Profile"
+-msgstr "Профіль пошты"
+-
+-msgid "E-Mail Receiver Address"
+-msgstr "Адрас атрымальніка"
+-
+-msgid "E-Mail Sender Address"
+-msgstr "Адрас адпраўшчыка"
+-
+-msgid "E-Mail Settings"
+-msgstr "Налады пошты"
+-
+-msgid "E-Mail Topic"
+-msgstr "Тэма ліста"
+-
+-msgid "Edit Allowlist"
+-msgstr "Дазволеныя дамены"
+-
+-msgid "Edit Blocklist"
+-msgstr "Блакуемыя дамены"
+-
+-msgid "Elements"
+-msgstr "Элементы"
+-
+-msgid "Elements (max. 50)"
+-msgstr "Элементы (не больш за 50)"
+-
+-msgid "Empty field not allowed"
+-msgstr "Поле не можа быць пустым"
+-
+-msgid "Enable BCP38"
+-msgstr "Уключыць BCP 38"
+-
+-msgid "Enable GeoIP Map"
+-msgstr "Уключыць карту <abbr title=\"Geographic IP\">GeoIP</abbr>"
+-
+-msgid "\"\"Enable NFT counters for Set elements and chain rules. Required for the GeoIP \"\"Map and packet statistics in the Set Reporting."
+-msgstr "\"\"Уключыць лічыльнікі NFT для элементаў набораў і правіл ланцужкоў. Неабходна для працы карты <abbr title=\"Geographic IP\">GeoIP</abbr> і статыстыкі пакетаў \"\"у справаздачах."
+-
+-msgid "Enable Remote Logging"
+-msgstr "Уключыць выдаленае вядзенне часопіса"
+-
+-msgid "\"\"Enable a GeoIP Map with suspicious Set elements. This requires external \"\"requests to load the Leaflet library and to fetch the geolocation data."
+-msgstr "\"\"Уключыць карту GeoIP з падазронымі элементамі набораў. Для загрузкі бібліятэкі Leaflet і атрымання геолокационных дадзеных запатрабуюцца вонкавыя запыты."
+-
+-msgid "Enable the banIP service."
+-msgstr "Уключыць службу banIP."
+-
+-msgid "Enable the cgi interface to receive remote logging events."
+-msgstr "Уключыце інтэрфейс cgi для атрымання выдаленых падзей."
+-
+-msgid "Enable verbose debug logging in case of processing errors."
+-msgstr "Уключыце вядзенне падрабязнага часопіса адладкі ў выпадку памылак апрацоўкі."
+-
+-msgid "Enabled"
+-msgstr "Уключана"
+-
+-msgid "Enables IPv4 support."
+-msgstr "Уключае падтрымку IPv4."
+-
+-msgid "Enables IPv6 support."
+-msgstr "Уключае падтрымку IPv6."
+-
+-msgid "Error Directory"
+-msgstr "Каталог для файлаў памылак"
+-
+-msgid "Expiry time for auto added blocklist Set members."
+-msgstr "Тэрмін дзеяння для аўтаматычна дададзеных блакістаў Задаць удзельнікаў."
+-
+-msgid "External Allowlist Feeds"
+-msgstr "Вонкавыя дазволеныя спісы"
+-
+-msgid "External Blocklist Feeds"
+-msgstr "Вонкавыя крыніцы спісаў блакіровак"
+-
+-msgid "Failed to generate a banIP report!"
+-msgstr "Не ўдалося стварыць справаздачу banIP!"
+-
+-msgid "Feed Auth-Key"
+-msgstr "Ключ аўтэнтыфікацыі канала"
+-
+-msgid "Feed Flag Reset"
+-msgstr "Скід сцяга падачы"
+-
+-msgid "Feed Name"
+-msgstr "Назва канала"
+-
+-msgid "Feed Selection"
+-msgstr "Выбар падпісак"
+-
+-msgid "Feed name already used"
+-msgstr "Імя падпіскі ўжо выкарыстоўваецца"
+-
+-msgid "Feed/Set Settings"
+-msgstr "Настройкі каналаў/сэтаў"
+-
+-msgid "Fill"
+-msgstr "Запоўніць"
+-
+-msgid "Firewall Log"
+-msgstr "Часопіс міжсеткавага экрана"
+-
+-msgid "Flag"
+-msgstr "Сцяг"
+-
+-msgid "Flag not supported"
+-msgstr "Флаг не падтрымліваецца"
+-
+-msgid "General Settings"
+-msgstr "Асноўныя наладкі"
+-
+-msgid "Grant access to LuCI app banIP"
+-msgstr "Даць доступ да LuCI-дадатку banIP"
+-
+-msgid "High Priority"
+-msgstr "Вышэй за сярэдні"
+-
+-msgid "Highest Priority"
+-msgstr "Высокі"
+-
+-msgid "ICMP-Threshold"
+-msgstr "ICMP-парог"
+-
+-msgid "\"\"ICMP-Threshold in packets per second to prevent WAN-DoS attacks. To disable \"\"this safeguard set it to '0'."
+-msgstr "\"\"ICMP-Парогавае значэнне ў пакетах у секунду для прадухілення WAN-DoS-нападаў. \"\"Каб адключыць гэтую абарону, усталюйце значэнне '0'."
+-
+-msgid "IP"
+-msgstr "IP"
+-
+-msgid "IP Search"
+-msgstr "Пошук IP-адрасоў"
+-
+-msgid "IP Search..."
+-msgstr "Пошук IP-адрасоў..."
+-
+-msgid "IPv4 Network Interfaces"
+-msgstr "Сеткавыя інтэрфейсы IPv4"
+-
+-msgid "IPv4 Support"
+-msgstr "Падтрымка iPv4"
+-
+-msgid "IPv6 Network Interfaces"
+-msgstr "Сеткавыя інтэрфейсы IPv6"
+-
+-msgid "IPv6 Support"
+-msgstr "Падтрымка IPv6"
+-
+-msgid "Inbound"
+-msgstr "Уваходны"
+-
+-msgid "Inbound & Outbound"
+-msgstr "Уваходныя і Выходныя"
+-
+-msgid "Inbound & Outbound Feed"
+-msgstr "Уваходны і Выходны Канал"
+-
+-msgid "Inbound Block Policy"
+-msgstr "Палітыка блакавання ўваходнага трафіку (Inbound Block Policy)"
+-
+-msgid "Inbound Feed"
+-msgstr "Уваходны канал"
+-
+-msgid "Inbound&#160;(packets)"
+-msgstr "Уваходныя (пакеты)"
+-
+-msgid "\"\"Increase the maximal number of open files, e.g. to handle the amount of \"\"temporary split files while loading the Sets."
+-msgstr "\"\"Павялічце максімальную колькасць адкрытых файлаў, напрыклад, каб \" \"справіцца з колькасцю часовых падзеленых файлаў пры загрузцы набораў."
+-
+-msgid "Interfaces"
+-msgstr "Інтэрфейсы"
+-
+-msgid "Invalid URL format"
+-msgstr "Недапушчальны фармат URL"
+-
+-msgid "Invalid characters"
+-msgstr "Недапушчальныя сімвалы"
+-
+-msgid "Invalid expiry format, e.g. 5m, 2h, 1d or 1h30m"
+-msgstr "Няправільны фармат тэрміну дзеяння (верны: 5m, 2h, 1d або 1h30m)"
+-
+-msgid "Invalid feed entry: %s"
+-msgstr "Недопустимая запись подписки: %s"
+-
+-msgid "Invalid feed name: %s"
+-msgstr "Недопустимое имя источника: %s"
+-
+-msgid "LACNIC - serving the Latin American and Caribbean region"
+-msgstr "LACNIC - абслугоўванне рэгіёна Лацінскай Амерыкі і Карыбскага басейна"
+-
+-msgid "Last Run"
+-msgstr "Апошні запуск"
+-
+-msgid "Least Priority"
+-msgstr "Найменшы"
+-
+-msgid "Less Priority"
+-msgstr "Ніжэй за сярэдні"
+-
+-msgid "Limit the cpu cores used by banIP to save RAM, autodetected by default."
+-msgstr "Абмежаванне выкарыстоўваных ядраў ЦП для banIP з мэтай эканоміі АЗП (па змаўчанні вызначаецца аўтаматычна)."
+-
+-msgid "Limit the uplink autoallow function."
+-msgstr "Абмежаваць функцыю аўтаматычнага дазволу для выходнага канала."
+-
+-msgid "List of available network interfaces to trigger the banIP start."
+-msgstr "Спіс даступных сеткавых інтэрфейсаў для запуску banIP."
+-
+-msgid "List the elements of a specific banIP-related Set."
+-msgstr "Пералічыце элементы канкрэтнага набору, звязанага з забаронай."
+-
+-msgid "Local Feed Settings"
+-msgstr "Настройкі лакальных каналаў"
+-
+-msgid "\"\"Location for parsing the log file, e.g. via syslog-ng, to deactivate the \"\"standard parsing via logread."
+-msgstr "Месца для разбору лог-файла, напрыклад, праз syslog-ng, для адключэння стандартнага разбору праз logread."
+-
+-msgid "Log Burst Limit"
+-msgstr "Мяжа ўсплёску часопіса"
+-
+-msgid "Log Count"
+-msgstr "Лічыльнік часопісаў"
+-
+-msgid "Log Inbound"
+-msgstr "Лагаваць ўваходзяць"
+-
+-msgid "Log Limit"
+-msgstr "Ліміт часопіса"
+-
+-msgid "Log Outbound"
+-msgstr "Лагаваць выходныя"
+-
+-msgid "Log Prerouting"
+-msgstr "Часопіс папярэдняй маршрутызацыі"
+-
+-msgid "Log Rate Limit"
+-msgstr "Абмежаванне хуткасці часопіса"
+-
+-msgid "Log Settings"
+-msgstr "Настройкі часопіса"
+-
+-msgid "Log Terms"
+-msgstr "Умовы вядзення часопіса"
+-
+-msgid "Log suspicious packets in the LAN-Forward chain."
+-msgstr "Лагаваць падазроныя пакеты ў ланцужку LAN-Forward."
+-
+-msgid "Log suspicious packets in the Prerouting chain."
+-msgstr "Лагаваць падазроныя пакеты ў ланцужку PREROUTING."
+-
+-msgid "Log suspicious packets in the WAN-Input and WAN-Forward chain."
+-msgstr "Лагіраваць падазроныя пакеты ў ланцугах WAN-Input і WAN-Forward."
+-
+-msgid "Logfile Location"
+-msgstr "Файл часопіса"
+-
+-msgid "LuCI failed login"
+-msgstr "Няўдалы ўваход у LuCI"
+-
+-msgid "Map Reset"
+-msgstr "Скід карты"
+-
+-msgid "Map..."
+-msgstr "Карта..."
+-
+-msgid "Max Open Files"
+-msgstr "Максімальная колькасць адкрытых файлаў"
+-
+-msgid "Missing URL: %s"
+-msgstr "Отсутствует URL: %s"
+-
+-msgid "Missing description or rule: %s"
+-msgstr "Отсутствует описание или правило: %s"
+-
+-msgid "Monitor Local Allowlist"
+-msgstr "Адсочваць лакальны спіс дазволаў"
+-
+-msgid "NFT Information"
+-msgstr "Інфармацыя NFT"
+-
+-msgid "NFT Log Level"
+-msgstr "Узровень часопіса NFT"
+-
+-msgid "Network Devices"
+-msgstr "Сеткавыя прылады"
+-
+-msgid "Network error"
+-msgstr "Памылка сеткі"
+-
+-msgid "Nice Level"
+-msgstr "Прыярытэт працэсу"
+-
+-msgid "No %s related logs yet!"
+-msgstr "Пока нет журналов, связанных с %s!"
+-
+-msgid "No GeoIP Map data!"
+-msgstr "Дадзеныя для карты GeoIP адсутнічаюць!"
+-
+-msgid "No banIP config found!"
+-msgstr "Канфігурацыя BanIP не знойдзена!"
+-
+-msgid "Normal Priority"
+-msgstr "Звычайны"
+-
+-msgid "Number of Set load attempts in case of an error."
+-msgstr "Колькі разоў паўтарыць загрузку параметраў пры памылцы."
+-
+-msgid "\"\"Number of download attempts in case of an error (not supported by uclient-\"\"fetch)."
+-msgstr "\"\"Колькасць паўторных спроб загрузкі пры ўзнікненні памылкі (не \"\"падтрымліваецца uclient-fetch)."
+-
+-msgid "\"\"Number of failed login attempts of the same IP in the log before blocking."
+-msgstr "\"\"Колькасць няўдалых спроб уваходу з аднаго і таго ж IP у часопісе перад \"\"блакіроўкай."
+-
+-msgid "Outbound"
+-msgstr "Выходны"
+-
+-msgid "Outbound Feed"
+-msgstr "Выходны канал"
+-
+-msgid "Outbound&#160;(packets)"
+-msgstr "Выходныя (пакеты)"
+-
+-msgid "\"\"Override the default feed configuration and apply the feed to the inbound \"\"and outbound chain."
+-msgstr "\"\"Ігнараваць налады фіда па змаўчанні і задзейнічаць яго для апрацоўкі \"\"уваходных (inbound) і выходных (outbound) падлучэнняў.\""
+-
+-msgid "\"\"Override the default feed configuration and apply the feed to the inbound \"\"chain only."
+-msgstr "\"\"Перавызначыць стандартную канфігурацыю фіда і прымяніць яго толькі да ўваходнага ланцужка."
+-
+-msgid "\"\"Override the default feed configuration and apply the feed to the outbound \"\"chain only."
+-msgstr "\"\"Перавызначыць стандартную канфігурацыю фіда і прымяніць яго толькі да \" \"выходнага ланцужка."
+-
+-msgid "\"\"Override the default feed configuration and remove existing port/protocol \"\"limitations."
+-msgstr "\"\"Перавызначыць стандартную канфігурацыю фіда і выдаліць існуючыя \"\"абмежаванні портаў/пратаколаў."
+-
+-msgid "\"\"Override the pre-configured download options for the selected download \"\"utility. The output flag, e.g. '-o' for curl or '-O' for wget, must be the \"\"last parameter."
+-msgstr "\"\"Перавызначыць папярэдне настроеныя параметры загрузкі для абранай \"\"утыліты. Параметр вываду (напрыклад, \"-o\" для curl або \"-O\" для wget) павінен \"\"быць паказаны апошнім."
+-
+-msgid "Overview"
+-msgstr "Агляд"
+-
+-msgid "\"\"Parse only the last stated number of log entries for suspicious events. To \"\"disable the log monitor at all set it to '0'."
+-msgstr "Разбор толькі апошняга паказанага колькасці запісаў часопіса на прадмет падазроных падзей. Каб наогул адключыць манітор часопіса, усталюеце \"\"значэнне '0'\"."
+-
+-msgid "\"\"Personal auth-key for feeds with an '{authkey}' URL placeholder, e.g. the \"\"free abuse.ch key required by the 'urlhaus' feed."
+-msgstr "\"\"Персанальны ключ аўтэнтыфікацыі для стужак з запаўняльнікам URL '{authkey}', напр. \"\"бясплатны ключ abuse.ch, неабходны для стужкі 'urlhaus'."
+-
+-msgid "Port&#160;/&#160;Protocol"
+-msgstr "Порт / Пратакол"
+-
+-msgid "Processing Log"
+-msgstr "Часопіс апрацоўкі"
+-
+-msgid "Profile used by 'msmtp' for banIP notification E-Mails."
+-msgstr "\"\"Профіль, які выкарыстоўваецца 'msmtp' для электроннай пошты з апавяшчэннем banIP."
+-
+-msgid "Protocol/URL format not supported"
+-msgstr "Непадтрымліваемы фармат пратаколу/URL"
+-
+-msgid "RIPE - serving Europe, Middle East and Central Asia"
+-msgstr "RIPE - абслугоўванне Еўропы, Блізкага Усходу і Цэнтральнай Азіі"
+-
+-msgid "\"\"Rate (per second) for the shared NFT log limit, applied globally across all \"\"logged rules. Set to '0' to disable rate limiting entirely, e.g. when using \"\"ulogd or other userspace log handlers."
+-msgstr "Хуткасць (у секунду) для агульнага абмежавання часопіса NFT, які ўжываецца да ўсіх часопісных правілаў. Усталюйце \"0\", каб цалкам адключыць \"\"абмежаванне хуткасці, напрыклад, пры выкарыстанні ulogd або іншых \" \"апрацоўшчыкаў часопіса ў карыстацкай прасторы."
+-
+-msgid "Receive E-Mail notifications with every banIP run."
+-msgstr "Атрымлівайце апавяшчэння па электроннай пошце пры кожным запуску banIP."
+-
+-msgid "\"\"Receiver address for banIP notification E-Mails, this information is \"\"required to enable E-Mail functionality."
+-msgstr "\"\"Адрас атрымальніка электроннай пошты для апавяшчэнняў banIP, гэтая інфармацыя \"\"неабходна для ўключэння функцыі электроннай пошты."
+-
+-msgid "Refresh"
+-msgstr "Абнавіць"
+-
+-msgid "Regional Internet Registry"
+-msgstr "Рэгіянальны інтэрнэт-рэгістр"
+-
+-msgid "\"\"Regular expressions to detect suspicious IPs in the system log. Uses the \"\"last IP per line; prefix a term with 'first:' for source-first formats, e.g. \"\"nginx."
+-msgstr "\"\"Рэгулярныя выразы для пошуку падазроных IP у сістэмным часопісе. Па \"змаўчанні бярэцца апошні IP у радку; каб браць першы (зыходны), \"\"пачніце шаблон з «first:» (напрыклад, nginx)."
+-
+-msgid "Remote Token"
+-msgstr "Выдалены токен"
+-
+-msgid "Remote logging Event"
+-msgstr "Выдаленае лагіраванне падзей"
+-
+-msgid "Report Directory"
+-msgstr "Каталог для справаздач"
+-
+-msgid "Reporting Counters"
+-msgstr "Лічыльнікі для справаздач"
+-
+-msgid "Restrict the internet access from/to a small number of secure IPs."
+-msgstr "\"\"Абмежаваць доступ у Інтэрнэт для невялікай колькасці давераных IP-адрасоў."
+-
+-msgid "Result"
+-msgstr "Вынік"
+-
+-msgid "Rule"
+-msgstr "Правіла"
+-
+-msgid "Run Flags"
+-msgstr "Флагі запуску"
+-
+-msgid "Run Information"
+-msgstr "Інфармацыя аб запуску"
+-
+-msgid "SYN-Threshold"
+-msgstr "SYN-парог"
+-
+-msgid "\"\"SYN-Threshold in packets per second to prevent WAN-DoS attacks. To disable \"\"this safeguard set it to '0'."
+-msgstr "\"\"SYN-Парог у пакетах у секунду для прадухілення WAN-DoS-нападаў. Каб \"\"адключыць гэтую абарону, усталюйце значэнне '0'."
+-
+-msgid "Save"
+-msgstr "Захаваць"
+-
+-msgid "Save & Reload"
+-msgstr "Захаваць і перазагрузіць"
+-
+-msgid "Save & Restart"
+-msgstr "Захаваць і перазапусціць"
+-
+-msgid "Search IP"
+-msgstr "Пошук IP"
+-
+-msgid "Search is running, please wait..."
+-msgstr "Выконваецца пошук, калі ласка, пачакайце..."
+-
+-msgid "Search the banIP-related Sets for a specific IP."
+-msgstr "Пошук азначанага IP-адрасу ў наборах banIP."
+-
+-msgid "Search timed out."
+-msgstr "Час пошуку скончыўся."
+-
+-msgid "Select one of the pre-configured download utilities."
+-msgstr "Абярыце адну з папярэдне настроеных утыліт загрузкі."
+-
+-msgid "Select the WAN network device(s)."
+-msgstr "Абярыце прыладу (прылады) сеткі WAN."
+-
+-msgid "Select the logical WAN IPv4 network interface(s)."
+-msgstr "Абярыце лагічны сеткавы інтэрфейс (інтэрфейсы) WAN IPv4."
+-
+-msgid "Select the logical WAN IPv6 network interface(s)."
+-msgstr "Абярыце лагічны сеткавы інтэрфейс (інтэрфейсы) WAN IPv6."
+-
+-msgid "Sender address for banIP notification E-Mails."
+-msgstr "Адрас адпраўніка для электронных лістоў з апавяшчэннем banIP."
+-
+-msgid "Set"
+-msgstr "Набор"
+-
+-msgid "Set Content"
+-msgstr "Задаць змесціва"
+-
+-msgid "Set Content..."
+-msgstr "Задаць змесціва..."
+-
+-msgid "Set Load Retries"
+-msgstr "Задаць спробы загрузкі"
+-
+-msgid "Set Policy"
+-msgstr "Настройка палітыкі"
+-
+-msgid "Set Reporting"
+-msgstr "Справаздача па наборах"
+-
+-msgid "Set Split Size"
+-msgstr "Устанавіць памер падзелу"
+-
+-msgid "Set details"
+-msgstr "Звесткі аб наборы"
+-
+-msgid "\"\"Set the NFT chain priority within the banIP table, lower values means higher \"\"priority."
+-msgstr "\"\"Задае прыярытэт ланцужка NFT у табліцы banIP: чым меншае значэнне, тым вышэй \"\"прыярытэт."
+-
+-msgid "Set the NFT policy for banIP-related Sets."
+-msgstr "Задае палітыку NFT для набораў banIP."
+-
+-msgid "Set the syslog level for NFT logging."
+-msgstr "Усталюеце ўзровень syslog для вядзення часопіса NFT."
+-
+-msgid "Sets"
+-msgstr "Наборы"
+-
+-msgid "Settings"
+-msgstr "Налады"
+-
+-msgid "Show Content"
+-msgstr "Паказвае змесціва"
+-
+-msgid "Show only Set elements with hits"
+-msgstr "Паказваць толькі элементы набору з праглядамі"
+-
+-msgid "Split ASN Set"
+-msgstr "Падзяліць набор ASN"
+-
+-msgid "Split Country Set"
+-msgstr "Падзяліць набор краін"
+-
+-msgid "\"\"Split external Set loading after every n members to save RAM, disabled by \"\"default."
+-msgstr "\"\"Разбіваць загрузку вонкавага набору пасля кожных n элементаў для эканоміі \"\"аператыўнай памяці, адключана па змаўчанні."
+-
+-msgid "Startup Trigger Interface"
+-msgstr "Трыгер запуску"
+-
+-msgid "Status"
+-msgstr "Статус"
+-
+-msgid "Stop"
+-msgstr "Спыніць"
+-
+-msgid "Subnet"
+-msgstr "Падсетка"
+-
+-msgid "Summary of countries based on the Regional Internet Registry (RIR)."
+-msgstr "\"\"Зводка па краінах на аснове дадзеных рэгіянальнага інтэрнэт-рэестра (RIR)."
+-
+-msgid "System Info"
+-msgstr "Інфармацыя аб сістэме"
+-
+-msgid "Table/Chain Settings"
+-msgstr "Настройкі табліц/ланцужкоў"
+-
+-msgid "Target directory for banIP-related error files."
+-msgstr "Мэтавы каталог для файлаў памылак banIP."
+-
+-msgid "Target directory for banIP-related report files."
+-msgstr "Мэтавы каталог для файлаў справаздач, звязаных з banIP."
+-
+-msgid "Target directory for compressed feed backups."
+-msgstr "Мэтавы каталог для сціснутых рэзервовых копій."
+-
+-msgid "The allowlist is too big, unable to save modifications."
+-msgstr "Спіс дазволаў занадта вялікі, змены не могуць быць захаваны."
+-
+-msgid "The blocklist is too big, unable to save modifications."
+-msgstr "Спіс блакіровак занадта вялікі, змены не могуць быць захаваны."
+-
+-msgid "\"\"The log monitor only honours the entries of the local allowlist, IPs which \"\"are merely covered by an external allowlist feed can be blocked."
+-msgstr "\"\"Адсочванне часопіса ўлічвае толькі запісы лакальнага спісу дазволаў; IP-адрасы, ахопленыя толькі зьнешнім сьпісам дазволаў, могуць быць заблякаваныя."
+-
+-msgid "The selected ASNs are stored in separate Sets."
+-msgstr "Вылучаныя ASN захоўваюцца ў асобных наборах."
+-
+-msgid "The selected Countries are stored in separate Sets."
+-msgstr "Выбраныя краіны захоўваюцца ў асобных наборах."
+-
+-msgid "The selected priority will be used for banIP background processing."
+-msgstr "Абраны прыярытэт будзе выкарыстоўвацца для фонавай апрацоўкі banIP."
+-
+-msgid "The syslog output, pre-filtered for messages related to: %s"
+-msgstr "\"\"Вывод syslog, предварительно отфильтрованный по сообщениям, связанным с: %s"
+-
+-msgid "The uploaded file is no valid custom feed file."
+-msgstr "\"\"Загружаны файл не з'яўляецца дапушчальным файлам карыстацкіх спісаў."
+-
+-msgid "\"\"This is the local banIP allowlist that will permit certain MAC-, IP-\"\"addresses or domain names.<br /> <em><b>Please note:</b></em> add only \"\"exactly one MAC/IPv4/IPv6 address or domain name per line. Ranges in CIDR \"\"notation and MAC/IP-bindings are allowed."
+-msgstr "\"\"Гэта лакальны спіс дазволаў banIP, які дазваляе вызначаныя MAC/IP-\"\"адрасы або даменныя імёны.<br /> <em><b> Звярніце ўвагу:</b></em> \"\"дадае толькі роўна адзін MAC/IPv4/IPv6-адрас або даменнае імя на радок. \"\"Дазволеныя дыяпазоны ў натацыі CIDR і MAC/IP-сувязі."
+-
+-msgid "\"\"This is the local banIP blocklist that will prevent certain MAC-, IP-\"\"addresses or domain names.<br /> <em><b>Please note:</b></em> add only \"\"exactly one MAC/IPv4/IPv6 address or domain name per line. Ranges in CIDR \"\"notation and MAC/IP-bindings are allowed."
+-msgstr "\"\"Гэта лакальны блок-ліст banIP, які забараняе вызначаныя MAC-, IP-\"\"адрасы або даменныя імёны.<br /> <em><b> Звярніце ўвагу:</b></em> \"\"дадае толькі роўна адзін MAC/IPv4/IPv6-адрас або даменнае імя на радок. \"\"Дапускаюцца дыяпазоны ў натацыі CIDR і MAC/IP-сувязі."
+-
+-msgid "\"\"This report shows the latest NFT Set statistics, press the 'Refresh' button \"\"to get a new one. You can also display the specific content of Sets, search \"\"for suspicious IPs and finally, these IPs can also be displayed on a map."
+-msgstr "Справаздача паказвае апошнюю статыстыку набораў NFT. Націсніце \"Абнавіць\", каб атрымаць новую справаздачу \" \". Можна паглядзець змесціва набораў, знайсці падазроныя IP або адлюстраваць іх на карце."
+-
+-msgid "Timestamp"
+-msgstr "Часавая пазнака"
+-
+-msgid "\"\"To enable email notifications, set up the 'msmtp' package and specify a \"\"valid E-Mail receiver address."
+-msgstr "\"\"Каб уключыць апавяшчэнні па электроннай пошце, наладзьце пакет 'msmtp' і \"\"пазначце сапраўдны адрас атрымальніка."
+-
+-msgid "Token to communicate with the cgi interface."
+-msgstr "Токен для сувязі з інтэрфейсам cgi."
+-
+-msgid "Top Sets"
+-msgstr "Лепшыя наборы"
+-
+-msgid "Topic for banIP notification E-Mails."
+-msgstr "Тэма для электроннай пошты з апавяшчэннем аб banIP."
+-
+-msgid "Trigger Delay"
+-msgstr "Затрымка запуску"
+-
+-msgid "UDP-Threshold"
+-msgstr "UDP-парог"
+-
+-msgid "\"\"UDP-Threshold in packets per second to prevent WAN-DoS attacks. To disable \"\"this safeguard set it to '0'."
+-msgstr "\"\"UDP-Парог у пакетах у секунду для прадухілення WAN-DoS-нападаў. Каб \"\"адключыць гэтую абарону, усталюйце значэнне '0'."
+-
+-msgid "URLv4"
+-msgstr "URLv4"
+-
+-msgid "URLv6"
+-msgstr "URLv6"
+-
+-msgid "Unable to parse the banIP runtime information!"
+-msgstr "Не ўдалося апрацаваць інфармацыю аб рабоце banIP!"
+-
+-msgid "Unable to parse the countries file!"
+-msgstr "Немагчыма разабраць файл краін!"
+-
+-msgid "Unable to parse the custom feed file!"
+-msgstr "Не атрымалася прачытаць ваш файл. Праверце фармат!"
+-
+-msgid "Unable to parse the default feed file!"
+-msgstr "\"\"Сістэма не можа прачытаць асноўны файл з дадзенымі. Магчыма, ён пашкоджаны \"\"або мае няправільны фармат!"
+-
+-msgid "Unable to parse the ruleset file!"
+-msgstr "Немагчыма разабраць файл набору правіл!"
+-
+-msgid "Unable to read the maintainers feed file."
+-msgstr "Не атрымалася прачытаць файл падпіскі распрацоўшчыкаў."
+-
+-msgid "Unable to save modifications: %s"
+-msgstr "Не удалось сохранить изменения: %s"
+-
+-msgid "Upload"
+-msgstr "Загрузіць"
+-
+-msgid "Upload of the custom feed file failed: %s"
+-msgstr "Не удалось загрузить файл пользовательских списков: %s"
+-
+-msgid "Verbose Debug Logging"
+-msgstr "Падрабязны часопіс адладкі"
+-
+-msgid "Version"
+-msgstr "Версія"
+-
+-msgid "\"\"With this editor you can upload your local custom feed file or fill up an \"\"initial one (a 1:1 copy of the version shipped with the package). The file \"\"is located at '/etc/banip/banip.custom.feeds'. Then you can edit this file, \"\"delete entries, add new ones or make a local backup. To go back to the \"\"maintainers version just clear the custom feed file."
+-msgstr "\"\"З дапамогай гэтага рэдактара вы можаце загрузіць лакальны файл \"\"карыстальніцкіх спісаў або стварыць пачатковы файл (дакладна такі ж, як першапачаткова пастаўляны з пакетам).\" Файл знаходзіцца па дарозе /etc/banip/\"\"banip.custom.feeds. Вы можаце рэдагаваць гэты файл, выдаляць запісы, \"\"дадаваць новыя ці ствараць лакальную рэзервовую копію. Каб вярнуцца да \"\"версіі з пакета, выдаліце ​​змесціва карыстацкага файла спісаў."
+-
+-msgid "Worst Sets"
+-msgstr "Горшыя наборы"
+-
+-msgid "alert"
+-msgstr "абвестка"
+-
+-msgid "allowlist"
+-msgstr "спіс дазволаў"
+-
+-msgid "asterisk invalid account"
+-msgstr "asterisk: несапраўдны акаўнт"
+-
+-msgid "banIP"
+-msgstr "banIP"
+-
+-msgid "bcp38"
+-msgstr "BCP 38"
+-
+-msgid "blocklist"
+-msgstr "спіс блакіровак"
+-
+-msgid "crit"
+-msgstr "крыт"
+-
+-msgid "debug"
+-msgstr "адладка"
+-
+-msgid "drop"
+-msgstr "адкідаць"
+-
+-msgid "dropbear failed login"
+-msgstr "dropbear: няўдалая спроба ўваходу"
+-
+-msgid "elements"
+-msgstr "элементы"
+-
+-msgid "elements / packets"
+-msgstr "элементы / пакеты"
+-
+-msgid "elements per packet"
+-msgstr "элементаў на пакет"
+-
+-msgid "emerg"
+-msgstr "праз"
+-
+-msgid "err"
+-msgstr "памылка"
+-
+-msgid "icmp-flood"
+-msgstr "ICMP-флуд"
+-
+-msgid "info"
+-msgstr "інфармацыя"
+-
+-msgid "invalid ct"
+-msgstr "некарэктны CT"
+-
+-msgid "invalid tcp"
+-msgstr "некарэктны TCP"
+-
+-msgid "local allowlist"
+-msgstr "лакальны спіс дазволаў"
+-
+-msgid "local blocklist"
+-msgstr "лакальны спіс блакіровак"
+-
+-msgid "memory"
+-msgstr "памяць"
+-
+-msgid "new"
+-msgstr "новая"
+-
+-msgid "no hits yet"
+-msgstr "пакуль няма трапленняў"
+-
+-msgid "notice"
+-msgstr "апавяшчэнне"
+-
+-msgid "online documentation"
+-msgstr "дакументацыя"
+-
+-msgid "openvpn TLS error"
+-msgstr "openvpn: памылка TLS"
+-
+-msgid "packet counters disabled"
+-msgstr "лічыльнікі пакетаў адключаныя"
+-
+-msgid "packets"
+-msgstr "пакеты"
+-
+-msgid "performance"
+-msgstr "прадукцыйнасць"
+-
+-msgid "reject"
+-msgstr "адхіляць"
+-
+-msgid "sshd closed connection"
+-msgstr "sshd: злучэнне зачынена"
+-
+-msgid "sshd failed login"
+-msgstr "sshd: няўдалая спроба ўваходу"
+-
+-msgid "syn-flood"
+-msgstr "SYN-флуд"
+-
+-msgid "udp-flood"
+-msgstr "UDP-флуд"
+-
+-msgid "warn"
+-msgstr "папярэджанне"
+-
+diff --git a/package/luci-i18n-pejir-be/po/be/nlbwmon.po b/package/luci-i18n-pejir-be/po/be/nlbwmon.po
+deleted file mode 100644
+index d1b27649..00000000
+--- a/package/luci-i18n-pejir-be/po/be/nlbwmon.po
++++ /dev/null
+@@ -1,383 +0,0 @@
+-# Belarusian translation of the LuCI nlbwmon interface.
+-#
+-# LuCI 25.12 ships no Belarusian catalog of its own; this one was
+-# machine-translated from the Russian catalog of the same strings.
+-#
+-msgid ""
+-msgstr ""
+-"Content-Type: text/plain; charset=UTF-8\n"
+-"Language: be\n"
+-"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+-
+-msgid "%d IPv4-only hosts"
+-msgstr "%d только IPv4 хост(а, ов)"
+-
+-msgid "%d IPv6-only hosts"
+-msgstr "%d только IPv6 хост(а, ов)"
+-
+-msgid "%d dual-stack hosts"
+-msgstr "%d хост(а, ов) с двумя стеками"
+-
+-msgid "%s and %s"
+-msgstr "%s и %s"
+-
+-msgid "%s, %s and %s"
+-msgstr "%s, %s и %s"
+-
+-msgid "-1 - Restart every last day of month"
+-msgstr "-1 - Перазапуск кожны апошні дзень месяца"
+-
+-msgid "-7 - Restart a week before end of month"
+-msgstr "-7 - Перазапуск за тыдзень да канца месяца"
+-
+-msgid "1 - Restart every 1st of month"
+-msgstr "1 — Перазапуск 1-га чысла кожнага месяца"
+-
+-msgid "10m - frequent commits at the expense of flash wear"
+-msgstr "10m - частае захаванне, падвышаны знос флэш памяці"
+-
+-msgid "12h - compromise between risk of data loss and flash wear"
+-msgstr "12h - кампраміс паміж рызыкай страты дадзеных і нагрузкай на флэш памяць"
+-
+-msgid "24h - least flash wear at the expense of data loss risk"
+-msgstr "24h - найменшая нагрузка на флэш памяць, але ёсць рызыка страты дадзеных"
+-
+-msgid "30s - refresh twice per minute for reasonably current stats"
+-msgstr "\"\"30s — абнаўляць два разы на хвіліну для падтрымання актуальнай бягучай \"\"статыстыкі\""
+-
+-msgid "5m - rarely refresh to avoid frequently clearing conntrack counters"
+-msgstr "\"\"5m — рэдкае абнаўленне, для прадухілення частай ачысткі лічыльнікаў conntrack"
+-
+-msgid "60s - commit minutely, useful for non-flash storage"
+-msgstr "60s - штохвіліннае захаванне, падыходзіць для не флэш назапашвальнікаў"
+-
+-msgid "<big id=\"conn-total\">0</big> connections"
+-msgstr "<big id=\"conn-total\">0</big> злучэнняў"
+-
+-msgid "<big id=\"host-total\">0</big> hosts"
+-msgstr "<big id=\"host-total\">0</big> хост(а, ов)"
+-
+-msgid "<big id=\"ipv6-hosts\">0%</big> IPv6 support rate among hosts"
+-msgstr "<big id=\"ipv6-hosts\">0%</big> хуткасці хастоў праз IPv6"
+-
+-msgid "<big id=\"ipv6-rx\">0B</big> total IPv6 download"
+-msgstr "<big id=\"ipv6-rx\">0B</big> усяго запампавана па IPv6"
+-
+-msgid "<big id=\"ipv6-share\">0%</big> of the total traffic is IPv6"
+-msgstr "<big id=\"ipv6-share\">0%</big> ад агульнага трафіку - IPv6"
+-
+-msgid "<big id=\"ipv6-tx\">0B</big> total IPv6 upload"
+-msgstr "<big id=\"ipv6-tx\">0B</big> за ўсё аддадзена па IPv6"
+-
+-msgid "<big id=\"layer7-most-conn\">0</big> cause the most connections"
+-msgstr "\"\"<big id=\"layer7-most-conn\">0</big> ствараюць найбольшую колькасць злучэнняў"
+-
+-msgid "<big id=\"layer7-most-rx\">0</big> cause the most download"
+-msgstr "<big id=\"layer7-most-rx\">0</big> ствараюць найбольшы аб'ём запампоўкі"
+-
+-msgid "<big id=\"layer7-most-tx\">0</big> cause the most upload"
+-msgstr "<big id=\"layer7-most-tx\">0</big> ствараюць найбольшы аб'ём загрузкі"
+-
+-msgid "<big id=\"layer7-total\">0</big> different application protocols"
+-msgstr "<big id=\"layer7-total\">0</big> розных пратаколаў"
+-
+-msgid "<big id=\"rx-total\">0</big> download"
+-msgstr "<big id=\"rx-total\">0</big> запампавана"
+-
+-msgid "<big id=\"tx-total\">0</big> upload"
+-msgstr "<big id=\"tx-total\">0</big> аддадзена"
+-
+-msgid "Accounting period"
+-msgstr "Справаздачны перыяд"
+-
+-msgid "Advanced Settings"
+-msgstr "Пашыраныя налады"
+-
+-msgid "Application"
+-msgstr "Пратакол"
+-
+-msgid "Application Protocols"
+-msgstr "Прыкладныя пратаколы"
+-
+-msgid "Backup"
+-msgstr "Рэзервовая копія"
+-
+-msgid "Bandwidth Monitor"
+-msgstr "Маніторынг трафіку"
+-
+-msgid "\"\"Changing the accounting interval type will invalidate existing databases!\"\"<br /><strong><a href=\"%s\">Download backup</a></strong>."
+-msgstr "\"\"Изменение типа отчётного периода сделает недействительными существующие базы \"\"данных!<br /><strong><a href=\"%s\">Скачать резервную копию</a></strong>."
+-
+-msgid "\"\"Choose \"Day of month\" to restart the accounting period monthly on a \"\"specific date, e.g. every 3rd. Choose \"Fixed interval\" to restart the \"\"accounting period exactly every N days, beginning at a given date."
+-msgstr "\"\"Абярыце \"Дзень месяца\" для штомесячнага перазапуску справаздачнага перыяду ў \"\"пэўную колькасць месяца, напрыклад кожны 3-і лік месяца.<br />Абярыце \"\"\"Фіксаваны інтэрвал\", каб перазапускаць справаздачны перыяд праз кожныя N \"\"дзён, пачынальна з зададзенай даты."
+-
+-msgid "Collecting data..."
+-msgstr "Збор дадзеных..."
+-
+-msgid "Commit interval"
+-msgstr "Інтэрвал захавання"
+-
+-msgid "Compress database"
+-msgstr "Сціск базы дадзеных"
+-
+-msgid "Configuration"
+-msgstr "Канфігурацыя"
+-
+-msgid "Conn."
+-msgstr "Злуч."
+-
+-msgid "Connections"
+-msgstr "Злучэнні"
+-
+-msgid "Connections / Host"
+-msgstr "Злучэнні / Хост"
+-
+-msgid "Database directory"
+-msgstr "Каталог базы дадзеных"
+-
+-msgid "\"\"Database storage directory. One file per accounting period will be placed \"\"into this directory."
+-msgstr "\"\"Каталог захоўвання базы дадзеных. У дадзеным каталогу захоўваецца па адным файле за справаздачны перыяд."
+-
+-msgid "Day of month"
+-msgstr "Дзень месяца"
+-
+-msgid "\"\"Day of month to restart the accounting period. Use negative values to count \"\"towards the end of month, e.g. \"-5\" to specify the 27th of July or the \"\"24th of February."
+-msgstr "\"\"Дзень месяца для перазапуску справаздачнага перыяду. Выкарыстоўвайце адмоўныя значэнні для адліку з канца месяца, напрыклад, -5, каб паказаць 27-га ліпеня або 24-га лютага."
+-
+-msgid "Dismiss"
+-msgstr "Закрыць"
+-
+-msgid "Display"
+-msgstr "Паказаць"
+-
+-msgid "Down. (Bytes)"
+-msgstr "Скачок. (байты)"
+-
+-msgid "Down. (Pkts.)"
+-msgstr "Скачок. (пакеты)"
+-
+-msgid "Download"
+-msgstr "Запампавана"
+-
+-msgid "Download (Bytes)"
+-msgstr "Запампавана (байты)"
+-
+-msgid "Download (Packets)"
+-msgstr "Запампавана (пакеты)"
+-
+-msgid "Download / Application"
+-msgstr "Запампавана / Пратакол"
+-
+-msgid "Download Database Backup"
+-msgstr "Запампаваць рэзервовую копію базы дадзеных"
+-
+-msgid "Dualstack enabled hosts"
+-msgstr "Госты з двума стэкамі"
+-
+-msgid "Due date"
+-msgstr "Тэрмін"
+-
+-msgid "Dump (JSON)"
+-msgstr "Дамп (JSON)"
+-
+-msgid "Export"
+-msgstr "Экспартаваць"
+-
+-msgid "Failed to commit database: %s"
+-msgstr "Не удалось зафиксировать базу данных: %s"
+-
+-msgid "Failed to download backup archive: %s"
+-msgstr "Не удалось загрузить архив резервной копии: %s"
+-
+-msgid "Failed to download traffic data: %s"
+-msgstr "Не удалось загрузить данные о трафике: %s"
+-
+-msgid "Failed to restore backup archive: %s"
+-msgstr "Не удалось восстановить архив резервной копии: %s"
+-
+-msgid "Family"
+-msgstr "Сямейства"
+-
+-msgid "Fixed interval"
+-msgstr "Фіксаваны інтэрвал"
+-
+-msgid "Force reload…"
+-msgstr "Прымусовая перазагрузка..."
+-
+-msgid "General Settings"
+-msgstr "Асноўныя наладкі"
+-
+-msgid "Generate Backup"
+-msgstr "Стварыць рэзервовую копію"
+-
+-msgid "Grant UCI access for luci-app-nlbwmon"
+-msgstr "Даць доступ да UCI для luci-app-nlbwmon"
+-
+-msgid "Grouped by IP (CSV)"
+-msgstr "Групоўка па IP (CSV)"
+-
+-msgid "Grouped by MAC (CSV)"
+-msgstr "Групоўка па MAC (CSV)"
+-
+-msgid "Grouped by protocol (CSV)"
+-msgstr "Групоўка па пратаколе (CSV)"
+-
+-msgid "Host"
+-msgstr "Хост"
+-
+-msgid "Hostname: <big id=\"bubble-hostname\">example.org</big>"
+-msgstr "Імя хаста: <big id=\"bubble-hostname\">example.org</big>"
+-
+-msgid "IPv4"
+-msgstr "IPv4"
+-
+-msgid "IPv4 vs. IPv6"
+-msgstr "IPv4 vs. IPv6"
+-
+-msgid "IPv6"
+-msgstr "IPv6"
+-
+-msgid "Interval"
+-msgstr "Інтэрвал"
+-
+-msgid "\"\"Interval at which the temporary in-memory database is committed to the \"\"persistent database directory."
+-msgstr "\"Інтэрвал, праз які часовая база дадзеных у аператыўнай памяці\" захоўваецца ў каталог сталай базы дадзеных."
+-
+-msgid "\"\"Interval at which traffic counters of still established connections are \"\"refreshed from netlink information."
+-msgstr "\"\"Інтэрвал абнаўлення лічыльнікаў трафіку ўсталяваных злучэнняў з інфармацыі \"\"netlink."
+-
+-msgid "Length of accounting interval in days."
+-msgstr "Працягласць уліковага інтэрвалу ў днях."
+-
+-msgid "Local interfaces"
+-msgstr "Лакальныя інтэрфейсы"
+-
+-msgid "Local subnets"
+-msgstr "Лакальныя падсеткі"
+-
+-msgid "MAC"
+-msgstr "MAC"
+-
+-msgid "Malformed data received"
+-msgstr "Атрыманы некарэктныя дадзеныя"
+-
+-msgid "Maximum entries"
+-msgstr "Максімальная колькасць запісаў"
+-
+-msgid "\"\"Maximum number of accounting periods to keep, use zero to keep databases \"\"forever."
+-msgstr "\"\"Максімальная колькасць справаздачных перыядаў для захоўвання. Ўстаноўка значэння \"\"«0» дазваляе захоўваць усе перыяды ўвесь час."
+-
+-msgid "Netlink Bandwidth Monitor"
+-msgstr "Маніторынг трафіку"
+-
+-msgid "Netlink Bandwidth Monitor - Backup / Restore"
+-msgstr "Маніторынг трафіку - Рэзервовая копія / Аднаўленне"
+-
+-msgid "Netlink Bandwidth Monitor - Configuration"
+-msgstr "Маніторынг трафіку - Настройка"
+-
+-msgid "No data recorded yet."
+-msgstr "Дадзеныя яшчэ не запісаны."
+-
+-msgid "Only conntrack streams from or to any of these networks are counted."
+-msgstr "Адсочваюцца толькі злучэнні з або ў любую з гэтых сетак."
+-
+-msgid "Only conntrack streams from or to any of these subnets are counted."
+-msgstr "Адсочваюцца толькі злучэнні з або ў любую з гэтых падсетак."
+-
+-msgid "Preallocate database"
+-msgstr "Вылучыць памяць для базы дадзеных"
+-
+-msgid "Protocol"
+-msgstr "Пратакол"
+-
+-msgid "Protocol Mapping"
+-msgstr "Супастаўленне пратаколаў"
+-
+-msgid "\"\"Protocol mappings to distinguish traffic types per host, one mapping per \"\"line. The first value specifies the IP protocol, the second value the port \"\"number and the third column is the name of the mapped protocol."
+-msgstr "\"\"Супастаўленне пратаколаў для адрознівання тыпу трафіку хастоў. Адно \"\"супастаўленне пратакола на радок. Першае значэнне вызначае нумар IP-\"\"пратакола, другое значэнне - нумар порта, трэцяе - імя пратакола."
+-
+-msgid "Refresh interval"
+-msgstr "Інтэрвал абнаўлення"
+-
+-msgid "Require a valid date in the form \"YYYY-MM-DD\""
+-msgstr "Патрабуецца карэктная дата ў фармаце \"ГГГГ-ММ-ДД\""
+-
+-msgid "Restore"
+-msgstr "Аднавіць"
+-
+-msgid "Restore Database Backup"
+-msgstr "Аднаўленне базы дадзеных з рэзервовай копіі"
+-
+-msgid "Restore complete"
+-msgstr "Аднаўленне завершана"
+-
+-msgid "Select accounting period:"
+-msgstr "Выберыце справаздачны перыяд:"
+-
+-msgid "Source IP"
+-msgstr "IP-адрас крыніцы"
+-
+-msgid "Start date"
+-msgstr "Дата пачатку"
+-
+-msgid "Start date of the first accounting period, e.g. begin of ISP contract."
+-msgstr "Дата пачатку першага справаздачнага перыяду, напрыклад, дата заключэння дагавора з правайдэрам."
+-
+-msgid "Stored periods"
+-msgstr "Захаваныя перыяды"
+-
+-msgid "\"\"The Netlink Bandwidth Monitor (nlbwmon) is a lightweight, efficient traffic \"\"accounting program keeping track of bandwidth usage per host and protocol."
+-msgstr "\"\"Маніторынг трафіку (nlbwmon) — гэта лёгкая і эфектыўная праграма ўліку \"\"трафіка, якая дазваляе адсочваць выкарыстанне паласы прапускання канала для кожнага \" \"хаста і/або пратакола."
+-
+-msgid "The following database files have been restored:"
+-msgstr "Адноўлены наступныя файлы базы дадзеных:"
+-
+-msgid "\"\"The maximum amount of entries that should be put into the database, setting \"\"the limit to 0 will allow databases to grow indefinitely."
+-msgstr "\"\"Максімальная колькасць запісаў, якія могуць быць змешчаныя ў базу дадзеных. \"\"Значэнне \"0\" дазволіць базе дадзеных расці бясконца."
+-
+-msgid "Traffic / Host"
+-msgstr "Трафік / Хост"
+-
+-msgid "Traffic Distribution"
+-msgstr "Размеркаванне трафіку"
+-
+-msgid "Unable to fetch traffic statistic data: %s"
+-msgstr "Невозможно получить данные статистики по трафику: %s"
+-
+-msgid "Up. (Bytes)"
+-msgstr "Загр. (байты)"
+-
+-msgid "Up. (Pkts.)"
+-msgstr "Загр. (пакеты)"
+-
+-msgid "Upload"
+-msgstr "Аддадзена"
+-
+-msgid "Upload (Bytes)"
+-msgstr "Аддадзена (байты)"
+-
+-msgid "Upload (Packets)"
+-msgstr "Аддадзена (пакеты)"
+-
+-msgid "Upload / Application"
+-msgstr "Аддадзена / Пратакол"
+-
+-msgid "Vendor: <big id=\"bubble-vendor\">Example Corp.</big>"
+-msgstr "Вытворца: <big id=\"bubble-vendor\">Example Corp.</big>"
+-
+-msgid "Warning"
+-msgstr "Папярэджанне"
+-
+-msgid "\"\"Whether to gzip compress archive databases. Compressing the database files \"\"makes accessing old data slightly slower but helps to reduce storage \"\"requirements."
+-msgstr "\"\"Выкарыстоўваць gzip сціск для архіўных файлаў базы дадзеных. Сціск файлаў базы дадзеных зробіць доступ да старых дадзеных трохі павольней, але дапаможа зменшыць патрабаванні да сховішча."
+-
+-msgid "\"\"Whether to preallocate the maximum possible database size in memory. This is \"\"mainly useful for memory constrained systems which might not be able to \"\"satisfy memory allocation after longer uptime periods."
+-msgstr "Ці варта загадзя вылучыць памяць для максімальна магчымага памеру базы дадзеных у памяці. Гэта можа быць карысна для сістэм з абмежаваным аб'ёмам памяці, якія могуць быць не ў стане вылучыць неабходны аб'ём памяці пасля доўгай бесперабойнай працы."
+-
+-msgid "no traffic"
+-msgstr "няма трафіку"
+-
+-msgid "other"
+-msgstr "іншыя"
+-
+diff --git a/package/luci-i18n-pejir-be/po/be/statistics.po b/package/luci-i18n-pejir-be/po/be/statistics.po
+deleted file mode 100644
+index d4f646b2..00000000
+--- a/package/luci-i18n-pejir-be/po/be/statistics.po
++++ /dev/null
+@@ -1,1331 +0,0 @@
+-# Belarusian translation of the LuCI statistics interface.
+-#
+-# LuCI 25.12 ships no Belarusian catalog of its own; this one was
+-# machine-translated from the Russian catalog of the same strings.
+-#
+-msgid ""
+-msgstr ""
+-"Content-Type: text/plain; charset=UTF-8\n"
+-"Language: be\n"
+-"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+-
+-msgid "%H: Attenuation on %pi"
+-msgstr "%H: Ослабление на %pi"
+-
+-msgid "%H: CRC Errors on %pi"
+-msgstr "%H: Ошибки CRC на %pi"
+-
+-msgid "%H: Data rate on %pi"
+-msgstr "%H: Скорость передачи данных на %pi"
+-
+-msgid "%H: Errored seconds on %pi"
+-msgstr "%H: Секунды с ошибками на %pi"
+-
+-msgid "%H: Line flags on %pi"
+-msgstr "%H: Флаги строки на %pi"
+-
+-msgid "%H: Line uptime on %pi"
+-msgstr "%H: Время работы линии на %pi"
+-
+-msgid "%H: RETX Errors %pi"
+-msgstr "%H: Ошибки повторной передачи (RETX) %pi"
+-
+-msgid "%H: SNR on %pi"
+-msgstr "%H: Отношение сигнал/шум (SNR) на %pi"
+-
+-msgid "0 - At most once"
+-msgstr "0 - Не больш за адзін раз"
+-
+-msgid "1 - At least once"
+-msgstr "1 - Прынамсі, адзін раз"
+-
+-msgid "2 - Exactly once"
+-msgstr "2 - Роўна адзін раз"
+-
+-msgid "APC UPS"
+-msgstr "APC КБС"
+-
+-msgid "APCUPS Plugin Configuration"
+-msgstr "Настройка плагіна «APCUPS»"
+-
+-msgid "Absolute values"
+-msgstr "Абсалютныя значэнні"
+-
+-msgid "Add IPv4 rule selector"
+-msgstr "Дадаць селектар правіл IPv4"
+-
+-msgid "Add IPv6 rule selector"
+-msgstr "Дадаць селектар правіл IPv6"
+-
+-msgid "Add command for reading values"
+-msgstr "Дадаць каманду для чытання значэнняў"
+-
+-msgid "Add notification command"
+-msgstr "Дадаць каманду апавяшчэння"
+-
+-msgid "Address family"
+-msgstr "Тып адрасу"
+-
+-msgid "Aggregate number of connected users"
+-msgstr "Агульны лік падлучаных карыстальнікаў"
+-
+-msgid "Apply interval »"
+-msgstr "Ужыць інтэрвал »"
+-
+-msgid "Attainable Data Rate Down"
+-msgstr "Максімальна магчымая хуткасць лініі (прыём)"
+-
+-msgid "Attainable Data Rate Up"
+-msgstr "Максімальна магчымая хуткасць лініі (аддача)"
+-
+-msgid "Awaiting email input at %s"
+-msgstr "Ожидание входящей почты через сокет %s"
+-
+-msgid "Backup RRD statistics"
+-msgstr "Рэзервовае капіраванне статыстыкі RRD"
+-
+-msgid "\"\"Backup and restore RRD statistics to/from non-volatile storage around \"\"shutdown, reboot, and/or sysupgrade"
+-msgstr "\"\"Рэзервовае капіраванне і аднаўленне статыстыкі RRD у/з энерганезалежнай \"\"памяці пры выключэнні, перазагрузцы і/ці абнаўленні сістэмы"
+-
+-msgid "Base Directory"
+-msgstr "Базавы каталог"
+-
+-msgid "Basic monitoring"
+-msgstr "Асноўная статыстыка"
+-
+-msgid "Basic process monitoring enabled"
+-msgstr "Уключаны базавы маніторынг працэсаў"
+-
+-msgid "Bitswap Down"
+-msgstr "Bitswap Выключана"
+-
+-msgid "Bitswap Up"
+-msgstr "Bitswap уключаны"
+-
+-msgid "By setting this, CPU is not aggregate of all processors on the system"
+-msgstr "Пры ўключэнні дадзенай опцыі графік загрузкі будзе адлюстроўваць асобныя дадзеныя па кожным ядры."
+-
+-msgid "CACert"
+-msgstr "CACert"
+-
+-msgid "CPU Context Switches Plugin Configuration"
+-msgstr "\"\"Настройка плагіна збору статыстыкі аб маштабаванні частоты працэсара"
+-
+-msgid "CPU Frequency"
+-msgstr "Частата працэсара"
+-
+-msgid "CPU Frequency Plugin Configuration"
+-msgstr "Настройка плагіна збору статыстыкі аб частаце працэсара"
+-
+-msgid "CPU Plugin Configuration"
+-msgstr "Настройка плагіна «Працэсар»"
+-
+-msgid "CPU monitoring is enabled"
+-msgstr "Маніторынг працэсара ўключаны"
+-
+-msgid "CSV Output"
+-msgstr "CSV выснова"
+-
+-msgid "CSV Plugin Configuration"
+-msgstr "Настройка плагіна «CSV»"
+-
+-msgid "Cache collected data for"
+-msgstr "Кэшаваць сабраную статыстыку на працягу"
+-
+-msgid "Chain"
+-msgstr "Ланцуг"
+-
+-msgid "Change the ownership of the socket file to the specified group."
+-msgstr "Змяніць уладальніка файла сокета на ўказаную групу."
+-
+-msgid "Chrony"
+-msgstr "Chrony"
+-
+-msgid "Chrony Plugin Configuration"
+-msgstr "Настройка плагіна «Chrony»"
+-
+-msgid "Chrony monitoring enabled"
+-msgstr "Уключаны маніторынг Chrony"
+-
+-msgid "CleanSession"
+-msgstr "Ачыстка сесіі (CleanSession)"
+-
+-msgid "CollectLinks"
+-msgstr "Збор інфармацыі аб злучэннях (CollectLinks)"
+-
+-msgid "CollectRoutes"
+-msgstr "Збор інфармацыі аб маршрутах (CollectRoutes)"
+-
+-msgid "CollectTopology"
+-msgstr "Збор інфармацыі аб тапалогіі (CollectTopology)"
+-
+-msgid "Collectd Settings"
+-msgstr "Налады сollectd"
+-
+-msgid "Command monitoring enabled"
+-msgstr "Каманды маніторынгу ўключаны"
+-
+-msgid "Comment / Rule Number"
+-msgstr "Каментар / нумар правілы"
+-
+-msgid "Configure…"
+-msgstr "Наладзіць…"
+-
+-msgid "Conntrack"
+-msgstr "Адсочванне падлучэнняў (Conntrack)"
+-
+-msgid "Conntrack Plugin Configuration"
+-msgstr "Настройка плагіна «Conntrack»"
+-
+-msgid "Conntrack monitoring enabled"
+-msgstr "Маніторынг conntrack уключаны"
+-
+-msgid "Context Switches"
+-msgstr "Пераключэнні кантэксту"
+-
+-msgid "Context switch monitoring enabled"
+-msgstr "Маніторынг пераключэнняў кантэксту ўключаны"
+-
+-msgid "Controls which notifications should be sent to syslog."
+-msgstr "Вызначае, якія апавяшчэнні павінны быць адпраўленыя ў syslog."
+-
+-msgid "Create statistics about the network plugin itself"
+-msgstr "Збіраць статыстыку аб самым сеткавым убудове"
+-
+-msgid "DF Plugin Configuration"
+-msgstr "Настройка плагіна «DF»"
+-
+-msgid "DHCP Leases"
+-msgstr "Арэнды DHCP"
+-
+-msgid "DHCP Leases Plugin Configuration"
+-msgstr "Настройка плагіна «Арэнда DHCP»"
+-
+-msgid "DHCP leases file"
+-msgstr "Файл арэнды DHCP"
+-
+-msgid "DNS"
+-msgstr "DNS"
+-
+-msgid "DNS Plugin Configuration"
+-msgstr "Настройка плагіна «DNS»"
+-
+-msgid "DSL"
+-msgstr "DSL"
+-
+-msgid "Data Rate Down"
+-msgstr "Зніжэнне хуткасці перадачы даных"
+-
+-msgid "Data Rate Up"
+-msgstr "Павелічэнне хуткасці перадачы даных"
+-
+-msgid "Data collection interval"
+-msgstr "Інтэрвал збору дадзеных"
+-
+-msgid "Datasets definition file"
+-msgstr "Файл з вызначэннем набору даных"
+-
+-msgid "Detailled CPU frequency monitoring enabled"
+-msgstr "Маніторынг частаты працэсара ўключаны"
+-
+-msgid "Dhcpleases"
+-msgstr "Арэнда DHCP"
+-
+-msgid "Directory for collectd plugins"
+-msgstr "Каталог з убудовамі collectd"
+-
+-msgid "Directory for sub-configurations"
+-msgstr "Каталог для падканфігурацый"
+-
+-msgid "Disk Plugin Configuration"
+-msgstr "Настройка плагіна «Disk»"
+-
+-msgid "Disk Space Usage"
+-msgstr "Выкарыстана месцы на дыску"
+-
+-msgid "Disk Usage"
+-msgstr "Выкарыстанне дыска"
+-
+-msgid "Display Host »"
+-msgstr "Паказаць хост »"
+-
+-msgid "Display timespan »"
+-msgstr "Паказаць за прамежак »"
+-
+-msgid "Do not refresh"
+-msgstr "Ці не абнаўляць"
+-
+-msgid "E-Mail Plugin Configuration"
+-msgstr "Настройка плагіна «E-Mail»"
+-
+-msgid "Email"
+-msgstr "E-mail"
+-
+-msgid "Empty value = monitor all"
+-msgstr "Калі пуста = адсочваць усе"
+-
+-msgid "Enable"
+-msgstr "Уключыць"
+-
+-msgid "Enable forwarding"
+-msgstr "Уключыць перасылку"
+-
+-msgid "Enable statistics"
+-msgstr "Уключыць статыстыку"
+-
+-msgid "Enable this plugin"
+-msgstr "Уключыць гэтую ўбудову"
+-
+-msgid "Enabled"
+-msgstr "Уключана"
+-
+-msgid "Entropy"
+-msgstr "Энтрапія"
+-
+-msgid "Entropy Plugin Configuration"
+-msgstr "Настройка плагіна «Энтрапія»"
+-
+-msgid "Entropy monitoring enabled"
+-msgstr "Маніторынг энтрапіі ўключаны"
+-
+-msgid "Every 30 seconds"
+-msgstr "Кожныя 30 секунд"
+-
+-msgid "Every 5 seconds"
+-msgstr "Кожныя 5 секунд"
+-
+-msgid "Every minute"
+-msgstr "Кожную хвіліну"
+-
+-msgid "Exec"
+-msgstr "Exec"
+-
+-msgid "Exec Plugin Configuration"
+-msgstr "Настройка плагіна «Exec»"
+-
+-msgid "Expecting decimal value lower than one"
+-msgstr "Чакаецца дзесятковы лік меншы за адзінку"
+-
+-msgid "Expecting permssions in octal notation"
+-msgstr "Дазволы павінны быць указаны ў васьмярковай натацыі"
+-
+-msgid "Expecting valid time range"
+-msgstr "Неабходна пазначыць правільны дыяпазон часу"
+-
+-msgid "Extra items"
+-msgstr "Дадатковыя элементы"
+-
+-msgid "False"
+-msgstr "Не"
+-
+-msgid "Far CRC Errors"
+-msgstr "Памылкі CRC на баку правайдэра (выдаленыя)"
+-
+-msgid "Far Errored Seconds"
+-msgstr "Секунды з памылкамі на баку правайдэра"
+-
+-msgid "Far Loss of Signal Seconds"
+-msgstr "Секунды страты сігналу на баку правайдэра"
+-
+-msgid "Far Pre-emptive CRC Errors"
+-msgstr "Прэвентыўныя CRC-памылкі на баку правайдэра"
+-
+-msgid "Far Severely Errored Seconds"
+-msgstr "Секунды з крытычнымі памылкамі на баку правайдэра"
+-
+-msgid "Far Unavailable Seconds"
+-msgstr "Секунды недаступнасці на баку правайдэра"
+-
+-msgid "Fetch pages"
+-msgstr "Атрымліваць (fetch) старонкі"
+-
+-msgid "Filter class monitoring"
+-msgstr "Маніторынг класа фільтраў"
+-
+-msgid "Firewall"
+-msgstr "Міжсеткавы экран"
+-
+-msgid "Firewall (IPv6)"
+-msgstr "Міжсеткавы экран (IPv6)"
+-
+-msgid "Flush cache after"
+-msgstr "Скінуць кэш пасля"
+-
+-msgid "Forwarding between listen and server addresses"
+-msgstr "Перанакіраванне паміж лакальным адрасам і адрасам сервера"
+-
+-msgid "\"\"Free space, reserved space and used space is reported as relative values"
+-msgstr "\"\"Вольная, зарэзерваваная і выкарыстаная прастора адлюстроўвае як \"\"адносныя значэнні"
+-
+-msgid "Gather compression statistics"
+-msgstr "Збор статыстыкі сціску"
+-
+-msgid "General plugins"
+-msgstr "Асноўныя плагіны"
+-
+-msgid "Generate a separate graph for each logged user"
+-msgstr "Стварыць асобны графік для кожнага аўтарызаванага карыстальніка"
+-
+-msgid "Grant access to statistics resources"
+-msgstr "Даць доступ да рэсурсаў статыстыкі"
+-
+-msgid "Graphs"
+-msgstr "Графікі"
+-
+-msgid "Group"
+-msgstr "Група"
+-
+-msgid "\"\"Here you can define external commands which will be started by collectd in \"\"order to read certain values. The values will be read from stdout."
+-msgstr "Тут можна вызначыць вонкавыя каманды, якія будуць выкананыя для чытання вызначаных значэнняў. Значэнні будуць прачытаныя са стандартнай высновы."
+-
+-msgid "\"\"Here you can define external commands which will be started by collectd when \"\"certain threshold values have been reached. The values leading to invocation \"\"will be fed to the the called programs stdin."
+-msgstr "Тут можна вызначыць вонкавыя каманды, якія будуць выкананыя, калі \" \"значэння дасягнуць пэўнага парога. Значэнні будуць перададзены на \" \"стандартны ўвод выкліканым праграмам."
+-
+-msgid "\"\"Here you can define various criteria by which the monitored iptables rules \"\"are selected."
+-msgstr "Тут можна пазначыць розныя крытэры, па якіх будуць абраныя правілы для збору статыстыкі."
+-
+-msgid "Hide free memory"
+-msgstr "Схаваць свабодную памяць"
+-
+-msgid "\"\"Hiding the free memory item makes the graph to scale to actual memory usage, \"\"not to 100%."
+-msgstr "\"\"Пры ўключэнні дадзенай опцыі дадзеныя аб свабоднай аператыўнай памяці не адлюстроўваюцца на графіцы."
+-
+-msgid "Host"
+-msgstr "Хост"
+-
+-msgid "Host running chrony"
+-msgstr "Хост, на якім працуе chrony"
+-
+-msgid "Hostname"
+-msgstr "Імя хаста"
+-
+-msgid "IP or hostname where to get the txtinfo output from"
+-msgstr "IP-адрас ці імя хаста, з якога трэба атрымаць выснову txtinfo"
+-
+-msgid "IP-Statistics"
+-msgstr "IP-Статыстыка"
+-
+-msgid "IP-Statistics Plugin Configuration"
+-msgstr "Канфігурацыя плагіна IP-Статыстыка"
+-
+-msgid "IPv4/IPv6 Statistics monitoring enabled"
+-msgstr "Маніторынг статыстыкі IPv4/IPv6 уключаны"
+-
+-msgid "IRQ Plugin Configuration"
+-msgstr "Настройка плагіна «IRQ»"
+-
+-msgid "Ignore source addresses"
+-msgstr "Ігнараваць выходныя адрасы"
+-
+-msgid "Instance name"
+-msgstr "Імя экзэмпляра"
+-
+-msgid "Interface Plugin Configuration"
+-msgstr "Настройка плагіна «Інтэрфейсы»"
+-
+-msgid "Interfaces"
+-msgstr "Інтэрфейсы"
+-
+-msgid "Interrupts"
+-msgstr "Перапыненні"
+-
+-msgid "Interval for pings"
+-msgstr "Інтэрвал для ping-запытаў"
+-
+-msgid "Iptables Plugin Configuration"
+-msgstr "Настройка плагіна «Iptables»"
+-
+-msgid "Leave unselected to automatically determine interfaces to monitor."
+-msgstr "\"\"Зніміце сцяжок для аўтаматычнага вызначэння інтэрфейсаў для маніторынгу."
+-
+-msgid "Line Attenuation Down"
+-msgstr "Згасанне лініі (Down)"
+-
+-msgid "Line Attenuation Up"
+-msgstr "Згасанне лініі (Up)"
+-
+-msgid "\"\"List of time spans to be stored in RRD database. E.g. \"1hour 1day 14day\". \"\"Allowed timespan types: min, h, hour(s), d, day(s), w, week(s), m, month(s), \"\"y, year(s)"
+-msgstr "Спіс часовых інтэрвалаў для захоўвання ў базе дадзеных RRD. Напрыклад, \"1hour \"1day 14day\". Дапушчальныя тыпы часавых інтэрвалаў: min, h, hour(s), d, \"\"day(s), w, week(s), m, month(s), y, year(s)"
+-
+-msgid "Listen host"
+-msgstr "Хост для ўваходных злучэнняў"
+-
+-msgid "Listen port"
+-msgstr "Порт праслухоўвання"
+-
+-msgid "Listener interfaces"
+-msgstr "Праслухоўваць інтэрфейсы"
+-
+-msgid "Load Plugin Configuration"
+-msgstr "Настройка плагіна «Загрузка сістэмы»"
+-
+-msgid "Load monitoring enabled"
+-msgstr "Маніторынг загрузкі ўключаны"
+-
+-msgid "Loading data…"
+-msgstr "Загрузка дадзеных…"
+-
+-msgid "Log level"
+-msgstr "Узровень часопісавання"
+-
+-msgid "Match IPv4 iptables rules"
+-msgstr "Адпаведнасць IPv4-правілам iptables"
+-
+-msgid "Match IPv6 iptables rules"
+-msgstr "Адпаведнасць IPv6-правілам iptables"
+-
+-msgid "\"\"Max values for a period can be used instead of averages when not using 'only \"\"average RRAs'"
+-msgstr "\"\"Максімальныя значэнні для перыяду могуць выкарыстоўвацца замест сярэдніх \"\"значэнняў, калі не выкарыстоўваецца опцыя \"Ствараць толькі сярэднія RRA\""
+-
+-msgid "Maximum Missed Packets"
+-msgstr "Максімальная колькасць прапушчаных пакетаў"
+-
+-msgid "Maximum allowed connections"
+-msgstr "Максімум дазволеных злучэнняў"
+-
+-msgid "Maximum packet size"
+-msgstr "Максімальны памер пакета"
+-
+-msgid "Memory"
+-msgstr "Памяць"
+-
+-msgid "Memory Plugin Configuration"
+-msgstr "Настройка плагіна «Аператыўная памяць»"
+-
+-msgid "Memory monitoring enabled"
+-msgstr "Маніторынг памяці ўключаны"
+-
+-msgid "Monitor all except specified"
+-msgstr "Збіраць статыстыку з усіх, акрамя названых вышэй"
+-
+-msgid "Monitor all local listen ports"
+-msgstr "Збіраць статыстыку з усіх партоў для ўваходных злучэнняў"
+-
+-msgid "Monitor device(s) / thermal zone(s)"
+-msgstr "Маніторыць прыладу(ы) / зону(ы) нагрэву"
+-
+-msgid "Monitor devices"
+-msgstr "Маніторыць прылады"
+-
+-msgid "Monitor disks and partitions"
+-msgstr "Маніторыць дыскі і раздзелы"
+-
+-msgid "Monitor filesystem types"
+-msgstr "Манітаваць тыпы файлавых сістэм"
+-
+-msgid "Monitor host"
+-msgstr "Маніторыць хост"
+-
+-msgid "Monitor hosts"
+-msgstr "Маніторыць хасты"
+-
+-msgid "Monitor interfaces"
+-msgstr "Маніторыць інтэрфейсы"
+-
+-msgid "Monitor interrupts"
+-msgstr "Маніторыць перапыненні"
+-
+-msgid "Monitor local ports"
+-msgstr "Маніторыць лакальныя парты"
+-
+-msgid "Monitor mount points"
+-msgstr "Маніторыць кропкі мантавання"
+-
+-msgid "Monitor processes"
+-msgstr "Маніторыць працэсы"
+-
+-msgid "Monitor remote ports"
+-msgstr "Маніторыць выдаленыя парты"
+-
+-msgid "Monitoring %s and %s, %s %s"
+-msgstr "Мониторинг %s и %s, %s %s"
+-
+-msgid "Monitoring %s, %s, %s"
+-msgstr "Мониторинг %s, %s, %s"
+-
+-msgid "Monitoring APC UPS at host %s, port %d"
+-msgstr "Мониторинг APC UPS на хосте %s, порт %d"
+-
+-msgid "Monitoring DHCP leases enabled"
+-msgstr "Маніторынг арэнд DHCP уключаны"
+-
+-msgid "Monitoring DNS queries on all interfaces"
+-msgstr "Маніторынг DNS запытаў на ўсіх інтэрфейсах"
+-
+-msgid "Monitoring DNS queries on one interface"
+-msgid_plural "Monitoring DNS queries on %d interfaces"
+-msgstr[0] "Маніторынг DNS-запытаў на адным інтэрфейсе"
+-msgstr[1] "Мониторинг DNS-запросов на %d интерфейсах"
+-msgstr[2] "Мониторинг DNS-запросов на %d интерфейсах"
+-
+-msgid "Monitoring OLSRd status at %s:%d"
+-msgstr "Мониторинг состояния OLSRd на %s:%d"
+-
+-msgid "Monitoring all but one disk"
+-msgid_plural "Monitoring all but %d disks"
+-msgstr[0] "Маніторынг усіх дыскаў, акрамя аднаго"
+-msgstr[1] "Мониторинг всех дисков, кроме %d"
+-msgstr[2] "Мониторинг всех дисков, кроме %d"
+-
+-msgid "Monitoring all but one interface"
+-msgid_plural "Monitoring all but %d interfaces"
+-msgstr[0] "Маніторынг усіх інтэрфейсаў, акрамя аднаго"
+-msgstr[1] "Мониторинг всех интерфейсов, кроме %d"
+-msgstr[2] "Мониторинг всех интерфейсов, кроме %d"
+-
+-msgid "Monitoring all but one interrupt"
+-msgid_plural "Monitoring all but %d interrupts"
+-msgstr[0] "Маніторынг усіх перапыненняў, акрамя аднаго"
+-msgstr[1] "Мониторинг всех прерываний, кроме %d"
+-msgstr[2] "Мониторинг всех прерываний, кроме %d"
+-
+-msgid "Monitoring all but one sensor"
+-msgid_plural "Monitoring all but %d sensors"
+-msgstr[0] "Маніторынг усіх сэнсараў, акрамя аднаго"
+-msgstr[1] "Мониторинг всех сенсоров, кроме %d"
+-msgstr[2] "Мониторинг всех сенсоров, кроме %d"
+-
+-msgid "Monitoring all disks"
+-msgstr "Маніторынг усіх дыскаў"
+-
+-msgid "Monitoring all except %s, %s, %s"
+-msgstr "Мониторинг всего, кроме %s, %s, %s"
+-
+-msgid "Monitoring all interfaces"
+-msgstr "Маніторынг усіх інтэрфейсаў"
+-
+-msgid "Monitoring all interrupts"
+-msgstr "Маніторынг усіх перапыненняў"
+-
+-msgid "Monitoring all partitions"
+-msgstr "Маніторынг усіх раздзелаў"
+-
+-msgid "Monitoring all sensors"
+-msgstr "Маніторынг усіх сэнсараў"
+-
+-msgid "Monitoring all thermal zones"
+-msgstr "Маніторынг усіх тэрмальных зон"
+-
+-msgid "Monitoring all thermal zones except %s"
+-msgstr "Мониторинг всех термальных зон, кроме %s"
+-
+-msgid "Monitoring one OpenVPN instance"
+-msgid_plural "Monitoring %d OpenVPN instances"
+-msgstr[0] "Маніторынг аднаго асобніка OpenVPN"
+-msgstr[1] "Мониторинг %d экземпляров OpenVPN"
+-msgstr[2] "Мониторинг %d экземпляров OpenVPN"
+-
+-msgid "Monitoring one UPS"
+-msgid_plural "Monitoring %d UPSes"
+-msgstr[0] "Маніторынг аднаго UPS"
+-msgstr[1] "Мониторинг %d UPS"
+-msgstr[2] "Мониторинг %d UPS"
+-
+-msgid "Monitoring one disk"
+-msgid_plural "Monitoring %d disks"
+-msgstr[0] "Маніторынг аднаго дыска"
+-msgstr[1] "Мониторинг %d дисков"
+-msgstr[2] "Мониторинг %d дисков"
+-
+-msgid "Monitoring one host"
+-msgid_plural "Monitoring %d hosts"
+-msgstr[0] "Маніторынг аднаго хаста"
+-msgstr[1] "Мониторинг %d хостов"
+-msgstr[2] "Мониторинг %d хостов"
+-
+-msgid "Monitoring one interface"
+-msgid_plural "Monitoring %d interfaces"
+-msgstr[0] "Маніторынг аднаго інтэрфейсу"
+-msgstr[1] "Мониторинг %d интерфейсов"
+-msgstr[2] "Мониторинг %d интерфейсов"
+-
+-msgid "Monitoring one interrupt"
+-msgid_plural "Monitoring %d interrupts"
+-msgstr[0] "Маніторынг аднаго перапынення"
+-msgstr[1] "Мониторинг %d прерываний"
+-msgstr[2] "Мониторинг %d прерываний"
+-
+-msgid "Monitoring one process"
+-msgid_plural "Monitoring %d processes"
+-msgstr[0] "Маніторынг аднаго працэсу"
+-msgstr[1] "Мониторинг %d процессов"
+-msgstr[2] "Мониторинг %d процессов"
+-
+-msgid "Monitoring one sensor"
+-msgid_plural "Monitoring %d sensors"
+-msgstr[0] "Маніторынг аднаго сэнсара"
+-msgstr[1] "Мониторинг %d сенсоров"
+-msgstr[2] "Мониторинг %d сенсоров"
+-
+-msgid "Monitoring shell users count"
+-msgstr "Кантроль колькасці карыстальнікаў абалонкі"
+-
+-msgid "Monitoring splash leases"
+-msgstr "Маніторынг splash leases"
+-
+-msgid "Monitoring thermal zones %s"
+-msgstr "Мониторинг термальных зон %s"
+-
+-msgid "More details about frequency usage and transitions"
+-msgstr "Больш падрабязная інфармацыя аб частаце і пераключэннях"
+-
+-msgid "Mqtt"
+-msgstr "Mqtt"
+-
+-msgid "Mqtt Plugin Configuration"
+-msgstr "Канфігурацыя плагіна Mqtt"
+-
+-msgid "Mqtt plugin enabled"
+-msgstr "Убудова Mqtt уключаны"
+-
+-msgid "Name"
+-msgstr "Імя"
+-
+-msgid "Near CRC Errors"
+-msgstr "Памылкі кантрольнай сумы (CRC) на вашым баку"
+-
+-msgid "Near Errored seconds"
+-msgstr "Секунды з памылкамі (Near)"
+-
+-msgid "Near Loss of Signal Seconds"
+-msgstr "Страта сігналу (Near)"
+-
+-msgid "Near Pre-emptive CRC Errors"
+-msgstr "CRC-памылкі (прэвентыўныя, Near)"
+-
+-msgid "Near Severely Errored Seconds"
+-msgstr "Крытычныя секунды (Near)"
+-
+-msgid "Near Unavailable Seconds"
+-msgstr "Недаступнасць (Near)"
+-
+-msgid "Netlink"
+-msgstr "Netlink"
+-
+-msgid "Netlink Plugin Configuration"
+-msgstr "Настройка плагіна «Netlink»"
+-
+-msgid "Network"
+-msgstr "Сетка"
+-
+-msgid "Network Plugin Configuration"
+-msgstr "Настройка плагіна «Сетка»"
+-
+-msgid "Network communication enabled"
+-msgstr "Сеткавая плягін уключаны"
+-
+-msgid "Network plugins"
+-msgstr "Сеткавыя плагіны"
+-
+-msgid "No RRD data found"
+-msgstr "Дадзеныя RRD не знойдзены"
+-
+-msgid "\"\"Note: as pages are rendered by user 'nobody', the *.rrd files, the storage \"\"directory and all its parent directories need to be world readable."
+-msgstr "\"\"Увага: усе аперацыі ажыццяўляюцца пад карыстачом \"nobody\", \"\"адпаведна ўсе файлы *.rrd і каталогі будуць даступныя любому карыстачу."
+-
+-msgid "Notify level"
+-msgstr "Узровень апавяшчэнняў"
+-
+-msgid "Number of threads for data collection"
+-msgstr "Колькасць патокаў збору даных"
+-
+-msgid "OLSRd"
+-msgstr "OLSRd"
+-
+-msgid "OLSRd Plugin Configuration"
+-msgstr "Настройка плагіна «OLSRd»"
+-
+-msgid "Only create average RRAs"
+-msgstr "Ствараць толькі сярэднія RRA"
+-
+-msgid "OpenVPN"
+-msgstr "OpenVPN"
+-
+-msgid "OpenVPN Plugin Configuration"
+-msgstr "Настройка плагіна «OpenVPN»"
+-
+-msgid "OpenVPN status files"
+-msgstr "Файлы стану службы OpenVPN"
+-
+-msgid "Output plugins"
+-msgstr "Убудовы вываду"
+-
+-msgid "Overview"
+-msgstr "Агляд"
+-
+-msgid "Password"
+-msgstr "Пароль"
+-
+-msgid "Percent values"
+-msgstr "Значэнні ў працэнтах"
+-
+-msgid "Ping"
+-msgstr "Пінг-запыт"
+-
+-msgid "Ping Plugin Configuration"
+-msgstr "Настройка плагіна «Пінг-запыт»"
+-
+-msgid "Plugin is disabled"
+-msgstr "Убудова адключаны"
+-
+-msgid "Port"
+-msgstr "Порт"
+-
+-msgid "Port for apcupsd communication"
+-msgstr "Порт для сувязі са службай apcupsd"
+-
+-msgid "Port for chronyd"
+-msgstr "Порт chronyd"
+-
+-msgid "Possibly bug in collectd. Only 127.0.0.1 and localhost work"
+-msgstr "Магчыма, памылка ў collectd. Працуе толькі 127.0.0.1 ці localhost"
+-
+-msgid "Prefix"
+-msgstr "Прэфікс"
+-
+-msgid "Processes"
+-msgstr "Працэсы"
+-
+-msgid "Processes Plugin Configuration"
+-msgstr "Настройка плагіна «Працэсы»"
+-
+-msgid "Processor"
+-msgstr "Працэсар"
+-
+-msgid "Publish"
+-msgstr "Апублікаваць"
+-
+-msgid "Qdisc monitoring"
+-msgstr "Маніторынг Qdisc"
+-
+-msgid "QoS"
+-msgstr "QoS"
+-
+-msgid "RRD XFiles Factor"
+-msgstr "\"\"Частка інтэрвалу кансалідацыі, якая можа складацца з нявызначаных \"\"значэнняў (*UNKNOWN*), калі кансалідаванае значэнне можа быць вызначанае \"\"(вядома)"
+-
+-msgid "RRD heart beat interval"
+-msgstr "Максімальная колькасць секунд паміж двума абнаўленнямі (HeartBeat)"
+-
+-msgid "RRD step interval"
+-msgstr "Базавы інтэрвал паміж дадзенымі ў RRD (StepSize)"
+-
+-msgid "RRDTool"
+-msgstr "RRDTool"
+-
+-msgid "RRDTool Plugin Configuration"
+-msgstr "Настройка плагіна «RRDTool»"
+-
+-msgid "RX Corrected Far"
+-msgstr "Выпраўленыя памылкі (RX Far)"
+-
+-msgid "RX Corrected Near"
+-msgstr "Выпраўленыя памылкі (RX Near)"
+-
+-msgid "RX Corrupted Far"
+-msgstr "Пашкоджаныя дадзеныя (RX Far)"
+-
+-msgid "RX Corrupted Near"
+-msgstr "Пашкоджаныя дадзеныя (RX Near)"
+-
+-msgid "RX Retransmitted Far"
+-msgstr "Паўторныя перадачы (RX Far)"
+-
+-msgid "RX Retransmitted Near"
+-msgstr "Паўторныя перадачы (RX Near)"
+-
+-msgid "RX Uncorrected Protected Far"
+-msgstr "Некарэктаваныя памылкі (абарона, RX Far)"
+-
+-msgid "RX Uncorrected Protected Near"
+-msgstr "Некарэктаваныя памылкі (абарона, RX Near)"
+-
+-msgid "Report also the value for the idle metric"
+-msgstr "Адлюстроўваць значэнне стану прастою (idle)"
+-
+-msgid "Report by CPU"
+-msgstr "Асобна для кожнага працэсара"
+-
+-msgid "Report by state"
+-msgstr "Асобна для кожнага стану"
+-
+-msgid "Report in percent"
+-msgstr "Адлюстроўваць у працэнтах"
+-
+-msgid "Retain"
+-msgstr "Захоўваць"
+-
+-msgid "Rows per RRA"
+-msgstr "Колькасць \"пакаленняў\" дадзеных у архіве RRA"
+-
+-msgid "Rule monitoring enabled"
+-msgstr "Маніторынг правіл уключаны"
+-
+-msgid "SNMP6"
+-msgstr "SNMP6"
+-
+-msgid "SNMP6 Plugin Configuration"
+-msgstr "Налады плягіна «SNMP6»"
+-
+-msgid "SNR Margin Down"
+-msgstr "Запас адносіны сігнал/шум для прыёму даных"
+-
+-msgid "SNR Margin Up"
+-msgstr "Запас адносіны сігнал/шум для перадачы даных"
+-
+-msgid "SQM"
+-msgstr "SQM"
+-
+-msgid "SQM-Cake"
+-msgstr "SQM-Cake"
+-
+-msgid "Script"
+-msgstr "Скрыпт"
+-
+-msgid "Seconds"
+-msgstr "Секунд"
+-
+-msgid "Sends or receives data via mqtt"
+-msgstr "Адпраўляе ці атрымлівае дадзеныя праз mqtt"
+-
+-msgid "Sensor list"
+-msgstr "Спіс сэнсараў"
+-
+-msgid "Sensors"
+-msgstr "Сэнсары"
+-
+-msgid "Sensors Plugin Configuration"
+-msgstr "Настройка плагіна «Сэнсары»"
+-
+-msgid "Server host"
+-msgstr "Хост сервера"
+-
+-msgid "Server interfaces"
+-msgstr "Інтэрфейсы сервера"
+-
+-msgid "Server port"
+-msgstr "Порт сервера"
+-
+-msgid "Set the maximum size for datagrams sent over the network"
+-msgstr "Ўстаноўка максімальнага памеру датаграм, якія адпраўляюцца па сетцы"
+-
+-msgid "Set up collectd"
+-msgstr "Настройка collectd"
+-
+-msgid "Sets the syslog log-level."
+-msgstr "Усталёўвае ўзровень часопісавання syslog."
+-
+-msgid "Setup"
+-msgstr "Настройка"
+-
+-msgid "Shaping class monitoring"
+-msgstr "Маніторынг класаў Shaping"
+-
+-msgid "Show Idle state"
+-msgstr "Паказваць стан прастою (idle)"
+-
+-msgid "Show max values instead of averages"
+-msgstr "Паказваць максімальныя значэнні, а не сярэднія"
+-
+-msgid "Signal Attenuation Down"
+-msgstr "Згасанне сігналу (Down)"
+-
+-msgid "Signal Attenuation Up"
+-msgstr "Згасанне сігналу (Up)"
+-
+-msgid "Simple CPU frequency monitoring enabled"
+-msgstr "Уключаны просты маніторынг частаты працэсара"
+-
+-msgid "Snmp6"
+-msgstr "SNMP6"
+-
+-msgid "Socket %s active"
+-msgstr "Сокет %s активен"
+-
+-msgid "Socket file"
+-msgstr "Файл сокета"
+-
+-msgid "Socket group"
+-msgstr "Група сокета"
+-
+-msgid "Socket path"
+-msgstr "Шлях да сокета"
+-
+-msgid "Socket permissions"
+-msgstr "Правы доступу сокета"
+-
+-msgid "Specifies what information to collect about links."
+-msgstr "Указвае, якую інфармацыю збіраць аб злучэннях."
+-
+-msgid "Specifies what information to collect about routes."
+-msgstr "Указвае, якую інфармацыю збіраць аб маршрутах."
+-
+-msgid "Specifies what information to collect about the global topology."
+-msgstr "Указвае, якую інфармацыю збіраць аб глабальнай тапалогіі."
+-
+-msgid "Splash Leases"
+-msgstr "Splash Leases"
+-
+-msgid "Splash Leases Plugin Configuration"
+-msgstr "Настройка плагіна «Splash Leases»"
+-
+-msgid "Statistics"
+-msgstr "Статыстыка"
+-
+-msgid "Status"
+-msgstr "Статус"
+-
+-msgid "Storage directory"
+-msgstr "Тэчка з дадзенымі"
+-
+-msgid "Storage directory for the csv files"
+-msgstr "Каталог для CSV-файлаў"
+-
+-msgid "Store data values as rates instead of absolute values"
+-msgstr "Захоўваць дадзеныя ў выглядзе каэфіцыентаў замест абсалютных значэнняў"
+-
+-msgid "StoreRates"
+-msgstr "StoreRates"
+-
+-msgid "Stored timespans"
+-msgstr "Захоўваемыя прамежкі часу"
+-
+-msgid "Storing CSV data in %s"
+-msgstr "Сохранение CSV данных в %s"
+-
+-msgid "Subscribe"
+-msgstr "Падпісацца"
+-
+-msgid "Summary of all ports"
+-msgstr "Зводка па ўсіх партах"
+-
+-msgid "Syslog"
+-msgstr "Сістэмны часопіс"
+-
+-msgid "Syslog Plugin Configuration"
+-msgstr "Настройка плагіна «Syslog»"
+-
+-msgid "Syslog enabled"
+-msgstr "Syslog уключаны"
+-
+-msgid "System Load"
+-msgstr "Загрузка сістэмы"
+-
+-msgid "TCP Connections"
+-msgstr "TCPConns"
+-
+-msgid "TCPConns Plugin Configuration"
+-msgstr "Настройка плагіна «TCPConns»"
+-
+-msgid "TLS 1.2"
+-msgstr "TLS 1.2"
+-
+-msgid "TLS 1.3"
+-msgstr "TLS 1.3"
+-
+-msgid "TLSProtocol"
+-msgstr "TLSProtocol"
+-
+-msgid "TTL for network packets"
+-msgstr "<abbr title=\"Time to Live\">TTL</abbr> для сеткавых пакетаў"
+-
+-msgid "TTL for ping packets"
+-msgstr "TTL для ping-пакетаў"
+-
+-msgid "TX Retransmitted Far"
+-msgstr "Паўторныя перадачы (TX Far)"
+-
+-msgid "TX Retransmitted Near"
+-msgstr "Паўторныя перадачы (TX Near)"
+-
+-msgid "Table"
+-msgstr "Табліца"
+-
+-msgid "The APCUPS plugin collects statistics about the APC UPS."
+-msgstr "Убудова \"APCUPS\" збірае статыстыку аб КБС APC."
+-
+-msgid "The NUT plugin reads information about Uninterruptible Power Supplies."
+-msgstr "\"Плагін \"NUT\" счытвае інфармацыю аб крыніцах бесперабойнага харчавання."
+-
+-msgid "\"\"The OLSRd plugin reads information about meshed networks from the txtinfo \"\"plugin of OLSRd."
+-msgstr "\"Плагін \"OLSRd\" счытвае інфармацыю аб вузлавых сетках з плагіна txtinfo OLSRd."
+-
+-msgid "\"\"The OpenVPN plugin gathers information about the current vpn connection \"\"status."
+-msgstr "\"Плагін OpenVPN\" збірае інфармацыю аб бягучым стане VPN падключэння."
+-
+-msgid "\"\"The SysLog plugin receives log messages from the daemon and dispatches them \"\"to syslog."
+-msgstr "Убудова \"SysLog\" атрымлівае паведамленні ад службаў і адпраўляе іх у syslog."
+-
+-msgid "The chain name must not contain spaces"
+-msgstr "Імя ланцужка не павінна змяшчаць прабелаў"
+-
+-msgid "The chrony plugin will monitor chrony NTP server statistics"
+-msgstr "Убудова \"Chrony\" адсочвае статыстыку NTP-сервера Chrony"
+-
+-msgid "The comment to match must not contain spaces"
+-msgstr "Каментарый да адпаведнасці не павінен змяшчаць прабелаў"
+-
+-msgid "\"\"The conntrack plugin collects statistics about the number of tracked \"\"connections."
+-msgstr "\"Плагін Conntrack збірае статыстыку аб колькасці адсочваных злучэнняў.\""
+-
+-msgid "The cpu plugin collects basic statistics about the processor usage."
+-msgstr "Убудова «Працэсар» збірае статыстыку аб выкарыстанні працэсара."
+-
+-msgid "\"\"The csv plugin stores collected data in csv file format for further \"\"processing by external programs."
+-msgstr "Плагін CSV дазваляе захаваць статыстыку ў фармаце CSV для наступнай апрацоўкі."
+-
+-msgid "\"\"The df plugin collects statistics about the disk space usage on different \"\"devices, mount points or filesystem types."
+-msgstr "Плягін «DF» зьбірае статыстыку пра даступную прастору на розных прыладах, кропках мантаваньня ці файлавых сыстэмах."
+-
+-msgid "The dhcpleases plugin collects information about assigned DHCP leases."
+-msgstr "Убудова «Арэнды DHCP» збірае інфармацыю аб вылучаных арэндах DHCP."
+-
+-msgid "\"\"The disk plugin collects detailed usage statistics for selected partitions \"\"or whole disks."
+-msgstr "\"Плягін Disk зьбірае падрабязную статыстыку па выбраных частках або дысках."
+-
+-msgid "\"\"The dns plugin collects detailed statistics about dns related traffic on \"\"selected interfaces."
+-msgstr "\"\"Плагін DNS\" збірае падрабязную статыстыку аб DNS трафіку на абраных інтэрфейсах."
+-
+-msgid "\"\"The email plugin creates a unix socket which can be used to transmit email-\"\"statistics to a running collectd daemon. This plugin is primarily intended \"\"to be used in conjunction with Mail::SpamAssasin::Plugin::Collectd but can \"\"be used in other ways as well."
+-msgstr "\"Плагін \"E-Mail\" створыць Unix-сокет, які можа быць выкарыстаны для перадачы статыстыкі па e-mail працавальнаму сэрвісу collectd.\" Галоўным чынам, гэты \"убудова прызначаны для выкарыстання разам з \"Mail::SpamAssasin::Plugin::Collectd."
+-
+-msgid "The entropy plugin collects statistics about the available entropy."
+-msgstr "Убудова «Энтрапія» збірае статыстыку аб даступнай энтрапіі."
+-
+-msgid "\"\"The exec plugin starts external commands to read values from or to notify \"\"external processes when certain threshold values have been reached."
+-msgstr "Плагін Exec выконвае вонкавую каманду ў выпадку, калі пэўныя значэнні дасягаюць зададзенага парога."
+-
+-msgid "The instance name must not contain spaces"
+-msgstr "Імя экзэмпляра не павінна змяшчаць прабелаў"
+-
+-msgid "\"\"The interface plugin collects traffic statistics on selected interfaces."
+-msgstr "\"Плагін \"Інтэрфейсы\" збірае статыстыку на абраных сеткавых інтэрфейсах."
+-
+-msgid "\"\"The ipstatistics plugin collects IPv4 and IPv6 statistics to compare them."
+-msgstr "Убудова ipstatistics збірае статыстыку IPv4 і IPv6 для іх параўнання."
+-
+-msgid "\"\"The iptables plugin will monitor selected firewall rules and collect \"\"information about processed bytes and packets per rule."
+-msgstr "\"Плагін \"iptables\" збірае статыстыку з пэўных правілаў міжсеткавага \" \"экрана."
+-
+-msgid "\"\"The irq plugin will monitor the rate of issues per second for each selected \"\"interrupt. If no interrupt is selected then all interrupts are monitored."
+-msgstr "\"Плагін IRQ збірае статыстыку па выбраных перапыненнях.\" Калі ніводнае перапыненне не абранае, збор статыстыкі будзе праводзіцца па ўсіх перапыненнях."
+-
+-msgid "\"\"The iwinfo plugin collects statistics about wireless signal strength, noise \"\"and quality."
+-msgstr "Убудова \"Бесправадная сетка\" збірае статыстыку аб сіле сігналу, узроўні шуму і якасці бесправаднога злучэння."
+-
+-msgid "The load plugin collects statistics about the general system load."
+-msgstr "Убудова \"Загрузка сістэмы\" збірае статыстыку аб загрузцы сістэмы."
+-
+-msgid "The memory plugin collects statistics about the memory usage."
+-msgstr "\"Плагін \"Аператыўная памяць\" збірае статыстыку аб выкарыстанні памяці."
+-
+-msgid "\"\"The netlink plugin collects extended information like qdisc-, class- and \"\"filter-statistics for selected interfaces."
+-msgstr "\"Плагін \"Netlink\" збірае пашыраную статыстыку з абраных інтэрфейсах."
+-
+-msgid "\"\"The network plugin provides network based communication between different \"\"collectd instances. Collectd can operate both in client and server mode. In \"\"client mode locally collected data is transferred to a collectd server \"\"instance, in server mode the local instance receives data from other hosts."
+-msgstr "\"Плагін Сетка\" дае магчымасць абмену дадзенымі паміж рознымі асобнікамі collectd. Collectd можа працаваць як у рэжыме сервера, так і ў рэжыме кліента. У рэжыме кліента лакальная статыстыка перадаецца на collectd-\"\"сервер, а ў рэжыме сервера collectd збірае статыстыку з выдаленых хастоў."
+-
+-msgid "\"\"The ping plugin will send icmp echo replies to selected hosts and measure \"\"the roundtrip time for each host."
+-msgstr "Плагін «Пінг-запыт» дасылае ICMP-запыты абраным хастам і вымярае час водгуку."
+-
+-msgid "\"\"The processes plugin collects information like cpu time, page faults and \"\"memory usage of selected processes."
+-msgstr "\"Плагін \"Працэсы\" збірае дадзеныя аб часе працэсара, памылках старонак і спажыванай памяці для выбраных працэсаў.\""
+-
+-msgid "\"\"The rrdtool plugin stores the collected data in rrd database files, the \"\"foundation of the diagrams.<br /><br /><strong>Warning: Setting the wrong \"\"values will result in a very high memory consumption in the temporary \"\"directory. This can render the device unusable!</strong>"
+-msgstr "\"\"Убудова \"RRDTool\" захоўвае статыстыку ў фармаце RRD для наступнага \"\"пабудовы дыяграм.<br /><br /><strong>Увага: усталёўка некарэктных \"\"параметраў можа прывесці да высокага спажывання памяці ў часовым \"\"каталогу, што здольна выклікаць нестабільную працу прылады!</strong>"
+-
+-msgid "\"\"The sensors plugin uses the Linux Sensors framework to gather environmental \"\"statistics."
+-msgstr "Убудова \"Сэнсары\" выкарыстоўвае сэнсары Linux, каб сабраць статыстыку стану прылады."
+-
+-msgid "The snmp6 plugin collects IPv6 statistics for selected interfaces."
+-msgstr "Убудова «SNMP6» збірае IPv6 статыстыку для абраных інтэрфейсаў."
+-
+-msgid "\"\"The splash leases plugin uses libuci to collect statistics about splash \"\"leases."
+-msgstr "Убудова \"Splash\" выкарыстоўвае libuci для збору статыстыкі працы splash."
+-
+-msgid "\"\"The tcpconns plugin collects information about open tcp connections on \"\"selected ports."
+-msgstr "Плягін «TCPConns» зьбірае інфармацыю аб адкрытых TCP-злучэньнях на выбраных партах."
+-
+-msgid "\"\"The thermal plugin will monitor temperature of the system. Data is typically \"\"read from /sys/class/thermal/*/temp ( '*' denotes the thermal device to be \"\"read, e.g. thermal_zone1 )"
+-msgstr "\"Плагін Thermal\" збірае інфармацыю з тэмпературных сэнсараў. Дадзеныя будуць \"\"счытваюцца з /sys/class/thermal/*/temp ( '*' пазначае сэнсар прылады , як-то thermal_zone1 )"
+-
+-msgid "\"\"The unixsock plugin creates a unix socket which can be used to read \"\"collected data from a running collectd instance."
+-msgstr "Убудова UnixSock стварае Unix-сокет, які можа быць выкарыстаны для атрымання статыстыкі ад працавальнага сэрвісу collectd."
+-
+-msgid "The uptime plugin collects statistics about the uptime of the system."
+-msgstr "Убудова «Uptime» збірае статыстыку аб часе працы сістэмы."
+-
+-msgid "\"\"The users plugin collects statistics about users logged in locally via \"\"shell. NOTE: Local shell (wtmp) tracking is NOT enabled in default builds. \"\"Additional setup is required to get non-zero counts."
+-msgstr "\"\"Убудова users збірае статыстыку аб карыстачах, якія ўвайшлі ў сістэму \"\"лакальна праз shell. УВАГА: адсочванне лакальнай абалонкі (wtmp) НЕ \"\"ўключана ў зборках па змаўчанні. Для атрымання ненулявых значэнняў патрабуецца дадатковая настройка."
+-
+-msgid "There is no RRD data available yet to render graphs."
+-msgstr "Пакуль няма дадзеных RRD для адлюстравання графікаў."
+-
+-msgid "Thermal"
+-msgstr "Thermal"
+-
+-msgid "Thermal Plugin Configuration"
+-msgstr "Настройка плагіна «Thermal»"
+-
+-msgid "This plugin collects statistics about the processor context switches."
+-msgstr "\"\"Дадзеная ўбудова збірае статыстыку аб кантэксных пераключэннях працэсара."
+-
+-msgid "This plugin collects statistics about the processor frequency scaling."
+-msgstr "Гэты плягін збірае статыстыку аб маштабаванні частаты працэсара."
+-
+-msgid "\"\"This section defines on which interfaces collectd will wait for incoming \"\"connections."
+-msgstr "Радок задае інтэрфейсы, на якіх collectd будзе апрацоўваць уваходныя \"\"злучэнні."
+-
+-msgid "\"\"This section defines to which servers the locally collected data is sent to."
+-msgstr "Радок задае серверы, на якія будзе перадавацца лакальная статыстыка."
+-
+-msgid "Timeout for polling chrony"
+-msgstr "Тайм-аўт пулінга chrony"
+-
+-msgid "Topic"
+-msgstr "Тэма"
+-
+-msgid "True"
+-msgstr "Так"
+-
+-msgid "Try to look up fully qualified hostname"
+-msgstr "Спрабаваць вызначаць поўнае імя хаста"
+-
+-msgid "Type"
+-msgstr "Тып"
+-
+-msgid "UPS"
+-msgstr "КБС"
+-
+-msgid "UPS Plugin Configuration"
+-msgstr "Настройка плагіна «UPS»"
+-
+-msgid "UPS name in NUT ups@host format"
+-msgstr "Імя КБС у фармаце NUT ups@host"
+-
+-msgid "URL"
+-msgstr "URL"
+-
+-msgid "UnixSock"
+-msgstr "UnixSock"
+-
+-msgid "Unixsock Plugin Configuration"
+-msgstr "Настройка плагіна «UnixSock»"
+-
+-msgid "Uptime"
+-msgstr "Час працы"
+-
+-msgid "Uptime Plugin Configuration"
+-msgstr "Настройка плагіна «Uptime»"
+-
+-msgid "Uptime monitoring enabled"
+-msgstr "Маніторынг часу працы ўключаны"
+-
+-msgid "Use improved naming schema"
+-msgstr "Выкарыстоўваць палепшаную схему наймення"
+-
+-msgid "Used PID file"
+-msgstr "Выкарыстоўваны <abbr title=\"Process Identifier\">PID</abbr>-файл"
+-
+-msgid "User"
+-msgstr "Карыстальнік"
+-
+-msgid "Users"
+-msgstr "Карыстальнікі"
+-
+-msgid "Users Plugin Configuration"
+-msgstr "Канфігурацыя плагіна карыстальнікаў"
+-
+-msgid "Vectoring Down"
+-msgstr "Вектарынг выключана"
+-
+-msgid "Vectoring Up"
+-msgstr "Вектарынг ўключана"
+-
+-msgid "Verbose monitoring"
+-msgstr "Пашыраная статыстыка"
+-
+-msgid "\"\"When a host has not replied to this number of packets in a row, re-resolve \"\"the hostname in DNS. Useful for dynamic DNS hosts. Default is -1 = disabled."
+-msgstr "\"\"Калі хост не адказаў на паказаную колькасць пакетаў запар, паўторна дазволіць дазвол \" \"імя хаста ў DNS. Гэта карысна для хастоў з дынамічным DNS. Па змаўчанні -1 = адключана."
+-
+-msgid "When none selected, all disks will be monitored."
+-msgstr "Калі ніводны дыск не будзе абраны, будуць адсочвацца ўсё."
+-
+-msgid "When none selected, all interfaces will be monitored."
+-msgstr "Калі ніводны інтэрфейс не абраны, будуць адсочвацца ўсё."
+-
+-msgid "When set to true, reports per-state metric (system, user, idle)"
+-msgstr "\"\"Пры ўключэнні, адлюстроўваюцца метрыкі для кожнага стану (system, user, \"\"idle)"
+-
+-msgid "When set to true, we request absolute values"
+-msgstr "Пры ўключэнні, адлюстроўваюцца абсалютныя значэння"
+-
+-msgid "When set to true, we request percentage values"
+-msgstr "Пры ўключэнні, адлюстроўваюцца значэння ў працэнтах"
+-
+-msgid "Wireless"
+-msgstr "Бесправадная сетка"
+-
+-msgid "Wireless iwinfo Plugin Configuration"
+-msgstr "Настройка плагіна «Бесправадная сетка»"
+-
+-msgid "Writing *.rrd files to %s"
+-msgstr "Запись *.rrd файлов в %s"
+-
+-msgid "\"\"You need to configure <em>collectd</em> to gather data into <em>.rrd</em> \"\"files."
+-msgstr "\"\"Вам неабходна наладзіць <em>collectd</em> для збору дадзеных у файлы \"\"<em>.rrd</em>."
+-
+-msgid "all local listening ports,"
+-msgstr "усе лакальныя парты праслухоўвання,"
+-
+-msgid "cURL plugin enabled"
+-msgstr "cURL убудова ўключаны"
+-
+-msgid "cUrl"
+-msgstr "cUrl"
+-
+-msgid "cUrl Plugin Configuration"
+-msgstr "Настройка плагіна «cUrl»"
+-
+-msgid "no summary"
+-msgstr "няма зводкі"
+-
+-msgid "none"
+-msgstr "не"
+-
+-msgid "one device"
+-msgid_plural "%d devices"
+-msgstr[0] "адна прылада"
+-msgstr[1] "%d устройства"
+-msgstr[2] "%d устройств"
+-
+-msgid "one filesystem type"
+-msgid_plural "%d filesystem types"
+-msgstr[0] "адзін тып файлавай сістэмы"
+-msgstr[1] "%d типа файловых систем"
+-msgstr[2] "%d типов файловых систем"
+-
+-msgid "one local"
+-msgid_plural "%d local"
+-msgstr[0] "адзін лакальны"
+-msgstr[1] "%d локальных"
+-msgstr[2] "%d локальных"
+-
+-msgid "one mount"
+-msgid_plural "%d mounts"
+-msgstr[0] "адна кропка мантавання"
+-msgstr[1] "%d точки монтирования"
+-msgstr[2] "%d точек монтирования"
+-
+-msgid "one remote port"
+-msgid_plural "%d remote ports"
+-msgstr[0] "адзін выдалены порт"
+-msgstr[1] "%d удалённых порта"
+-msgstr[2] "%d удалённых портов"
+-
+-msgid "reduces rrd size"
+-msgstr "дазваляе паменшыць памер RRD"
+-
+-msgid "summary of all ports"
+-msgstr "зводка па ўсіх партах"
+-
+-- 
+2.39.5
+

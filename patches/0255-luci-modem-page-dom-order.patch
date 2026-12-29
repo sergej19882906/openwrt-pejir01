@@ -1,0 +1,285 @@
+From 992dc24fd1f9d7fd4cdf67bb15cedd737965684e Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Tue, 29 Dec 2026 20:59:07 GMT
+Subject: =?utf-8?b?bHVjaTog0YHRgtGA0LDQvdC40YbQsCDQvNC+0LTQtdC80LAg0YbQtdC/0LvRj9C1?=
+ =?utf-8?b?0YIg0L7QsdGA0LDQsdC+0YLRh9C40LrQuCDQuiDRgdCw0LzQuNC8INGD0LfQu9Cw?=
+ =?utf-8?b?0LwgKNGB0YLRgNCw0L3QuNGG0LAg0L/QsNC00LDQu9CwINGBIFR5cGVFcnJvcik=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/modem.js           | 161 ++++++++++++------
+ 1 file changed, 111 insertions(+), 50 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index 6ede602d..8c2b7de3 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -237,8 +237,32 @@ var HAS_ESIM = false;
+ /* SMS-модуль подключается один раз за жизнь страницы. */
+ var SMS_DONE = false;
+ 
++/* Дерево страницы, собранное в render().
++ *
++ * Нужно для поиска элементов, которые ещё не вставлены в документ:
++ * LuCI 25.12 вставляет результат render() в DOM ПОСЛЕ вызова, поэтому
++ * document.getElementById() во время отрисовки ничего не находит. */
++var ROOT = null;
++
++/* Найти элемент страницы.
++ *
++ * Сначала ищем в документе (так работают обработчики после вставки),
++ * потом - в дереве страницы (так работает первичная отрисовка). */
+ function byId(id) {
+-	return document.getElementById(id);
++	var el = document.getElementById(id);
++
++	if (el)
++		return el;
++
++	if (ROOT && ROOT.querySelector) {
++		try {
++			return ROOT.querySelector('#' + id);
++		} catch (e) {
++			return null;
++		}
++	}
++
++	return null;
+ }
+ 
+ function dash(v) {
+@@ -502,6 +526,19 @@ return view.extend({
+ 			tabBar
+ 		]));
+ 
++		/* Кнопки: обработчики цепляем к самим узлам, а не ищем их по id
++		 * после отрисовки.
++		 *
++		 * В LuCI 25.12 render() только возвращает дерево - в документ LuCI
++		 * вставляет его ПОСЛЕ вызова (View.__init -> DOM.content(vp, nodes)).
++		 * Поэтому document.getElementById() внутри render() всегда даёт
++		 * null, и страница падала с "TypeError: Cannot read properties of
++		 * null (reading 'addEventListener')". */
++		var btnRefresh = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++			'id': 'pm-refresh' }, _('Refresh'));
++
++		btnRefresh.addEventListener('click', L.bind(self.doRefresh, self));
++
+ 		/* Панель «Состояние». */
+ 		var statePanel = E('div', { 'class': 'pm-panel', 'id': 'pm-state' }, [
+ 			E('div', { 'class': 'pm-info' }, [
+@@ -527,8 +564,7 @@ return view.extend({
+ 				return tile(t.id, t.label);
+ 			})),
+ 			E('div', { 'class': 'pm-actions' }, [
+-				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
+-					'id': 'pm-refresh' }, _('Refresh'))
++				btnRefresh
+ 			]),
+ 			E('div', { 'class': 'pm-log', 'id': 'pm-state-log' }, '')
+ 		]);
+@@ -536,6 +572,17 @@ return view.extend({
+ 		root.appendChild(statePanel);
+ 
+ 		/* Панель «Диапазоны». */
++		var btnBandsSave = E('button', { 'class': 'cbi-button cbi-button-save', 'type': 'button',
++			'id': 'pm-bands-save' }, _('Save bands'));
++		var btnBandsApply = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++			'id': 'pm-bands-apply' }, _('Apply bands now'));
++		var btnBandsShow = E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
++			'id': 'pm-bands-show' }, _('Show current bands'));
++
++		btnBandsSave.addEventListener('click', L.bind(self.doBandsSave, self));
++		btnBandsApply.addEventListener('click', L.bind(self.doBandsApply, self));
++		btnBandsShow.addEventListener('click', L.bind(self.doBandsShow, self));
++
+ 		var bandRows = [];
+ 		var bandSel = currentBands();
+ 
+@@ -553,17 +600,22 @@ return view.extend({
+ 			E('div', { 'class': 'pm-hint' }, _('The list is stored in network.lte.perenio_band and applied with the AT+ZBAND command, exactly as in the stock firmware. If nothing is selected, the modem keeps all bands enabled by default.')),
+ 			E('div', { 'class': 'pm-section' }, bandRows),
+ 			E('div', { 'class': 'pm-actions' }, [
+-				E('button', { 'class': 'cbi-button cbi-button-save', 'type': 'button',
+-					'id': 'pm-bands-save' }, _('Save bands')),
+-				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
+-					'id': 'pm-bands-apply' }, _('Apply bands now')),
+-				E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
+-					'id': 'pm-bands-show' }, _('Show current bands'))
++				btnBandsSave,
++				btnBandsApply,
++				btnBandsShow
+ 			]),
+ 			E('div', { 'class': 'pm-log', 'id': 'pm-bands-log' }, '')
+ 		]));
+ 
+ 		/* Панель «Подключение». */
++		var btnConnSave = E('button', { 'class': 'cbi-button cbi-button-save', 'type': 'button',
++			'id': 'pm-conn-save' }, _('Save'));
++		var btnConnApply = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++			'id': 'pm-conn-apply' }, _('Apply now'));
++
++		btnConnSave.addEventListener('click', L.bind(self.doConnSave, self));
++		btnConnApply.addEventListener('click', L.bind(self.doConnApply, self));
++
+ 		var connRows = [];
+ 
+ 		FIELDS.forEach(function(f) {
+@@ -586,15 +638,30 @@ return view.extend({
+ 			E('div', { 'class': 'pm-hint' }, _('The settings are written to the network.lte section. Press Apply now to send them to the modem.')),
+ 			E('div', { 'class': 'pm-section' }, connRows),
+ 			E('div', { 'class': 'pm-actions' }, [
+-				E('button', { 'class': 'cbi-button cbi-button-save', 'type': 'button',
+-					'id': 'pm-conn-save' }, _('Save')),
+-				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
+-					'id': 'pm-conn-apply' }, _('Apply now'))
++				btnConnSave,
++				btnConnApply
+ 			]),
+ 			E('div', { 'class': 'pm-log', 'id': 'pm-conn-log' }, '')
+ 		]));
+ 
+ 		/* Панель «SIM». */
++		var btnPinStatus = E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
++			'id': 'pm-pin-status' }, _('Check PIN'));
++		var btnPinEnable = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++			'id': 'pm-pin-enable' }, _('Enable PIN'));
++		var btnPinDisable = E('button', { 'class': 'cbi-button cbi-button-remove', 'type': 'button',
++			'id': 'pm-pin-disable' }, _('Disable PIN'));
++		var btnCnum = E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
++			'id': 'pm-cnum' }, _('Read SIM number'));
++		var btnReset = E('button', { 'class': 'cbi-button cbi-button-remove', 'type': 'button',
++			'id': 'pm-reset' }, _('Reset modem'));
++
++		btnPinStatus.addEventListener('click', L.bind(self.doPinStatus, self));
++		btnPinEnable.addEventListener('click', L.bind(self.doPinEnable, self));
++		btnPinDisable.addEventListener('click', L.bind(self.doPinDisable, self));
++		btnCnum.addEventListener('click', L.bind(self.doCnum, self));
++		btnReset.addEventListener('click', L.bind(self.doReset, self));
++
+ 		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-sim', 'style': 'display:none' }, [
+ 			E('span', { 'class': 'pm-section-title' }, _('SIM card')),
+ 			E('div', { 'class': 'pm-row' }, [
+@@ -602,16 +669,11 @@ return view.extend({
+ 				E('div', {}, input('pm-pin', 'password', ''))
+ 			]),
+ 			E('div', { 'class': 'pm-actions' }, [
+-				E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
+-					'id': 'pm-pin-status' }, _('Check PIN')),
+-				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
+-					'id': 'pm-pin-enable' }, _('Enable PIN')),
+-				E('button', { 'class': 'cbi-button cbi-button-remove', 'type': 'button',
+-					'id': 'pm-pin-disable' }, _('Disable PIN')),
+-				E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
+-					'id': 'pm-cnum' }, _('Read SIM number')),
+-				E('button', { 'class': 'cbi-button cbi-button-remove', 'type': 'button',
+-					'id': 'pm-reset' }, _('Reset modem'))
++				btnPinStatus,
++				btnPinEnable,
++				btnPinDisable,
++				btnCnum,
++				btnReset
+ 			]),
+ 			E('div', { 'class': 'pm-log', 'id': 'pm-sim-log' }, '')
+ 		]));
+@@ -625,6 +687,11 @@ return view.extend({
+ 		]));
+ 
+ 		/* Панель «USSD». */
++		var btnUssdSend = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++			'id': 'pm-ussd-send' }, _('Send'));
++
++		btnUssdSend.addEventListener('click', L.bind(self.doUssd, self));
++
+ 		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-ussd', 'style': 'display:none' }, [
+ 			E('span', { 'class': 'pm-section-title' }, _('USSD request')),
+ 			E('div', { 'class': 'pm-hint' }, _('The code is sent to the operator as an AT command. Common codes: *100# - balance, *101# - number, *102# - tariff.')),
+@@ -633,8 +700,7 @@ return view.extend({
+ 				E('div', {}, input('pm-ussd-code', 'text', '*100#'))
+ 			]),
+ 			E('div', { 'class': 'pm-actions' }, [
+-				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
+-					'id': 'pm-ussd-send' }, _('Send'))
++				btnUssdSend
+ 			]),
+ 			E('div', { 'class': 'pm-log', 'id': 'pm-ussd-log' }, '')
+ 		]));
+@@ -644,6 +710,14 @@ return view.extend({
+ 		 * не дёргается при каждом открытии страницы, потому что его
+ 		 * делят фоновые потребители (SMS и LTE). */
+ 		if (HAS_LPAC) {
++			var btnEsimRefresh = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++				'id': 'pm-esim-refresh' }, _('Refresh'));
++			var btnEsimDownload = E('button', { 'class': 'cbi-button cbi-button-save', 'type': 'button',
++				'id': 'pm-esim-download' }, _('Download profile'));
++
++			btnEsimRefresh.addEventListener('click', L.bind(self.doEsimRefresh, self));
++			btnEsimDownload.addEventListener('click', L.bind(self.doEsimDownload, self));
++
+ 			root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-esim', 'style': 'display:none' }, [
+ 				E('span', { 'class': 'pm-section-title' }, _('eSIM')),
+ 				E('div', { 'class': 'pm-hint' }, _('Profiles of the eUICC of the selected modem. The modem must have an eUICC; a removable eSIM card works through a USB reader (PC/SC).')),
+@@ -660,46 +734,33 @@ return view.extend({
+ 					E('div', {}, input('pm-esim-code', 'text', ''))
+ 				]),
+ 				E('div', { 'class': 'pm-actions' }, [
+-					E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
+-						'id': 'pm-esim-refresh' }, _('Refresh')),
+-					E('button', { 'class': 'cbi-button cbi-button-save', 'type': 'button',
+-						'id': 'pm-esim-download' }, _('Download profile'))
++					btnEsimRefresh,
++					btnEsimDownload
+ 				]),
+ 				E('div', { 'class': 'pm-log', 'id': 'pm-esim-log' }, '')
+ 			]));
+ 		}
+ 
+ 		/* Панель «Диагностика». */
++		var btnDiagRun = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++			'id': 'pm-diag-run' }, _('Run diagnostics'));
++
++		btnDiagRun.addEventListener('click', L.bind(self.doDiag, self));
++
+ 		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-diag', 'style': 'display:none' }, [
+ 			E('span', { 'class': 'pm-section-title' }, _('Modem diagnostics')),
+ 			E('div', { 'class': 'pm-hint' }, _('The report shows the USB port of the modem, the AT port, the LTE interface and the related services.')),
+ 			E('div', { 'class': 'pm-actions' }, [
+-				E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
+-					'id': 'pm-diag-run' }, _('Run diagnostics'))
++				btnDiagRun
+ 			]),
+ 			E('div', { 'class': 'pm-log', 'id': 'pm-diag-log' }, '')
+ 		]));
+ 
+-		paintState();
+-
+-		byId('pm-refresh').addEventListener('click', L.bind(self.doRefresh, self));
+-		byId('pm-bands-save').addEventListener('click', L.bind(self.doBandsSave, self));
+-		byId('pm-bands-apply').addEventListener('click', L.bind(self.doBandsApply, self));
+-		byId('pm-bands-show').addEventListener('click', L.bind(self.doBandsShow, self));
+-		byId('pm-conn-save').addEventListener('click', L.bind(self.doConnSave, self));
+-		byId('pm-conn-apply').addEventListener('click', L.bind(self.doConnApply, self));
+-		byId('pm-pin-status').addEventListener('click', L.bind(self.doPinStatus, self));
+-		byId('pm-pin-enable').addEventListener('click', L.bind(self.doPinEnable, self));
+-		byId('pm-pin-disable').addEventListener('click', L.bind(self.doPinDisable, self));
+-		byId('pm-cnum').addEventListener('click', L.bind(self.doCnum, self));
+-		byId('pm-reset').addEventListener('click', L.bind(self.doReset, self));
+-		byId('pm-ussd-send').addEventListener('click', L.bind(self.doUssd, self));
+-		byId('pm-diag-run').addEventListener('click', L.bind(self.doDiag, self));
++		/* ROOT нужен, чтобы первичная отрисовка (paintState) и обработчики
++		 * находили элементы до вставки дерева в документ. */
++		ROOT = root;
+ 
+-		if (HAS_LPAC) {
+-			byId('pm-esim-refresh').addEventListener('click', L.bind(self.doEsimRefresh, self));
+-			byId('pm-esim-download').addEventListener('click', L.bind(self.doEsimDownload, self));
+-		}
++		paintState();
+ 
+ 		TIMER = poll.add(L.bind(self.doRefresh, self), 10);
+ 
+-- 
+2.39.5
+

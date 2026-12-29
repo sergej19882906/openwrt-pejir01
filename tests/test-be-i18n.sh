@@ -51,7 +51,9 @@ fi
 # --- 2) набор доменов ------------------------------------------------------
 # Домены должны совпадать с русскими каталогами в образе, иначе часть
 # интерфейса останется на русском или английском.
-DOMAINS="base firewall package-manager ddns sqm statistics nlbwmon banip
+# Каталогов banip, nlbwmon и statistics нет: сами пакеты убраны из
+# образа, поэтому нет и русских каталогов этих доменов.
+DOMAINS="base firewall package-manager ddns sqm
 vnstat2 status atinout modeminfo argon-config amneziawg"
 
 for d in $DOMAINS; do
@@ -102,9 +104,9 @@ done
 # действительно есть).
 for pair in "firewall:Firewall" "firewall:-- add IP --" \
             "package-manager:Installed" "package-manager:Available" \
-            "ddns:Domain" "statistics:%H: Line flags on %pi" \
-            "nlbwmon:Host" "sqm:Advanced Configuration" \
-            "banip:<IP-Address>" "vnstat2:Interface" \
+            "ddns:Domain" \
+            "sqm:Advanced Configuration" \
+            "vnstat2:Interface" \
             "modeminfo:Modem" "atinout:AT Commands" \
             "argon-config:Action" "amneziawg:AmneziaWG Settings" \
             "status:Never"; do
