@@ -391,6 +391,16 @@ jobs:
           check_file "usr/libexec/pejir-tg"
           check_file "usr/libexec/pejir-tg-send"
           check_file "usr/libexec/pejir-sys"
+          # самопроверка и диагностика AmneziaWG (релиз .115)
+          check_file "usr/libexec/pejir-awg-selftest"
+          check_file "usr/libexec/pejir-awg-info"
+          if unsquashfs -cat "$ROOTFS" www/luci-static/resources/view/amneziawg/status.js 2>/dev/null                | grep -q 'renderPejirBlock' ; then
+            echo "  ok   страница статуса AWG: блок «Диагностика PEJIR01» на месте"
+          else
+            echo "  FAIL страница статуса AWG: нет блока диагностики"
+            ann "на странице статуса AWG нет блока renderPejirBlock"
+            fail=1
+          fi
           # Апплет stat нужен нашим helper'ам: без него не работают
           # время сообщений SMS, чистка очереди и проверка размера файла.
           # busybox ставит его в /usr/bin (в /bin его нет).
