@@ -1,0 +1,176 @@
+From aaf4a5b0fe62f9d665c3ed380ef6bad8e674c59e Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Wed, 30 Dec 2026 04:46:46 GMT
+Subject: =?utf-8?b?bHVjaTog0YHQvtGB0YLQvtGP0L3QuNC1INGA0LXQs9C40YHRgtGA0LDRhtC40Lgg?=
+ =?utf-8?b?0LzQvtC00LXQvNCwINGA0LDQt9Cx0LjRgNCw0LXRgtGB0Y8g0L/RgNCw0LLQuNC7?=
+ =?utf-8?b?0YzQvdC+ICjRgdGC0YDQsNC90LjRhtCwINC/0L7QutCw0LfRi9Cy0LDQu9CwIMKr?=
+ =?utf-8?b?0J3QtSDQt9Cw0YDQtdCz0LjRgdGC0YDQuNGA0L7QstCw0L3Cuyk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/modem.js           | 46 +++++++++++++++++--
+ .../po/be/luci-app-perenio.po                 | 15 ++++++
+ .../po/ru/luci-app-perenio.po                 | 15 ++++++
+ .../usr/share/modeminfo/scripts/modeminfo     | 24 +++++++++-
+ 4 files changed, 96 insertions(+), 4 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index 1fde31d5..edd3f8d5 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -675,6 +675,46 @@ function dash(v) {
+ 	return v;
+ }
+ 
++/* Состояние регистрации модема.
++ *
++ * В JSON модема поле reg - код регистрации из AT+CREG/+CGREG/+CEREG:
++ * 0 - не зарегистрирован, 1 - в сети (домашняя сеть), 2 - ищет сеть,
++ * 3 - отказ в регистрации, 4 - неизвестно, 5 - в сети (роуминг).
++ * Часть модемов отдаёт это текстом ("Registered", "Home").
++ *
++ * Раньше условие онлайна искало слово "registered" или "home" прямо в
++ * значении reg - и обе проверки были неверны: строка "Not registered"
++ * подпадала под это (то есть модем с выключенной регистрацией
++ * считался "в сети"), а состояния 2, 3, 4 (ищем сеть, отказ,
++ * неизвестно) считались онлайном. */
++function regState(reg) {
++	var s = dash(reg).toLowerCase();
++
++	if (/^[0-9]$/.test(s)) {
++		var n = parseInt(s, 10);
++
++		return {
++			'online': (n == 1 || n == 5),
++			'text': ({
++				0: _('Not registered'),
++				1: _('Registered (home)'),
++				2: _('Searching'),
++				3: _('Registration denied'),
++				4: _('Unknown'),
++				5: _('Registered (roaming)')
++			})[n]
++		};
++	}
++
++	if (/not registered|no registration|unregistered|denied|searching/.test(s))
++		return { 'online': false, 'text': dash(reg) };
++
++	if (/registered|home|roaming/.test(s))
++		return { 'online': true, 'text': dash(reg) };
++
++	return { 'online': false, 'text': dash(reg) };
++}
++
+ /* Идентификаторы показываем частично: IMEI и IMSI - личные данные,
+  * в выводе страницы им не место. */
+ function mask(v) {
+@@ -845,12 +885,12 @@ function paintState() {
+ 	var parts = cops.split(',');
+ 	var operator = (parts.length > 1 ? parts[0] : cops).trim();
+ 	var tech = (parts.length > 1 ? parts[1] : '').trim();
+-	var reg = dash(m.reg);
+-	var online = /registered|home/i.test(reg) || /^[1-5]$/.test(reg);
++	var rs = regState(m.reg);
++	var online = rs.online;
+ 
+ 	setText('pm-operator', operator);
+ 	setText('pm-tech', tech);
+-	setText('pm-reg', dash(m.reg));
++	setText('pm-reg', rs.text);
+ 	setText('pm-csq', dash(m.csq_per) + '%');
+ 
+ 	var img = byId('pm-signal-img');
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index da0cf256..ffffce55 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -1151,6 +1151,21 @@ msgstr "У сетцы"
+ msgid "Not registered"
+ msgstr "Не зарэгістраваны"
+ 
++msgid "Registered (home)"
++msgstr "Зарэгістраваны (хатняя сетка)"
++
++msgid "Registered (roaming)"
++msgstr "Зарэгістраваны (роумінг)"
++
++msgid "Searching"
++msgstr "Шукае сетку"
++
++msgid "Registration denied"
++msgstr "Адмова ў рэгістрацыі"
++
++msgid "Unknown"
++msgstr "Невядома"
++
+ msgid "LTE modem"
+ msgstr "LTE-мадэм"
+ 
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 36d1f105..fa8c007a 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -843,6 +843,21 @@ msgstr "В сети"
+ msgid "Not registered"
+ msgstr "Не зарегистрирован"
+ 
++msgid "Registered (home)"
++msgstr "Зарегистрирован (домашняя сеть)"
++
++msgid "Registered (roaming)"
++msgstr "Зарегистрирован (роуминг)"
++
++msgid "Searching"
++msgstr "Ищет сеть"
++
++msgid "Registration denied"
++msgstr "Отказ в регистрации"
++
++msgid "Unknown"
++msgstr "Неизвестно"
++
+ msgid "LTE modem"
+ msgstr "LTE-модем"
+ 
+diff --git a/package/modeminfo/root/usr/share/modeminfo/scripts/modeminfo b/package/modeminfo/root/usr/share/modeminfo/scripts/modeminfo
+index 1aed2c83..3acd5945 100644
+--- a/package/modeminfo/root/usr/share/modeminfo/scripts/modeminfo
++++ b/package/modeminfo/root/usr/share/modeminfo/scripts/modeminfo
+@@ -124,8 +124,30 @@ function get_cops() {
+ }
+ 
+ # Get Registration data
++#
++# Состояние регистрации - это поле ПОСЛЕ ДВОЕТОЧИЯ в строке
++# +CREG/+CGREG/+CEREG, а не второе поле по запятой. Раньше было
++# awk -F',' '{print $2; exit}', и это давало не то:
++#   * "+CEREG: 1,2A6F" -> "2A6F" (это LAC, а не состояние);
++#   * "+CREG: 1"       -> "" (второго поля просто нет).
++# Дальше if_null подставлял "--", и страница LuCI показывала
++# "Не зарегистрирован" даже при нормальной регистрации.
++#
++# Для LTE важен EPS (AT+CEREG): GSM-регистрация у модема может быть 0,
++# а сеть LTE - зарегистрирована. Поэтому сначала CEREG, потом CGREG,
++# потом CREG.
+ function get_reg_data(){
+-	REGST=$(echo "$O" | awk -F',' '/\+CREG|\+CGREG|\+CEREG/ {print $2; exit}')
++	REGST=$(echo "$O" | awk -F',' '
++		/^\+CEREG:/ { if (!eps) { split($1, a, ":"); eps = a[2] } }
++		/^\+CGREG:/ { if (!g)   { split($1, a, ":"); g   = a[2] } }
++		/^\+CREG:/  { if (!cs)  { split($1, a, ":"); cs  = a[2] } }
++		END {
++			v = eps
++			if (v == "") v = g
++			if (v == "") v = cs
++			gsub(/[ \t\r]/, "", v)
++			print v
++		}')
+ }
+ 
+ function generic_data(){
+-- 
+2.39.5
+
