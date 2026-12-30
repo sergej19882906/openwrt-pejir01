@@ -1,0 +1,1096 @@
+From c3245d4d344b25da6806e0a994d66219b8799706 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Wed, 30 Dec 2026 12:16:56 GMT
+Subject: =?utf-8?b?bHVjaTog0LTQuNCw0LPQvdC+0YHRgtC40LrQsCBBbW5lemlhV0cg0LLQvdC40LfR?=
+ =?utf-8?b?gyDRgdGC0YDQsNC90LjRhtGLIMKr0KHQvtGB0YLQvtGP0L3QuNC1IEFtbmV6aWFX?=
+ =?utf-8?b?R8K7ICjQvNCw0YDRiNGA0YPRgiwg0LfQvtC90LAsINGB0YLQvtGA0L7QtiwgZW5k?=
+ =?utf-8?b?cG9pbnQsINC60L7QvdGE0LjQsyDQuCBRUiDQv9C40YDQsCk=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ package/luci-i18n-pejir-be/po/be/status.po    | 123 +++++++
+ package/luci-proto-amneziawg/Makefile         |   2 +-
+ .../luci-static/resources/amneziawg.css       |  83 +++++
+ .../resources/view/amneziawg/status.js        | 332 +++++++++++++++++-
+ package/luci-proto-amneziawg/po/ru/status.po  | 123 +++++++
+ .../usr/share/rpcd/acl.d/luci-amneziawg.json  |   8 +-
+ .../root/usr/share/rpcd/ucode/luci.amneziawg  |  43 +++
+ package/pejir-awg/Makefile                    |   1 +
+ .../pejir-awg/root/usr/libexec/pejir-awg-info | 226 ++++++++++++
+ 9 files changed, 936 insertions(+), 5 deletions(-)
+ create mode 100755 package/pejir-awg/root/usr/libexec/pejir-awg-info
+
+diff --git a/package/luci-i18n-pejir-be/po/be/status.po b/package/luci-i18n-pejir-be/po/be/status.po
+index d08e33cd..949cbc47 100644
+--- a/package/luci-i18n-pejir-be/po/be/status.po
++++ b/package/luci-i18n-pejir-be/po/be/status.po
+@@ -147,3 +147,126 @@ msgstr "Немагчыма загрузіць стан AmneziaWG."
+ msgid "The page will retry automatically."
+ msgstr "Старонка аўтаматычна паўторыць спробу."
+ 
++
++msgid "PEJIR01 diagnostics"
++msgstr "Дыагнастыка PEJIR01"
++
++msgid "The live part: default route, firewall zone, tunnel watchdog and interface parameters."
++msgstr "Жывая частка: маршрут па змаўчанні, зона брандмаўэра, сторож тунэлю і параметры інтэрфейса."
++
++msgid "Default route"
++msgstr "Маршрут па змаўчанні"
++
++msgid "no default route"
++msgstr "маршруту па змаўчанні няма"
++
++msgid "through the tunnel (%s)"
++msgstr "праз тунэль (%s)"
++
++msgid "not through the tunnel (%s)"
++msgstr "не праз тунэль (%s)"
++
++msgid "Firewall zone: %s"
++msgstr "Зона брандмаўэра: %s"
++
++msgid "not in any zone - client traffic will be dropped"
++msgstr "не ў якой-небудзь зоне - трафік кліентаў будзе адкінуты"
++
++msgid "zone %s - client traffic passes"
++msgstr "зона %s - трафік кліентаў праходзіць"
++
++msgid "zone %s - check the rules"
++msgstr "зона %s - праверце правілы"
++
++msgid "MTU / junk parameters: %s"
++msgstr "MTU і junk-параметры: %s"
++
++msgid "Listening port: %s"
++msgstr "Порт праслухоўвання: %s"
++
++msgid "fixed, %s"
++msgstr "зафіксованы, %s"
++
++msgid "not fixed - peers cannot connect on their own"
++msgstr "не зафіксованы - піры не змогуць падключацца самі"
++
++msgid "Tunnel watchdog"
++msgstr "Сторож тунэлю"
++
++msgid "running, interval %s s"
++msgstr "працуе, інтэрвал %s с"
++
++msgid "not running"
++msgstr "не запушчаны"
++
++msgid "failed checks: %s (limit %s)"
++msgstr "няўдалых правёрак: %s (межа %s)"
++
++msgid "Endpoint for clients"
++msgstr "Endpoint для кліентаў"
++
++msgid "public address - suitable for clients: %s"
++msgstr "публічны адрас - падыходзіць кліентам: %s"
++
++msgid "only CGNAT addresses (%s) - the client will not connect, need a public IP or a DDNS domain"
++msgstr "толькі адрасы CGNAT (%s) - кліент не падключыцца, патрэбны публічны IP або дамен DDNS"
++
++msgid "no public address found"
++msgstr "публічны адрас не знойдзены"
++
++msgid "Watchdog log"
++msgstr "Журнал сторожа"
++
++msgid "Self-test log"
++msgstr "Журнал самаправы"
++
++msgid "Copy peer config"
++msgstr "Скапіяваць канфіг піра"
++
++msgid "Peer QR"
++msgstr "QR піра"
++
++msgid "Self-test"
++msgstr "Самаправа"
++
++msgid "Restart tunnel"
++msgstr "Перазапусціць тунэль"
++
++msgid "Refresh"
++msgstr "Абнавіць"
++
++msgid "The configuration and QR code contain a private key - keep them secret."
++msgstr "Канфігурацыя і QR-кod змяшчаюць прыватны ключ - захоўвайце іх у тайне."
++
++msgid "No peer configuration is ready."
++msgstr "Гатовы канфіг піра не падрыхтаваны."
++
++msgid "Configuration copied."
++msgstr "Канфігурацыя скапіявана."
++
++msgid "Unable to copy the configuration."
++msgstr "Не ўдалося скапіяваць канфігурацыю."
++
++msgid "Peer QR code"
++msgstr "QR-код піра"
++
++msgid "Unable to start the self-test."
++msgstr "Не ўдалося запусціць самаправу."
++
++msgid "The self-test is running, the result will appear below."
++msgstr "Самаправа ідзе, вынік з'явіцца ніжэй."
++
++msgid "Starting the self-test..."
++msgstr "Запускаем самаправу..."
++
++msgid "No AmneziaWG interface to restart."
++msgstr "Няма інтэрфейса AmneziaWG для перазапуску."
++
++msgid "The tunnel is being restarted."
++msgstr "Тунэль перазапускаецца."
++
++msgid "Unable to restart the tunnel."
++msgstr "Не ўдалося перазапусціць тунэль."
++
++msgid "QR code generation failed. The configuration may be too large."
++msgstr "Не ўдалося пабудаваць QR-код. Магчыма, канфігурацыя занадта вялікая."
+diff --git a/package/luci-proto-amneziawg/Makefile b/package/luci-proto-amneziawg/Makefile
+index ec1c86f7..b83297a5 100644
+--- a/package/luci-proto-amneziawg/Makefile
++++ b/package/luci-proto-amneziawg/Makefile
+@@ -4,7 +4,7 @@ LUCI_TITLE:=Support for AmneziaWG VPN
+ LUCI_DESCRIPTION:=Provides support and Web UI for AmneziaWG VPN
+ PKG_VERSION:=3.1.1
+ PKG_RELEASE:=2
+-LUCI_DEPENDS:=+amneziawg-tools +ucode +luci-lib-uqr +resolveip
++LUCI_DEPENDS:=+amneziawg-tools +ucode +luci-lib-uqr +resolveip +pejir-awg
+ LUCI_PKGARCH:=all
+ PKGARCH:=all
+ 
+diff --git a/package/luci-proto-amneziawg/htdocs/luci-static/resources/amneziawg.css b/package/luci-proto-amneziawg/htdocs/luci-static/resources/amneziawg.css
+index d7a5d353..7d8cfa33 100644
+--- a/package/luci-proto-amneziawg/htdocs/luci-static/resources/amneziawg.css
++++ b/package/luci-proto-amneziawg/htdocs/luci-static/resources/amneziawg.css
+@@ -483,3 +483,86 @@
+ 		grid-column: 1;
+ 	}
+ }
++
++.awg-pejir {
++	margin: 0 0 1.25rem;
++	border: 1px solid var(--awg-border);
++	border-radius: .55rem;
++	background: var(--background-color-high, transparent);
++	padding: 1rem;
++	box-shadow: 0 1px 2px rgba(0, 0, 0, .05);
++}
++
++.awg-pejir h4 {
++	margin: 0 0 .2em;
++	font-size: 1.05em;
++}
++
++.awg-pejir-sub {
++	color: var(--awg-muted);
++	font-size: .9em;
++	margin: 0 0 .9em;
++}
++
++.awg-pejir-row {
++	display: grid;
++	grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
++	gap: .45em .9em;
++	margin-bottom: .7em;
++}
++
++.awg-pejir-row .k {
++	color: var(--awg-muted);
++	font-size: .9em;
++}
++
++.awg-pejir-row .v {
++	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
++	font-size: .9em;
++	font-weight: 600;
++	overflow-wrap: anywhere;
++}
++
++.awg-pejir-row .v.ok {
++	color: var(--awg-green);
++}
++
++.awg-pejir-row .v.warn {
++	color: var(--awg-amber);
++}
++
++.awg-pejir-row .v.bad {
++	color: #c5221f;
++}
++
++.awg-pejir-log {
++	background: var(--awg-surface);
++	border: 1px solid var(--awg-border);
++	border-radius: 6px;
++	padding: .6em .8em;
++	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
++	font-size: .82em;
++	white-space: pre-wrap;
++	overflow-wrap: anywhere;
++	margin: 0 0 .9em;
++	max-height: 14em;
++	overflow: auto;
++}
++
++.awg-pejir-actions {
++	display: flex;
++	flex-wrap: wrap;
++	gap: .5rem;
++}
++
++.awg-pejir-qr {
++	max-width: 18rem;
++	margin: 0 auto 1em;
++}
++
++@media (max-width: 600px) {
++	.awg-pejir-row {
++		grid-template-columns: minmax(0, 1fr);
++		gap: .1em;
++	}
++}
+diff --git a/package/luci-proto-amneziawg/htdocs/luci-static/resources/view/amneziawg/status.js b/package/luci-proto-amneziawg/htdocs/luci-static/resources/view/amneziawg/status.js
+index ed4849c5..bdebe546 100644
+--- a/package/luci-proto-amneziawg/htdocs/luci-static/resources/view/amneziawg/status.js
++++ b/package/luci-proto-amneziawg/htdocs/luci-static/resources/view/amneziawg/status.js
+@@ -4,6 +4,7 @@
+ 'require poll';
+ 'require dom';
+ 'require ui';
++'require uqr';
+ 
+ 
+ var callGetAwgInstances = rpc.declare({
+@@ -16,6 +17,27 @@ var callGetDiagnostics = rpc.declare({
+ 	method: 'getDiagnostics'
+ });
+ 
++var callGetPejirState = rpc.declare({
++	object: 'luci.amneziawg',
++	method: 'getPejirState'
++});
++
++var callRunSelftest = rpc.declare({
++	object: 'luci.amneziawg',
++	method: 'runSelftest'
++});
++
++var callGetSelftestLog = rpc.declare({
++	object: 'luci.amneziawg',
++	method: 'getSelftestLog'
++});
++
++var callRestartTunnel = rpc.declare({
++	object: 'luci.amneziawg',
++	method: 'restartTunnel',
++	args: { iface: 'iface' }
++});
++
+ function ensureStylesheet() {
+ 	if (document.querySelector('link[data-amneziawg-styles]'))
+ 		return;
+@@ -400,6 +422,291 @@ function renderInterface(instanceName, iface) {
+ 	]);
+ }
+ 
++/* --- Блок «Диагностика PEJIR01» -------------------------------------------
++ *
++ * Штатная страница показывает интерфейсы, пиров и хендшейк, но не
++ * показывает то, из-за чего туннель обычно и ломается: пошёл ли трафик
++ * через туннель, в какой зоне брандмауэра живёт интерфейс, работает ли
++ * сторож и какой endpoint подходит клиенту. Этот блок закрывает
++ * именно эти вопросы.
++ *
++ * Данные приходят из helper'а pejir-awg-info строками "ключ=значение".
++ */
++var PEJIR_STATE = null;
++var PEJIR_SELFTEST = { running: false, log: '' };
++
++function parsePejirState(text) {
++	var state = { route: {}, watch: {}, endpoints: {}, ifaces: [], peerconf: [] };
++
++	String(text || '').split('\n').forEach(function(line) {
++		var eq = line.indexOf('=');
++
++		if (eq < 1)
++			return;
++
++		var key = line.substring(0, eq).trim(),
++		    value = line.substring(eq + 1).trim(),
++		    parts = key.split('.'),
++		    top = parts[0],
++		    n = 0,
++		    field = '';
++
++		if (top == 'iface' && parts.length >= 3) {
++			n = parseInt(parts[1], 10) || 0;
++			field = parts.slice(2).join('.');
++
++			while (state.ifaces.length <= n)
++				state.ifaces.push({});
++
++			state.ifaces[n][field] = value;
++			return;
++		}
++
++		if (top == 'peerconf' && parts.length >= 3) {
++			n = parseInt(parts[1], 10) || 0;
++			field = parts.slice(2).join('.');
++
++			while (state.peerconf.length <= n)
++				state.peerconf.push({});
++
++			state.peerconf[n][field] = value;
++			return;
++		}
++
++		if (parts.length == 1) {
++			state[top] = value;
++			return;
++		}
++
++		if (!state[top] || typeof(state[top]) != 'object')
++			state[top] = {};
++
++		state[top][parts.slice(1).join('.')] = value;
++	});
++
++	return state;
++}
++
++function pejirRow(label, value, cls) {
++	return E('div', { 'class': 'awg-pejir-row' }, [
++		E('div', { 'class': 'k' }, [ label ]),
++		E('div', { 'class': 'v' + (cls ? ' ' + cls : '') }, [ value ])
++	]);
++}
++
++function pejirButton(label, handler) {
++	return E('button', {
++		'class': 'btn cbi-button',
++		'type': 'button',
++		'click': handler
++	}, [ label ]);
++}
++
++/* Готовый конфиг пира (тот же формат, что у штатного экспорта). */
++function pejirPeerConfig() {
++	var confs = (PEJIR_STATE && PEJIR_STATE.peerconf) || [],
++	    conf = confs[0];
++
++	if (!conf || !conf.b64)
++		return null;
++
++	try {
++		return window.atob(conf.b64);
++	}
++	catch (error) {
++		return null;
++	}
++}
++
++function pejirBuildQr(data, code) {
++	var options = { pixelSize: 3, whiteColor: 'white', blackColor: 'black' };
++
++	try {
++		var svg = uqr.renderSVG(data, options);
++
++		dom.content(code, Object.assign(E(svg), {
++			'style': 'width:100%;height:auto'
++		}));
++	}
++	catch (error) {
++		console.warn('QR generation failed:', error);
++
++		dom.content(code, E('div', {
++			'class': 'alert-message warning',
++			'style': 'margin:0;text-align:center'
++		}, [
++			_('QR code generation failed. The configuration may be too large.')
++		]));
++	}
++}
++
++function pejirCopyConfig() {
++	var conf = pejirPeerConfig();
++
++	if (!conf) {
++		ui.addNotification(null, E('p', [ _('No peer configuration is ready.') ]), 'error');
++		return Promise.resolve();
++	}
++
++	return copyValue(conf).then(function() {
++		ui.addNotification(null, E('p', [ _('Configuration copied.') ]), 'info');
++	}, function() {
++		ui.addNotification(null, E('p', [ _('Unable to copy the configuration.') ]), 'error');
++	});
++}
++
++function pejirShowQr() {
++	var conf = pejirPeerConfig();
++
++	if (!conf) {
++		ui.addNotification(null, E('p', [ _('No peer configuration is ready.') ]), 'error');
++		return;
++	}
++
++	var code = E('div', { 'class': 'awg-pejir-qr' });
++
++	ui.showModal(_('Peer QR code'), [
++		E('p', [ _('The configuration and QR code contain a private key - keep them secret.') ]),
++		code,
++		E('div', { 'class': 'right awg-diagnostics-actions' }, [
++			E('button', {
++				'class': 'btn cbi-button',
++				'type': 'button',
++				'click': ui.hideModal
++			}, [ _('Dismiss') ])
++		])
++	]);
++
++	pejirBuildQr(conf, code);
++}
++
++function pejirRunSelftest() {
++	return callRunSelftest().then(function() {
++		PEJIR_SELFTEST.running = true;
++		PEJIR_SELFTEST.log = _('Starting the self-test...');
++
++		ui.addNotification(null, E('p', [ _('The self-test is running, the result will appear below.') ]), 'info');
++	}, function() {
++		ui.addNotification(null, E('p', [ _('Unable to start the self-test.') ]), 'error');
++	});
++}
++
++function pejirRestartTunnel() {
++	var ifaces = (PEJIR_STATE && PEJIR_STATE.ifaces) || [],
++	    name = ifaces.length ? ifaces[0].name : '';
++
++	if (!name) {
++		ui.addNotification(null, E('p', [ _('No AmneziaWG interface to restart.') ]), 'error');
++		return Promise.resolve();
++	}
++
++	return callRestartTunnel({ iface: name }).then(function() {
++		ui.addNotification(null, E('p', [ _('The tunnel is being restarted.') ]), 'info');
++	}, function() {
++		ui.addNotification(null, E('p', [ _('Unable to restart the tunnel.') ]), 'error');
++	});
++}
++
++function pejirRefresh() {
++	return callGetPejirState().then(function(res) {
++		PEJIR_STATE = parsePejirState((res && res.state) || '');
++
++		var box = document.getElementById('awg-pejir');
++
++		if (box && box.parentNode)
++			box.parentNode.replaceChild(renderPejirBlock(), box);
++	}).catch(function() { return null; });
++}
++
++function renderPejirBlock() {
++	var state = PEJIR_STATE || {},
++	    ifaces = state.ifaces || [],
++	    watch = state.watch || {},
++	    endpoints = state.endpoints || {},
++	    route = state.route || {},
++	    rows = [];
++
++	if (!route.dev)
++		rows.push(pejirRow(_('Default route'), _('no default route'), 'bad'));
++	else if (ifaces.some(function(iface) { return iface.name == route.dev; }))
++		rows.push(pejirRow(_('Default route'), _('through the tunnel (%s)').format(route.dev), 'ok'));
++	else
++		rows.push(pejirRow(_('Default route'), _('not through the tunnel (%s)').format(route.dev), 'warn'));
++
++	ifaces.forEach(function(iface) {
++		var name = iface.name || '-';
++
++		if (!iface.zone)
++			rows.push(pejirRow(_('Firewall zone: %s').format(name), _('not in any zone - client traffic will be dropped'), 'bad'));
++		else if (iface.zone == 'wan')
++			rows.push(pejirRow(_('Firewall zone: %s').format(name), _('zone %s - client traffic passes').format(iface.zone), 'ok'));
++		else
++			rows.push(pejirRow(_('Firewall zone: %s').format(name), _('zone %s - check the rules').format(iface.zone), 'warn'));
++
++		var junk = [];
++
++		[ 'mtu', 'jc', 'jmin', 'jmax', 's1', 's2', 's3', 's4' ].forEach(function(key) {
++			if (iface[key])
++				junk.push(key + ' ' + iface[key]);
++		});
++
++		if (junk.length)
++			rows.push(pejirRow(_('MTU / junk parameters: %s').format(name), junk.join(' · ')));
++
++		if (iface.listen_port)
++			rows.push(pejirRow(_('Listening port: %s').format(name), _('fixed, %s').format(iface.listen_port), 'ok'));
++		else
++			rows.push(pejirRow(_('Listening port: %s').format(name), _('not fixed - peers cannot connect on their own'), 'warn'));
++	});
++
++	var watchText,
++	    watchCls;
++
++	if (watch.running == '1') {
++		watchText = _('running, interval %s s').format(watch.interval || '?');
++		watchCls = 'ok';
++	}
++	else {
++		watchText = _('not running');
++		watchCls = 'bad';
++	}
++
++	if (watch.fails && watch.fails != '0') {
++		watchText = watchText + ' · ' + _('failed checks: %s (limit %s)').format(watch.fails, watch.fails_limit || '?');
++		watchCls = 'warn';
++	}
++
++	rows.push(pejirRow(_('Tunnel watchdog'), watchText, watchCls));
++
++	if (endpoints.public)
++		rows.push(pejirRow(_('Endpoint for clients'), _('public address - suitable for clients: %s').format(endpoints.public), 'ok'));
++	else if (endpoints.cgnat)
++		rows.push(pejirRow(_('Endpoint for clients'), _('only CGNAT addresses (%s) - the client will not connect, need a public IP or a DDNS domain').format(endpoints.cgnat), 'bad'));
++	else
++		rows.push(pejirRow(_('Endpoint for clients'), _('no public address found'), 'warn'));
++
++	var block = E('section', { 'class': 'awg-pejir', 'id': 'awg-pejir' }, [
++		E('h4', [ _('PEJIR01 diagnostics') ]),
++		E('p', { 'class': 'awg-pejir-sub' }, [ _('The live part: default route, firewall zone, tunnel watchdog and interface parameters.') ])
++	].concat(rows));
++
++	if (watch.log)
++		block.appendChild(E('div', { 'class': 'awg-pejir-log' }, [ _('Watchdog log') + ':\n' + watch.log ]));
++
++	if (PEJIR_SELFTEST.log)
++		block.appendChild(E('div', { 'class': 'awg-pejir-log' }, [ _('Self-test log') + ':\n' + PEJIR_SELFTEST.log ]));
++
++	block.appendChild(E('div', { 'class': 'awg-pejir-actions' }, [
++		pejirButton(_('Copy peer config'), pejirCopyConfig),
++		pejirButton(_('Peer QR'), pejirShowQr),
++		pejirButton(_('Self-test'), pejirRunSelftest),
++		pejirButton(_('Restart tunnel'), pejirRestartTunnel),
++		pejirButton(_('Refresh'), pejirRefresh)
++	]));
++
++	return block;
++}
++
+ return view.extend({
+ 	renderIfaces: function(ifaces) {
+ 		var names = Object.keys(ifaces || {}),
+@@ -444,6 +751,8 @@ return view.extend({
+ 			});
+ 		}
+ 
++		content.push(renderPejirBlock());
++
+ 		return E('div', { 'class': 'awg-status-page' }, content);
+ 	},
+ 
+@@ -459,16 +768,35 @@ return view.extend({
+ 	},
+ 
+ 	refresh: function() {
+-		return callGetAwgInstances().then(L.bind(function(ifaces) {
+-			dom.content(document.querySelector('#view'), this.renderIfaces(ifaces));
++		return Promise.all([
++			callGetAwgInstances(),
++			callGetPejirState().catch(function() { return null; })
++		]).then(L.bind(function(res) {
++			PEJIR_STATE = parsePejirState((res[1] && res[1].state) || '');
++
++			dom.content(document.querySelector('#view'), this.renderIfaces(res[0]));
+ 		}, this), L.bind(function(error) {
+ 			dom.content(document.querySelector('#view'), this.renderError(error));
+ 		}, this));
+ 	},
+ 
++	/* Журнал самопроверки: пока проверка идёт - опрашиваем helper. */
++	refreshSelftest: function() {
++		if (!PEJIR_SELFTEST.running)
++			return Promise.resolve();
++
++		return callGetSelftestLog().then(function(res) {
++			PEJIR_SELFTEST.log = (res && res.log) || '';
++
++			if (!res || res.running !== true)
++				PEJIR_SELFTEST.running = false;
++		}).catch(function() { return null; });
++	},
++
+ 	render: function() {
+ 		ensureStylesheet();
+ 		poll.add(L.bind(this.refresh, this), 5);
++		poll.add(L.bind(this.refreshSelftest, this), 3);
+ 
+ 		return E('div', { 'class': 'awg-status-page' }, [
+ 			E('h2', [ _('AmneziaWG Status') ]),
+diff --git a/package/luci-proto-amneziawg/po/ru/status.po b/package/luci-proto-amneziawg/po/ru/status.po
+index d539edd7..3d78dac0 100644
+--- a/package/luci-proto-amneziawg/po/ru/status.po
++++ b/package/luci-proto-amneziawg/po/ru/status.po
+@@ -151,3 +151,126 @@ msgstr "Не удалось загрузить состояние AmneziaWG."
+ 
+ msgid "The page will retry automatically."
+ msgstr "Страница автоматически повторит попытку."
++
++msgid "PEJIR01 diagnostics"
++msgstr "Диагностика PEJIR01"
++
++msgid "The live part: default route, firewall zone, tunnel watchdog and interface parameters."
++msgstr "Живая часть: маршрут по умолчанию, зона брандмауэра, сторож туннеля и параметры интерфейса."
++
++msgid "Default route"
++msgstr "Маршрут по умолчанию"
++
++msgid "no default route"
++msgstr "маршрута по умолчанию нет"
++
++msgid "through the tunnel (%s)"
++msgstr "через туннель (%s)"
++
++msgid "not through the tunnel (%s)"
++msgstr "не через туннель (%s)"
++
++msgid "Firewall zone: %s"
++msgstr "Зона брандмауэра: %s"
++
++msgid "not in any zone - client traffic will be dropped"
++msgstr "не в какой-либо зоне - трафик клиентов будет отброшен"
++
++msgid "zone %s - client traffic passes"
++msgstr "зона %s - трафик клиентов проходит"
++
++msgid "zone %s - check the rules"
++msgstr "зона %s - проверьте правила"
++
++msgid "MTU / junk parameters: %s"
++msgstr "MTU и junk-параметры: %s"
++
++msgid "Listening port: %s"
++msgstr "Порт прослушивания: %s"
++
++msgid "fixed, %s"
++msgstr "зафиксирован, %s"
++
++msgid "not fixed - peers cannot connect on their own"
++msgstr "не зафиксирован - пиры не смогут подключаться сами"
++
++msgid "Tunnel watchdog"
++msgstr "Сторож туннеля"
++
++msgid "running, interval %s s"
++msgstr "работает, интервал %s с"
++
++msgid "not running"
++msgstr "не запущен"
++
++msgid "failed checks: %s (limit %s)"
++msgstr "неудачных проверок: %s (предел %s)"
++
++msgid "Endpoint for clients"
++msgstr "Endpoint для клиентов"
++
++msgid "public address - suitable for clients: %s"
++msgstr "публичный адрес - подходит клиентам: %s"
++
++msgid "only CGNAT addresses (%s) - the client will not connect, need a public IP or a DDNS domain"
++msgstr "только адреса CGNAT (%s) - клиент не подключится, нужен публичный IP или домен DDNS"
++
++msgid "no public address found"
++msgstr "публичный адрес не найден"
++
++msgid "Watchdog log"
++msgstr "Журнал сторожа"
++
++msgid "Self-test log"
++msgstr "Журнал самопроверки"
++
++msgid "Copy peer config"
++msgstr "Скопировать конфиг пира"
++
++msgid "Peer QR"
++msgstr "QR пира"
++
++msgid "Self-test"
++msgstr "Самопроверка"
++
++msgid "Restart tunnel"
++msgstr "Перезапустить туннель"
++
++msgid "Refresh"
++msgstr "Обновить"
++
++msgid "The configuration and QR code contain a private key - keep them secret."
++msgstr "Конфигурация и QR-код содержат приватный ключ - храните их в тайне."
++
++msgid "No peer configuration is ready."
++msgstr "Готовый конфиг пира не подготовлен."
++
++msgid "Configuration copied."
++msgstr "Конфигурация скопирована."
++
++msgid "Unable to copy the configuration."
++msgstr "Не удалось скопировать конфигурацию."
++
++msgid "Peer QR code"
++msgstr "QR-код пира"
++
++msgid "Unable to start the self-test."
++msgstr "Не удалось запустить самопроверку."
++
++msgid "The self-test is running, the result will appear below."
++msgstr "Самопроверка идёт, результат появится ниже."
++
++msgid "Starting the self-test..."
++msgstr "Запускаем самопроверку..."
++
++msgid "No AmneziaWG interface to restart."
++msgstr "Нет интерфейса AmneziaWG для перезапуска."
++
++msgid "The tunnel is being restarted."
++msgstr "Туннель перезапускается."
++
++msgid "Unable to restart the tunnel."
++msgstr "Не удалось перезапустить туннель."
++
++msgid "QR code generation failed. The configuration may be too large."
++msgstr "Не удалось построить QR-код. Возможно, конфигурация слишком большая."
+diff --git a/package/luci-proto-amneziawg/root/usr/share/rpcd/acl.d/luci-amneziawg.json b/package/luci-proto-amneziawg/root/usr/share/rpcd/acl.d/luci-amneziawg.json
+index 54601256..5610db4e 100644
+--- a/package/luci-proto-amneziawg/root/usr/share/rpcd/acl.d/luci-amneziawg.json
++++ b/package/luci-proto-amneziawg/root/usr/share/rpcd/acl.d/luci-amneziawg.json
+@@ -5,7 +5,9 @@
+ 			"ubus": {
+ 				"luci.amneziawg": [
+ 					"getAwgInstances",
+-					"getDiagnostics"
++					"getDiagnostics",
++					"getPejirState",
++					"getSelftestLog"
+ 				]
+ 			},
+ 			"uci": [ "ddns", "system", "network" ]
+@@ -15,7 +17,9 @@
+ 				"luci.amneziawg": [
+ 					"generateKeyPair",
+ 					"getPublicAndPrivateKeyFromPrivate",
+-					"generatePsk"
++					"generatePsk",
++					"runSelftest",
++					"restartTunnel"
+ 				]
+ 			}
+ 		}
+diff --git a/package/luci-proto-amneziawg/root/usr/share/rpcd/ucode/luci.amneziawg b/package/luci-proto-amneziawg/root/usr/share/rpcd/ucode/luci.amneziawg
+index 77342186..d4dc51d7 100644
+--- a/package/luci-proto-amneziawg/root/usr/share/rpcd/ucode/luci.amneziawg
++++ b/package/luci-proto-amneziawg/root/usr/share/rpcd/ucode/luci.amneziawg
+@@ -66,6 +66,49 @@ const methods = {
+ 		}
+ 	},
+ 
++	/* Состояние PEJIR01: маршрут, зона, сторож, параметры интерфейса,
++	 * кандидаты в endpoint и готовый конфиг пира. Собирает helper
++	 * pejir-awg-info (строки "ключ=значение"), страница их разбирает. */
++	getPejirState: {
++		call: function() {
++			return { state: command('/usr/libexec/pejir-awg-info 2>/dev/null') };
++		}
++	},
++
++	/* Самопроверка AWG: поднимает сервер и клиента на loopback, ждёт
++	 * хендшейк и гоняет серию пакетов. Идёт в фоне, журнал - в
++	 * /tmp/pejir-awg-selftest.log. */
++	runSelftest: {
++		call: function() {
++			command('rm -f /tmp/pejir-awg-selftest.log 2>/dev/null');
++			command('/usr/libexec/pejir-awg-selftest > /tmp/pejir-awg-selftest.log 2>&1 &');
++			return { started: true };
++		}
++	},
++
++	getSelftestLog: {
++		call: function() {
++			return {
++				log: command('cat /tmp/pejir-awg-selftest.log 2>/dev/null'),
++				running: length(command('pgrep -f pejir-awg-selftest 2>/dev/null')) > 0
++			};
++		}
++	},
++
++	/* Перезапуск туннеля: интерфейс гасится и поднимается заново. */
++	restartTunnel: {
++		args: { iface: 'iface' },
++		call: function(req) {
++			const iface = req.args?.iface;
++
++			if (!iface || !match(iface, /^[A-Za-z0-9_]+$/))
++				return { error: 'bad interface' };
++
++			command('ifdown ' + shellquote(iface) + ' 2>/dev/null; sleep 2; ifup ' + shellquote(iface) + ' 2>/dev/null');
++			return { restarted: true };
++		}
++	},
++
+ 	getDiagnostics: {
+ 		call: function() {
+ 			return {
+diff --git a/package/pejir-awg/Makefile b/package/pejir-awg/Makefile
+index 5895d04e..76f8b95a 100644
+--- a/package/pejir-awg/Makefile
++++ b/package/pejir-awg/Makefile
+@@ -62,6 +62,7 @@ define Package/pejir-awg/install
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-awg-watch $(1)/usr/libexec/pejir-awg-watch
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-awg-zone $(1)/usr/libexec/pejir-awg-zone
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-awg-selftest $(1)/usr/libexec/pejir-awg-selftest
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-awg-info $(1)/usr/libexec/pejir-awg-info
+ endef
+ 
+ $(eval $(call BuildPackage,pejir-awg))
+diff --git a/package/pejir-awg/root/usr/libexec/pejir-awg-info b/package/pejir-awg/root/usr/libexec/pejir-awg-info
+new file mode 100755
+index 00000000..4905f3eb
+--- /dev/null
++++ b/package/pejir-awg/root/usr/libexec/pejir-awg-info
+@@ -0,0 +1,226 @@
++#!/bin/sh
++# Состояние AmneziaWG на устройстве PEJIR01 - то, чего не показывает
++# штатная страница состояния: маршрут по умолчанию, зона брандмауэра,
++# сторож туннеля, MTU и junk-параметры, кандидаты в endpoint для
++# клиента и готовый конфиг пира.
++#
++# Формат вывода - строки "ключ=значение" (не JSON: значения бывают с
++# пробелами и знаками '='; ключи - точечные пути вида iface.0.zone).
++# Разбирает их страница состояния AmneziaWG.
++#
++# Значения, которых нет, просто не выводятся.
++
++set -u
++
++WATCH_COUNT_DIR="/tmp/pejir-awg-watch.d"
++WATCH_INTERVAL="60"
++WATCH_STALE="180"
++WATCH_FAILS="3"
++
++awg_interfaces() {
++	for iface in $(uci -q show network 2>/dev/null | sed -n "s/^network\.\([^.=]*\)=interface$/\1/p"); do
++		[ -n "$iface" ] || continue
++		case "$(uci -q get network."$iface".proto)" in
++			amneziawg|wireguard) echo "$iface" ;;
++		esac
++	done
++}
++
++# Зона брандмауэра, в которой живёт интерфейс.
++iface_zone() {
++	for z in $(uci -q show firewall 2>/dev/null | sed -n "s/^firewall\.\(@zone\[[0-9]*\]\)\.name=.*/\1/p"); do
++		if uci -q get firewall."$z".network 2>/dev/null | tr " " "\n" | grep -qx "$1"; then
++			uci -q get firewall."$z".name
++			return 0
++		fi
++	done
++	return 1
++}
++
++# Кандидаты в endpoint: адреса WAN/WAN6, hostname системы, домены DDNS.
++# CGNAT (10/8, 172.16/12, 192.168/16, 100.64/10) клиенту не годится -
++# такие адреса помечаем отдельно.
++is_private_addr() {
++	case "$1" in
++		10.*|192.168.*|127.*) return 0 ;;
++		172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
++		100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) return 0 ;;
++	esac
++	return 1
++}
++
++wan_addrs() {
++	ubus -S call network.interface.wan status 2>/dev/null |
++		jsonfilter -e '@["ipv4-address"][*].address' 2>/dev/null
++	ubus -S call network.interface.wan6 status 2>/dev/null |
++		jsonfilter -e '@["ipv6-address"][*].address' 2>/dev/null
++}
++
++# --- маршрут по умолчанию ----------------------------------------------------
++DEFAULT_DEV="$(ip route show default 2>/dev/null |
++	awk '{for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }')"
++DEFAULT_VIA="$(ip route show default 2>/dev/null |
++	awk '{for (i = 1; i <= NF; i++) if ($i == "via") { print $(i + 1); exit } }')"
++
++echo "route.dev=$DEFAULT_DEV"
++echo "route.via=$DEFAULT_VIA"
++
++# --- интерфейсы ---------------------------------------------------------------
++idx=0
++for iface in $(awg_interfaces); do
++	echo "iface.$idx.name=$iface"
++	echo "iface.$idx.listen_port=$(uci -q get network."$iface".listen_port)"
++	echo "iface.$idx.mtu=$(uci -q get network."$iface".mtu)"
++	echo "iface.$idx.addresses=$(uci -q get network."$iface".addresses)"
++
++	for p in jc jmin jmax s1 s2 s3 s4 h1 h2 h3 h4 i1 i2 i3 i4 i5; do
++		v="$(uci -q get network."$iface".awg_$p)"
++		[ -n "$v" ] && echo "iface.$idx.$p=$v"
++	done
++
++	zone="$(iface_zone "$iface")"
++	if [ -n "$zone" ]; then
++		echo "iface.$idx.zone=$zone"
++		[ "$zone" = "wan" ] && echo "iface.$idx.zone_ok=1" || echo "iface.$idx.zone_ok=0"
++	fi
++
++	# Метка "маршрут по умолчанию идёт через туннель".
++	if [ -n "$DEFAULT_DEV" ] && [ "$DEFAULT_DEV" = "$iface" ]; then
++		echo "iface.$idx.via_default=1"
++	else
++		echo "iface.$idx.via_default=0"
++	fi
++
++	idx=$((idx + 1))
++done
++
++# --- сторож ------------------------------------------------------------------
++if pgrep -f pejir-awg-watch >/dev/null 2>&1; then
++	echo "watch.running=1"
++else
++	echo "watch.running=0"
++fi
++
++echo "watch.interval=$WATCH_INTERVAL"
++echo "watch.stale=$WATCH_STALE"
++echo "watch.fails_limit=$WATCH_FAILS"
++
++fails_total=0
++for f in "$WATCH_COUNT_DIR"/*; do
++	[ -f "$f" ] || continue
++	v="$(cat "$f" 2>/dev/null)"
++	case "$v" in
++		''|*[!0-9]*) continue ;;
++	esac
++	fails_total=$((fails_total + v))
++done
++echo "watch.fails=$fails_total"
++
++LOG="$(logread 2>/dev/null | grep pejir-awg-watch | tail -5)"
++if [ -n "$LOG" ]; then
++	echo "watch.log=$(printf '%s' "$LOG" | tr '\n' ' ')"
++fi
++
++# --- кандидаты в endpoint ----------------------------------------------------
++ALL=""
++PUBLIC=""
++CGNAT=""
++DDNS=""
++
++add_addr() {
++	case " $ALL " in
++		*" $1 "*) return 0 ;;
++	esac
++	ALL="$ALL $1"
++
++	if is_private_addr "$1"; then
++		CGNAT="$CGNAT $1"
++	else
++		PUBLIC="$PUBLIC $1"
++	fi
++}
++
++for a in $(wan_addrs); do
++	[ -n "$a" ] && add_addr "$a"
++done
++
++HOST="$(uci -q get system.@system[0].hostname)"
++case "$HOST" in
++	*.*) add_addr "$HOST" ;;
++esac
++
++for d in $(uci -q show ddns 2>/dev/null | sed -n "s/^ddns\.\(@service\[[0-9]*\]\)\.lookup_host=.*/\1/p"); do
++	v="$(uci -q get ddns."$d".lookup_host)"
++	[ -n "$v" ] || continue
++	case " $DDNS " in
++		*" $v "*) continue ;;
++	esac
++	DDNS="$DDNS $v"
++	add_addr "$v"
++done
++
++echo "endpoints.all=$ALL"
++echo "endpoints.public=$PUBLIC"
++echo "endpoints.cgnat=$CGNAT"
++echo "endpoints.ddns=$DDNS"
++
++# --- готовый конфиг пира -----------------------------------------------------
++# Формат - как в штатном экспорте LuCI (см. protocol/amneziawg.js):
++# секция [Interface] с ключом ПИРА (чтобы телефон импортировал конфиг)
++# и секция [Peer] с публичным ключом роутера.
++iface="$(awg_interfaces | head -1)"
++
++if [ -n "$iface" ]; then
++	SRV_PUB="$(uci -q get network."$iface".public_key)"
++	SRV_PORT="$(uci -q get network."$iface".listen_port)"
++	[ -n "$SRV_PORT" ] || SRV_PORT="51820"
++	LAN_IP="$(uci -q get network.lan.ipaddr)"
++	[ -n "$LAN_IP" ] || LAN_IP="$(ubus -S call network.interface.lan status 2>/dev/null |
++		jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)"
++
++	pidx=0
++	for peer in $(uci -q show network."$iface" 2>/dev/null |
++		sed -n "s/^network\.$iface\.\(@peer\[[0-9]*\]\)\..*/\1/p"); do
++		PEER_PRIV="$(uci -q get network."$iface"."$peer".private_key)"
++
++		if [ -n "$PEER_PRIV" ] && [ -n "$SRV_PUB" ]; then
++			PEER_ADDR="$(uci -q get network."$iface"."$peer".allowed_ips)"
++			PEER_NAME="$(uci -q get network."$iface"."$peer".description)"
++			[ -n "$PEER_NAME" ] || PEER_NAME="peer$pidx"
++			PSK="$(uci -q get network."$iface"."$peer".preshared_key)"
++			KEEP="$(uci -q get network."$iface"."$peer".persistent_keepalive)"
++			EHOST="$(uci -q get network."$iface"."$peer".endpoint_host)"
++			EPORT="$(uci -q get network."$iface"."$peer".endpoint_port)"
++
++			ENDPOINT="$EHOST"
++			[ -n "$ENDPOINT" ] || ENDPOINT="$(printf '%s' "$PUBLIC" | awk '{print $1}')"
++			[ -n "$ENDPOINT" ] || ENDPOINT="$(printf '%s' "$DDNS" | awk '{print $1}')"
++
++			CONF="$(printf '[Interface]\nPrivateKey = %s\n' "$PEER_PRIV")"
++			[ -n "$PEER_ADDR" ] && CONF="$CONF
++Address = $PEER_ADDR"
++			[ -n "$LAN_IP" ] && CONF="$CONF
++DNS = $LAN_IP"
++			CONF="$CONF
++
++[Peer]
++PublicKey = $SRV_PUB"
++			[ -n "$PSK" ] && CONF="$CONF
++PresharedKey = $PSK"
++			CONF="$CONF
++AllowedIPs = 0.0.0.0/0, ::/0"
++			[ -n "$ENDPOINT" ] && CONF="$CONF
++Endpoint = $ENDPOINT:$EPORT"
++			[ -n "$KEEP" ] && CONF="$CONF
++PersistentKeepalive = $KEEP"
++
++			echo "peerconf.$pidx.name=$PEER_NAME"
++			echo "peerconf.$pidx.endpoint=$ENDPOINT"
++			echo "peerconf.$pidx.b64=$(printf '%s' "$CONF" | base64 | tr -d '\n')"
++		fi
++
++		pidx=$((pidx + 1))
++	done
++fi
++
++exit 0
+-- 
+2.39.5
+

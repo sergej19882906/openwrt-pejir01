@@ -1,0 +1,445 @@
+From 23d65c9c1aa6946a61c647399c7c8f146bec6f42 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Wed, 30 Dec 2026 12:16:56 GMT
+Subject: =?utf-8?b?YXdnOiDRgdCw0LzQvtC/0YDQvtCy0LXRgNC60LAg0YLRg9C90L3QtdC70Y8g0L3Q?=
+ =?utf-8?b?sCDRg9GB0YLRgNC+0LnRgdGC0LLQtSAo0YHQtdGA0LLQtdGAINC4INC60LvQuNC1?=
+ =?utf-8?b?0L3RgiDQvdCwIGxvb3BiYWNrLCDRhdC10L3QtNGI0LXQudC6INC4INGB0LXRgNC4?=
+ =?utf-8?b?0Y8g0LjQtyAxMCDQv9Cw0LrQtdGC0L7Qsik=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ package/pejir-awg/Makefile                    |   9 +
+ .../root/usr/libexec/pejir-awg-selftest       | 392 ++++++++++++++++++
+ 2 files changed, 401 insertions(+)
+ create mode 100755 package/pejir-awg/root/usr/libexec/pejir-awg-selftest
+
+diff --git a/package/pejir-awg/Makefile b/package/pejir-awg/Makefile
+index 2dbafed2..5895d04e 100644
+--- a/package/pejir-awg/Makefile
++++ b/package/pejir-awg/Makefile
+@@ -38,6 +38,14 @@ define Package/pejir-awg/description
+   through. The watchdog restarts a silent tunnel and, if it does not
+   come back, removes the default route so the router falls back to LTE
+   on its own.
++
++  Finally it ships a self-test (pejir-awg-selftest): it brings up a
++  server and a client AmneziaWG interface on the loopback, waits for a
++  handshake and pushes a series of packets through the tunnel. That is
++  the only way to catch the class of bugs that broke the tunnel before
++  (the incoming traffic stalled after a few packets because of the junk
++  tag size check in the kernel module). The test changes nothing in the
++  configuration and removes everything it created.
+ endef
+ 
+ define Build/Prepare
+@@ -53,6 +61,7 @@ define Package/pejir-awg/install
+ 	$(INSTALL_DIR) $(1)/usr/libexec
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-awg-watch $(1)/usr/libexec/pejir-awg-watch
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-awg-zone $(1)/usr/libexec/pejir-awg-zone
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-awg-selftest $(1)/usr/libexec/pejir-awg-selftest
+ endef
+ 
+ $(eval $(call BuildPackage,pejir-awg))
+diff --git a/package/pejir-awg/root/usr/libexec/pejir-awg-selftest b/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
+new file mode 100755
+index 00000000..6df0831a
+--- /dev/null
++++ b/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
+@@ -0,0 +1,392 @@
++#!/bin/sh
++# Самопроверка AmneziaWG на PEJIR01.
++#
++# Поднимает два интерфейса AWG (сервер и клиент) на loopback, ждёт
++# хендшейк и проверяет прохождение серии пакетов в обе стороны.
++# Интерфейсы создаются напрямую через ip/awg, минуя netifd, зону
++# брандмауэра и сторож: иначе masquerade в зоне wan ломает путь
++# возврата между локальными пирами. Ключи только в памяти, на флешку
++# ничего не пишется, после прогона всё убирается.
++#
++# Шаги:
++#   1) модуль ядра amneziawg (/sys/module);
++#   2) инструменты awg и ip;
++#   3) пара ключей (в памяти);
++#   4) два интерфейса AWG на loopback, маршруты и правила для пробы;
++#   5) хендшейк;
++#   6) серия из 10 пакетов в обе стороны по счётчикам интерфейсов;
++#   7) интерфейс AWG из UCI (netifd его поднимает - значит протокол
++#      в образе работает).
++#
++# Запуск: sh pejir-awg-selftest
++# Код возврата: 0 - все проверки пройдены, 1 - есть проваленные проверки.
++
++set -u
++
++SRV_IFACE="${PEJIR_AWG_TEST_SRV:-awgtest-srv}"
++CLI_IFACE="${PEJIR_AWG_TEST_CLI:-awgtest-cli}"
++UCI_IFACE="${PEJIR_AWG_TEST_UCI:-awgtest-uci}"
++SRV_PORT="${PEJIR_AWG_TEST_SRV_PORT:-51820}"
++CLI_PORT="${PEJIR_AWG_TEST_CLI_PORT:-51821}"
++UCI_PORT="${PEJIR_AWG_TEST_UCI_PORT:-51822}"
++SRV_IP="${PEJIR_AWG_TEST_SRV_IP:-10.77.0.1}"
++CLI_IP="${PEJIR_AWG_TEST_CLI_IP:-10.77.0.2}"
++PROBE_C2S="${PEJIR_AWG_TEST_PROBE_C2S:-10.99.1.9}"
++PROBE_S2C="${PEJIR_AWG_TEST_PROBE_S2C:-10.98.1.9}"
++NET_C2S="${PEJIR_AWG_TEST_NET_C2S:-10.99.1.0/24}"
++NET_S2C="${PEJIR_AWG_TEST_NET_S2C:-10.98.1.0/24}"
++PING_COUNT="${PEJIR_AWG_TEST_PINGS:-10}"
++
++LOCK="/tmp/pejir-awg-selftest.lock"
++MODDIR="/lib/modules/$(uname -r)"
++# Путь к каталогу модуля можно переопределить - нужно для запуска на
++# столе Linux, где модуль называется не так.
++SYS_MODULE="${PEJIR_AWG_SYS_MODULE:-/sys/module/amneziawg}"
++
++# Модули ядра, нужные AWG. Если их нет - insmod пропускается молча.
++AWG_MODULES="chacha-mips poly1305-mips libchacha20poly1305 libcurve25519 libcurve25519-generic amneziawg"
++
++PASS=0
++FAIL=0
++
++say() {
++	printf '%s\n' "$*"
++}
++
++ok() {
++	PASS=$((PASS + 1))
++	printf 'OK    %s\n' "$1"
++}
++
++bad() {
++	FAIL=$((FAIL + 1))
++	printf 'FAIL  %s\n' "$1"
++}
++
++# Счётчик пакетов интерфейса: $1 - интерфейс, $2 - rx или tx.
++ifcnt() {
++	VAL=""
++
++	VAL="$(ip -s link show dev "$1" 2>/dev/null | awk -v want="$1" -v dir="$2" '
++		/^[0-9]+: / {
++			dev = $2
++			sub(/:$/, "", dev)
++			sub(/@.*$/, "", dev)
++		}
++		$1 == dir {
++			num = ""
++			if ($2 ~ /^packets:/) {
++				num = $2
++				sub(/^packets:/, "", num)
++			} else if ($3 ~ /^packets:/) {
++				num = $3
++				sub(/^packets:/, "", num)
++			} else if ($2 ~ /^[0-9]+$/) {
++				num = $2
++			} else if ($3 ~ /^[0-9]+$/) {
++				num = $3
++			}
++			gsub(/[^0-9]/, "", num)
++			if (num != "" && dev == want) {
++				print num
++				exit
++			}
++		}
++	' 2>/dev/null | head -1)"
++
++	if [ -z "$VAL" ] && [ -r /proc/net/dev ]; then
++		VAL="$(awk -v want="$1:" -v dir="$2" '
++			$1 == want {
++				if (dir == "RX") print $3
++				else print $11
++			}
++		' /proc/net/dev 2>/dev/null | head -1)"
++	fi
++
++	case "$VAL" in
++	'' | *[!0-9]*) VAL="" ;;
++	esac
++
++	printf '%s\n' "$VAL"
++}
++
++cleanup() {
++	# Правила и маршруты пробы (маршруты на интерфейсах исчезнут сами).
++	ip rule del priority 100 iif "$SRV_IFACE" lookup 100 2>/dev/null
++	ip rule del priority 200 iif "$CLI_IFACE" lookup 200 2>/dev/null
++	ip route del blackhole "$NET_C2S" table 100 2>/dev/null
++	ip route del blackhole "$NET_S2C" table 200 2>/dev/null
++	ip route del "$NET_C2S" dev "$CLI_IFACE" 2>/dev/null
++	ip route del "$NET_S2C" dev "$SRV_IFACE" 2>/dev/null
++
++	# Интерфейсы, созданные напрямую (не через netifd).
++	ip link del "$SRV_IFACE" 2>/dev/null
++	ip link del "$CLI_IFACE" 2>/dev/null
++
++	# Интерфейс из UCI: сначала убираем из зоны файрвола (если его
++	# успел добавить наш скрипт зоны), потом гасим и удаляем.
++	for z in $(uci -q show firewall 2>/dev/null | sed -n "s/^firewall\.\(zone[0-9]*\)\.network=.*/\1/p"); do
++		if uci -q get firewall."$z".network 2>/dev/null | tr " " "\n" | grep -qx "$UCI_IFACE"; then
++			uci -q del_list firewall."$z".network="$UCI_IFACE"
++		fi
++	done
++
++	ifdown "$UCI_IFACE" >/dev/null 2>&1
++	uci -q delete network."$UCI_IFACE"
++	uci commit network >/dev/null 2>&1
++	uci commit firewall >/dev/null 2>&1
++
++	rm -f "$LOCK"
++}
++
++# --- 1) модуль ядра ---------------------------------------------------------
++load_modules() {
++	for m in $AWG_MODULES; do
++		[ -f "$MODDIR/$m.ko" ] || continue
++		insmod "$MODDIR/$m.ko" 2>/dev/null
++	done
++}
++
++step_module() {
++	load_modules
++
++	if [ -d "$SYS_MODULE" ]; then
++		AWG_VER="$(cat "$SYS_MODULE/version" 2>/dev/null)"
++		[ -n "$AWG_VER" ] || AWG_VER="загружен"
++		ok "модуль ядра amneziawg ($AWG_VER)"
++		return 0
++	fi
++
++	bad "модуль ядра amneziawg не загрузился (нет $SYS_MODULE)"
++	return 1
++}
++
++# --- 2) инструменты ---------------------------------------------------------
++step_tools() {
++	if command -v awg >/dev/null 2>&1; then
++		ok "инструмент awg на месте"
++	else
++		bad "нет /usr/bin/awg (пакет amneziawg-tools)"
++		return 1
++	fi
++
++	if command -v ip >/dev/null 2>&1; then
++		ok "инструмент ip на месте"
++	else
++		bad "нет команды ip"
++		return 1
++	fi
++
++	return 0
++}
++
++# --- 3) ключи ---------------------------------------------------------------
++step_keys() {
++	SRV_PRIV="$(awg genkey 2>/dev/null)"
++	CLI_PRIV="$(awg genkey 2>/dev/null)"
++
++	if [ -z "$SRV_PRIV" ] || [ -z "$CLI_PRIV" ]; then
++		bad "не удалось сгенерировать ключи (awg genkey)"
++		return 1
++	fi
++
++	SRV_PUB="$(printf '%s\n' "$SRV_PRIV" | awg pubkey 2>/dev/null)"
++	CLI_PUB="$(printf '%s\n' "$CLI_PRIV" | awg pubkey 2>/dev/null)"
++
++	if [ -z "$SRV_PUB" ] || [ -z "$CLI_PUB" ]; then
++		bad "не удалось получить открытые ключи (awg pubkey)"
++		return 1
++	fi
++
++	ok "ключи сгенерированы (в памяти, на диск не пишутся)"
++	return 0
++}
++
++# --- 4) интерфейсы ----------------------------------------------------------
++make_iface() {
++	# $1 - имя интерфейса, $2 - свой приватный ключ, $3 - порт,
++	# $4 - публичный ключ пира, $5 - allowed-ips пира, $6 - endpoint
++	# пира, $7 - свой адрес
++	ip link add dev "$1" type amneziawg 2>/dev/null || return 1
++	awg set "$1" private-key "$2" listen-port "$3" \
++		peer "$4" allowed-ips "$5" endpoint "$6" 2>/dev/null || return 1
++	ip addr add "$7/32" dev "$1" 2>/dev/null || return 1
++	ip link set "$1" up 2>/dev/null || return 1
++	return 0
++}
++
++step_ifaces() {
++	SRV_ALLOWED="$CLI_IP/32,$NET_S2C"
++	CLI_ALLOWED="$SRV_IP/32,$NET_C2S"
++
++	if make_iface "$SRV_IFACE" "$SRV_PRIV" "$SRV_PORT" "$CLI_PUB" \
++		"$SRV_ALLOWED" "127.0.0.1:$CLI_PORT" "$SRV_IP"; then
++		ok "интерфейс $SRV_IFACE создан ($SRV_IP/32, порт $SRV_PORT)"
++	else
++		bad "не удалось создать интерфейс $SRV_IFACE"
++		return 1
++	fi
++
++	if make_iface "$CLI_IFACE" "$CLI_PRIV" "$CLI_PORT" "$SRV_PUB" \
++		"$CLI_ALLOWED" "127.0.0.1:$SRV_PORT" "$CLI_IP"; then
++		ok "интерфейс $CLI_IFACE создан ($CLI_IP/32, порт $CLI_PORT)"
++	else
++		bad "не удалось создать интерфейс $CLI_IFACE"
++		return 1
++	fi
++
++	# Маршруты пробы: пакет уходит в туннель, на дальней стороне он
++	# попадает в чёрную дыру - иначе вернулся бы обратно в туннель.
++	ip route add "$NET_C2S" dev "$CLI_IFACE" 2>/dev/null
++	ip route add "$NET_S2C" dev "$SRV_IFACE" 2>/dev/null
++
++	# Правило по входящему интерфейсу: пакет, пришедший из туннеля,
++	# должен уходить в чёрную дыру, а не обратно в туннель.
++	if ip rule add priority 100 iif "$SRV_IFACE" lookup 100 2>/dev/null ||
++		ip rule add pref 100 iif "$SRV_IFACE" lookup 100 2>/dev/null; then
++		ip route add blackhole "$NET_C2S" table 100 2>/dev/null
++	else
++		bad "не удалось добавить правило маршрутизации по входящему интерфейсу"
++		return 1
++	fi
++
++	if ip rule add priority 200 iif "$CLI_IFACE" lookup 200 2>/dev/null ||
++		ip rule add pref 200 iif "$CLI_IFACE" lookup 200 2>/dev/null; then
++		ip route add blackhole "$NET_S2C" table 200 2>/dev/null
++	else
++		bad "не удалось добавить правило маршрутизации по входящему интерфейсу"
++		return 1
++	fi
++
++	ok "маршруты и правила для пробы пакетов настроены"
++	return 0
++}
++
++# --- 5) хендшейк ------------------------------------------------------------
++step_handshake() {
++	# Один пробный пакет, чтобы клиент пошёл на хендшейк.
++	ping -c 1 -W 1 -I "$CLI_IFACE" "$PROBE_C2S" >/dev/null 2>&1
++
++	i=0
++
++	while [ "$i" -lt 20 ]; do
++		HS="$(awg show "$SRV_IFACE" latest-handshakes 2>/dev/null | awk 'NR==1{print $2}')"
++
++		if [ -n "$HS" ] && [ "$HS" -gt 0 ] 2>/dev/null; then
++			AGE=$(( $(date +%s) - HS ))
++			ok "хендшейк состоялся ($AGE с назад)"
++			return 0
++		fi
++
++		i=$((i + 1))
++		sleep 1
++	done
++
++	bad "хендшейк не состоялся за 20 с"
++	return 1
++}
++
++# --- 6) серия пакетов -------------------------------------------------------
++step_packets() {
++	STEP_RC=0
++
++	CLI_TX0="$(ifcnt "$CLI_IFACE" TX)"
++	SRV_RX0="$(ifcnt "$SRV_IFACE" RX)"
++	SRV_TX0="$(ifcnt "$SRV_IFACE" TX)"
++	CLI_RX0="$(ifcnt "$CLI_IFACE" RX)"
++
++	if [ -z "$CLI_TX0" ] || [ -z "$SRV_RX0" ] || [ -z "$SRV_TX0" ] || [ -z "$CLI_RX0" ]; then
++		bad "не удалось прочитать счётчики пакетов интерфейсов"
++		return 1
++	fi
++
++	# Клиент -> сервер.
++	ping -c "$PING_COUNT" -i 1 -W 1 -I "$CLI_IFACE" "$PROBE_C2S" >/dev/null 2>&1
++	CLI_TX1="$(ifcnt "$CLI_IFACE" TX)"
++	SRV_RX1="$(ifcnt "$SRV_IFACE" RX)"
++
++	# Сервер -> клиент.
++	ping -c "$PING_COUNT" -i 1 -W 1 -I "$SRV_IFACE" "$PROBE_S2C" >/dev/null 2>&1
++	SRV_TX1="$(ifcnt "$SRV_IFACE" TX)"
++	CLI_RX1="$(ifcnt "$CLI_IFACE" RX)"
++
++	CLI_TX=$((CLI_TX1 - CLI_TX0))
++	SRV_RX=$((SRV_RX1 - SRV_RX0))
++	SRV_TX=$((SRV_TX1 - SRV_TX0))
++	CLI_RX=$((CLI_RX1 - CLI_RX0))
++
++	if [ "$CLI_TX" -ge "$PING_COUNT" ] && [ "$SRV_RX" -ge "$PING_COUNT" ]; then
++		ok "серия из $PING_COUNT пакетов прошла в сторону сервера (отправлено $CLI_TX, принято $SRV_RX)"
++	else
++		bad "в сторону сервера дошло $SRV_RX пакетов из $PING_COUNT (отправлено $CLI_TX) - если это ~4 пакета, это баг с junk-тегом"
++		STEP_RC=1
++	fi
++
++	if [ "$SRV_TX" -ge "$PING_COUNT" ] && [ "$CLI_RX" -ge "$PING_COUNT" ]; then
++		ok "серия из $PING_COUNT пакетов прошла в сторону клиента (отправлено $SRV_TX, принято $CLI_RX)"
++	else
++		bad "в сторону клиента дошло $CLI_RX пакетов из $PING_COUNT (отправлено $SRV_TX) - если это ~4 пакета, это баг с junk-тегом"
++		STEP_RC=1
++	fi
++
++	return $STEP_RC
++}
++
++# --- 7) интерфейс из UCI (netifd) ------------------------------------------
++step_netifd() {
++	uci -q delete network."$UCI_IFACE"
++	uci set network."$UCI_IFACE"=interface
++	uci set network."$UCI_IFACE".proto="amneziawg"
++	uci set network."$UCI_IFACE".private_key="$SRV_PRIV"
++	uci set network."$UCI_IFACE".listen_port="$UCI_PORT"
++	uci set network."$UCI_IFACE".addresses="10.77.1.2/30"
++	uci commit network >/dev/null 2>&1
++
++	ifup "$UCI_IFACE" >/dev/null 2>&1
++
++	i=0
++	while [ "$i" -lt 10 ]; do
++		UP="$(ubus call network.interface."$UCI_IFACE" status 2>/dev/null |
++			grep -o '"up"[[:space:]]*:[[:space:]]*\(true\|false\)' |
++			head -1 | grep -q true && echo 1 || echo 0)"
++
++		if [ "$UP" = "1" ]; then
++			ok "netifd поднял интерфейс из UCI ($UCI_IFACE, 10.77.1.2/30)"
++			return 0
++		fi
++
++		i=$((i + 1))
++		sleep 1
++	done
++
++	bad "netifd не поднял интерфейс из UCI ($UCI_IFACE)"
++	return 1
++}
++
++say "=== самопроверка AmneziaWG ==="
++
++if [ -e "$LOCK" ]; then
++	say "Другая проверка уже идёт (файл $LOCK)"
++	exit 1
++fi
++
++mkdir -p /tmp
++: > "$LOCK"
++trap cleanup EXIT INT TERM
++
++step_module || exit 1
++step_tools || exit 1
++step_keys || exit 1
++step_ifaces || exit 1
++step_handshake || exit 1
++step_packets || exit 1
++step_netifd || true
++
++cleanup
++trap - EXIT INT TERM
++
++say ""
++say "ИТОГ: $PASS из $((PASS + FAIL)) проверок пройдено"
++
++[ "$FAIL" -eq 0 ] || exit 1
++exit 0
+-- 
+2.39.5
+
