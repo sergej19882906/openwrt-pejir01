@@ -572,10 +572,11 @@ CONFIG_PACKAGE_pcscd=y
 # "implicit declaration of function 'qmi_client_dms_get_software_version'".
 CONFIG_LIBQMI_COLLECTION_FULL=y
 # theme
-# Argon — единственная тема LuCI в образе (uci-defaults
-# 35-pejir-theme-argon выставляет luci.main.mediaurlbase=/luci-static/argon).
-# Bootstrap приходит только с мета-пакетом luci/luci-light, а пакет
-# luci-theme-cyberpunk удалён из дерева.
+# Aurora — активная тема LuCI по умолчанию (светлая/тёмная, uci-defaults
+# 37-pejir-theme-aurora выставляет luci.main.mediaurlbase=/luci-static/aurora).
+# Argon остаётся в образе и в списке выбора темы. Bootstrap приходит только
+# с мета-пакетом luci/luci-light, а пакет luci-theme-cyberpunk удалён из дерева.
+CONFIG_PACKAGE_luci-theme-aurora=y
 CONFIG_PACKAGE_luci-theme-argon=y
 # neofetch в баннере SSH: скрипт на bash, поэтому нужен bash.
 CONFIG_PACKAGE_bash=y
@@ -1088,6 +1089,26 @@ if [ -n "$SU" ]; then
           exit 1
         fi
         echo "  тема Argon: OK"
+
+        # Тема Aurora (патч 0266): активная тема по умолчанию со светлым и
+        # тёмным режимом. Проверяем и статику, и ucode-шаблоны, и
+        # uci-defaults, который регистрирует тему и ставит её активной.
+        AURORA_MISSING=""
+        for f in www/luci-static/aurora/css/cascade.css \
+                 www/luci-static/resources/menu-aurora.js \
+                 www/luci-static/resources/aurora-theme.js \
+                 usr/share/ucode/luci/template/themes/aurora/header.ut \
+                 usr/share/ucode/luci/template/themes/aurora/footer.ut \
+                 usr/share/ucode/luci/template/themes/aurora/sysauth.ut \
+                 etc/uci-defaults/37-pejir-theme-aurora; do
+          echo "$ROOTFS_LIST" | grep -q "squashfs-root/$f" || AURORA_MISSING="$AURORA_MISSING $f"
+        done
+        if [ -n "$AURORA_MISSING" ]; then
+          ann error "build.sh: Aurora theme" "В образе нет файлов темы Aurora:$AURORA_MISSING"
+          echo "ОШИБКА: тема Aurora не попала в образ ($AURORA_MISSING)"
+          exit 1
+        fi
+        echo "  тема Aurora (светлая/тёмная): OK"
 
         # Neofetch в баннере SSH: сам скрипт и его подключение в профиле.
         NEOFETCH_MISSING=""

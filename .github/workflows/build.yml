@@ -163,6 +163,7 @@ jobs:
           sh tests/test-modem-cache.sh
           sh tests/test-ota-restore.sh
           sh tests/test-theme-argon-only.sh
+          sh tests/test-theme-aurora.sh
           sh tests/test-neofetch.sh
           sh tests/test-lan-ip.sh
           sh tests/test-config-guard.sh
