@@ -1,4 +1,4 @@
-From 23d65c9c1aa6946a61c647399c7c8f146bec6f42 Mon Sep 17 00:00:00 2001
+From 5517877db4dd6a84c938a4e966cb8e9244107846 Mon Sep 17 00:00:00 2001
 From: openwrt-pejir01-build <build@localhost>
 Date: Wed, 30 Dec 2026 12:16:56 GMT
 Subject: =?utf-8?b?YXdnOiDRgdCw0LzQvtC/0YDQvtCy0LXRgNC60LAg0YLRg9C90L3QtdC70Y8g0L3Q?=
@@ -11,8 +11,8 @@ Content-Transfer-Encoding: 8bit
 
 ---
  package/pejir-awg/Makefile                    |   9 +
- .../root/usr/libexec/pejir-awg-selftest       | 392 ++++++++++++++++++
- 2 files changed, 401 insertions(+)
+ .../root/usr/libexec/pejir-awg-selftest       | 400 ++++++++++++++++++
+ 2 files changed, 409 insertions(+)
  create mode 100755 package/pejir-awg/root/usr/libexec/pejir-awg-selftest
 
 diff --git a/package/pejir-awg/Makefile b/package/pejir-awg/Makefile
@@ -44,10 +44,10 @@ index 2dbafed2..5895d04e 100644
  $(eval $(call BuildPackage,pejir-awg))
 diff --git a/package/pejir-awg/root/usr/libexec/pejir-awg-selftest b/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
 new file mode 100755
-index 00000000..6df0831a
+index 00000000..fe9b0f45
 --- /dev/null
 +++ b/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
-@@ -0,0 +1,392 @@
+@@ -0,0 +1,400 @@
 +#!/bin/sh
 +# Самопроверка AmneziaWG на PEJIR01.
 +#
@@ -163,7 +163,13 @@ index 00000000..6df0831a
 +cleanup() {
 +	# Правила и маршруты пробы (маршруты на интерфейсах исчезнут сами).
 +	ip rule del priority 100 iif "$SRV_IFACE" lookup 100 2>/dev/null
++	ip rule del pref 100 iif "$SRV_IFACE" lookup 100 2>/dev/null
++	ip rule del iif "$SRV_IFACE" lookup 100 2>/dev/null
++	ip rule del lookup 100 2>/dev/null
 +	ip rule del priority 200 iif "$CLI_IFACE" lookup 200 2>/dev/null
++	ip rule del pref 200 iif "$CLI_IFACE" lookup 200 2>/dev/null
++	ip rule del iif "$CLI_IFACE" lookup 200 2>/dev/null
++	ip rule del lookup 200 2>/dev/null
 +	ip route del blackhole "$NET_C2S" table 100 2>/dev/null
 +	ip route del blackhole "$NET_S2C" table 200 2>/dev/null
 +	ip route del "$NET_C2S" dev "$CLI_IFACE" 2>/dev/null
@@ -293,7 +299,8 @@ index 00000000..6df0831a
 +	# Правило по входящему интерфейсу: пакет, пришедший из туннеля,
 +	# должен уходить в чёрную дыру, а не обратно в туннель.
 +	if ip rule add priority 100 iif "$SRV_IFACE" lookup 100 2>/dev/null ||
-+		ip rule add pref 100 iif "$SRV_IFACE" lookup 100 2>/dev/null; then
++		ip rule add pref 100 iif "$SRV_IFACE" lookup 100 2>/dev/null ||
++		ip rule add iif "$SRV_IFACE" table 100 2>/dev/null; then
 +		ip route add blackhole "$NET_C2S" table 100 2>/dev/null
 +	else
 +		bad "не удалось добавить правило маршрутизации по входящему интерфейсу"
@@ -301,7 +308,8 @@ index 00000000..6df0831a
 +	fi
 +
 +	if ip rule add priority 200 iif "$CLI_IFACE" lookup 200 2>/dev/null ||
-+		ip rule add pref 200 iif "$CLI_IFACE" lookup 200 2>/dev/null; then
++		ip rule add pref 200 iif "$CLI_IFACE" lookup 200 2>/dev/null ||
++		ip rule add iif "$CLI_IFACE" table 200 2>/dev/null; then
 +		ip route add blackhole "$NET_S2C" table 200 2>/dev/null
 +	else
 +		bad "не удалось добавить правило маршрутизации по входящему интерфейсу"

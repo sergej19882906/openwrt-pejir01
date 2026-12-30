@@ -1,4 +1,4 @@
-From c3245d4d344b25da6806e0a994d66219b8799706 Mon Sep 17 00:00:00 2001
+From f671b5ad71a06f150d997d274f1f99679b800aed Mon Sep 17 00:00:00 2001
 From: openwrt-pejir01-build <build@localhost>
 Date: Wed, 30 Dec 2026 12:16:56 GMT
 Subject: =?utf-8?b?bHVjaTog0LTQuNCw0LPQvdC+0YHRgtC40LrQsCBBbW5lemlhV0cg0LLQvdC40LfR?=
@@ -794,7 +794,7 @@ index 54601256..5610db4e 100644
  			}
  		}
 diff --git a/package/luci-proto-amneziawg/root/usr/share/rpcd/ucode/luci.amneziawg b/package/luci-proto-amneziawg/root/usr/share/rpcd/ucode/luci.amneziawg
-index 77342186..d4dc51d7 100644
+index 77342186..dfbe21e5 100644
 --- a/package/luci-proto-amneziawg/root/usr/share/rpcd/ucode/luci.amneziawg
 +++ b/package/luci-proto-amneziawg/root/usr/share/rpcd/ucode/luci.amneziawg
 @@ -66,6 +66,49 @@ const methods = {
@@ -825,7 +825,7 @@ index 77342186..d4dc51d7 100644
 +		call: function() {
 +			return {
 +				log: command('cat /tmp/pejir-awg-selftest.log 2>/dev/null'),
-+				running: length(command('pgrep -f pejir-awg-selftest 2>/dev/null')) > 0
++				running: length(command("pgrep -f '[p]ejir-awg-selftest' 2>/dev/null")) > 0
 +			};
 +		}
 +	},
