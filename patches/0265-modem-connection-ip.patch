@@ -1,0 +1,64 @@
+From e2ff266d02811114bc9ce07c68fa4a526697d37f Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Wed, 30 Dec 2026 15:54:37 GMT
+Subject: =?utf-8?b?bW9kZW06INCw0LTRgNC10YEgZGF0YS3RgdC+0LXQtNC40L3QtdC90LjRjyDQsiBK?=
+ =?utf-8?b?U09OICjRgdGC0YDQvtC60LAgwqvQn9C+0LTQutC70Y7Rh9C10L3QuNC1wrsg0L3Q?=
+ =?utf-8?b?sCDRgdGC0YDQsNC90LjRhtC1IMKr0JzQvtC00LXQvMK7KQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../modeminfo/root/usr/share/modeminfo/modeminfo  | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/package/modeminfo/root/usr/share/modeminfo/modeminfo b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+index 4f142353..f7292388 100755
+--- a/package/modeminfo/root/usr/share/modeminfo/modeminfo
++++ b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+@@ -18,6 +18,15 @@ get_vars(){
+ 
+ 
+ 
++# Адрес data-соединения: LTE-интерфейс network.lte, которому модем
++# выдаёт адрес по DHCP. Страница «Модем» показывает его в строке
++# «Подключение». Если интерфейса нет (модем не в сети) - "--".
++get_conn_ip(){
++	IP="$(ubus -S call network.interface.lte status 2>/dev/null |
++		jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)"
++	[ -n "$IP" ] || IP="--"
++}
++
+ function json_status() {
+ 	cat << EOF
+ 	{
+@@ -46,7 +55,8 @@ function json_status() {
+ 		"bwca": "$BWCA",
+ 		"iccid": "$ICCID",
+ 		"imsi": "$IMSI",
+-		"pci": "$PCI"
++		"pci": "$PCI",
++		"ip": "$IP"
+ EOF
+ }
+ 
+@@ -104,6 +114,7 @@ for s in $SECTIONS; do
+ 			qmi_device
+ 			get_device_info
+ 			get_data_in >/dev/null 2>&1
++			get_conn_ip
+ 			if_null
+ 			json_status
+ 		fi
+@@ -113,7 +124,7 @@ for s in $SECTIONS; do
+ 			echo "	},"
+ 		fi
+ 		# flush modem variables
+-		unset BWCA SCC SC BWDx BWPx BWCx BWDL LTE_CA \
++		unset BWCA SCC SC BWDx BWPx BWCx BWDL LTE_CA IP \
+         	        DEVICE COPS MODE CSQ_PER LAC CSQ_RSSI \
+                 	SINR RSRP IMEI REGST EARFCN CHIPTEMP FW \
+ 	                ICCID IMSI RSRQ DISTANCE
+-- 
+2.39.5
+

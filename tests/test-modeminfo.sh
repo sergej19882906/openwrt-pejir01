@@ -213,6 +213,32 @@ esac
 exit 0
 UCI
 
+	cat > "$T/bin/ubus" <<'UBUS'
+#!/bin/sh
+# Мок ubus: состояние LTE-интерфейса network.lte.
+cat "$MOCK_UBUS_JSON" 2>/dev/null
+exit 0
+UBUS
+
+	cat > "$T/bin/jsonfilter" <<'JF'
+#!/bin/sh
+# Мок jsonfilter: понимает только выражение
+# @["ipv4-address"][0].address - его использует сборщик.
+expr=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-e) expr="$2"; shift 2 ;;
+		*) shift ;;
+	esac
+done
+case "$expr" in
+	*ipv4-address*address*)
+		sed -n 's/.*"address": *"\([0-9.]*\)".*/\1/p' "$MOCK_UBUS_JSON" 2>/dev/null | head -1
+		;;
+esac
+exit 0
+JF
+
 	cat > "$T/bin/atinout" <<'ATINOUT'
 #!/bin/sh
 cat <<'EOF'
@@ -222,7 +248,7 @@ OK
 +CSQ: 16,99
 EOF
 ATINOUT
-	chmod +x "$T/bin/uci" "$T/bin/atinout"
+	chmod +x "$T/bin/uci" "$T/bin/atinout" "$T/bin/ubus" "$T/bin/jsonfilter"
 
 	cat > "$T/show.txt" <<EOF
 modeminfo.general=general
@@ -233,8 +259,12 @@ modeminfo.$1=modeminfo
 modeminfo.$1.device='$2'
 EOF
 
-	OUT=$(MOCK_UCI_SHOW="$T/show.txt" MOCK_DEVICE="$2" PATH="$T/bin:$PATH" \
-		bash "$T/usr/bin/modeminfo" 2>/dev/null)
+	cat > "$T/ubus.json" <<'UBUSJSON'
+{"interface":"lte","up":true,"ipv4-address":[{"address":"10.11.12.13","mask":24}]}
+UBUSJSON
+
+	OUT=$(MOCK_UCI_SHOW="$T/show.txt" MOCK_DEVICE="$2" MOCK_UBUS_JSON="$T/ubus.json" \
+		PATH="$T/bin:$PATH" bash "$T/usr/bin/modeminfo" 2>/dev/null)
 	rm -rf "$T"
 	printf '%s' "$OUT"
 }
@@ -257,6 +287,22 @@ if printf '%s' "$out_anon" | grep -q '"rssi"'; then
 	ok "modeminfo (анонимный раздел): данные модема получены"
 else
 	fail "modeminfo (анонимный раздел): нет данных модема: $out_anon"
+fi
+
+# --- 7) адрес data-соединения в JSON (строка «Подключение» на странице) ------
+# Поле ip показывает адрес LTE-интерфейса network.lte: модем выдаёт его
+# по DHCP. Без него строка «Подключение» на странице «Модем» всегда
+# показывала прочерк.
+if printf '%s' "$out_named" | grep -q '"ip": *"10.11.12.13"'; then
+	ok "modeminfo: в JSON есть адрес data-соединения (ip=10.11.12.13)"
+else
+	fail "modeminfo: в JSON нет адреса data-соединения (ip): $out_named"
+fi
+
+if grep -q 'network.interface.lte' "$PKG/root/usr/share/modeminfo/modeminfo" 2>/dev/null; then
+	ok "dispatcher: адрес берётся с интерфейса network.lte"
+else
+	fail "dispatcher: нет обращения к network.interface.lte - адрес не откуда взять"
 fi
 
 # --- dispatcher: ветка qmi_mode, отсутствие kill -9, timeout на atinout -------
