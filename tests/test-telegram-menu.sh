@@ -7,8 +7,8 @@
 #      бота больше не лежат на странице SMS.
 #   2. На странице SMS блока настроек бота больше нет, и упоминаний
 #      бота тоже (патч 0262): бот живёт на отдельной странице.
-#   3. Диагностика (perenio/diag) переехала из меню «Состояние» (Status)
-#      в меню «Модем» (admin/modem/diag).
+#   3. Диагностика (perenio/diag) лежит в меню «Система»
+#      (admin/system/perenio-diag) - патч 0266 перенёс её из «Модема».
 #   4. JSON файла меню валиден.
 #
 # На старом дереве тест падает: нет пункта admin/services/perenio-tg,
@@ -89,11 +89,17 @@ else
 	ok "обработчики настроек бота убраны со страницы SMS"
 fi
 
-# --- 3) диагностика в меню «Модем» -------------------------------------------
-if grep -q '"admin/modem/diag"' "$MENU"; then
-	ok "диагностика в меню «Модем» (admin/modem/diag)"
+# --- 3) диагностика в меню «Система» ------------------------------------------
+if grep -q '"admin/system/perenio-diag"' "$MENU"; then
+	ok "диагностика в меню «Система» (admin/system/perenio-diag)"
 else
-	fail "нет пункта admin/modem/diag в меню"
+	fail "нет пункта admin/system/perenio-diag в меню"
+fi
+
+if grep -q '"admin/modem/diag"' "$MENU"; then
+	fail "диагностика всё ещё в меню «Модем»"
+else
+	ok "в меню «Модем» диагностики больше нет"
 fi
 
 if grep -q '"admin/status/perenio-diag"' "$MENU"; then

@@ -132,7 +132,7 @@ else
 fi
 
 # --- 5) переводы ------------------------------------------------------------
-for msg in "PEJIR01 diagnostics" "Copy peer config" "Peer QR" "Self-test" "Restart tunnel" "Refresh"; do
+for msg in "Connection diagnostics" "Copy peer config" "Peer QR" "Self-test" "Restart tunnel" "Refresh"; do
 	if po_has "$RUPO" "$msg"; then
 		ok "ru: перевод есть - $msg"
 	else

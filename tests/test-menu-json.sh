@@ -95,6 +95,12 @@ for f, data in menus:
             if not path:
                 errs.append("%s: узел %s без action.path" % (rel, node))
                 continue
+            if val.get("pejir_hidden"):
+                # Явно скрытый узел: стоковая страница, которую мы убрали
+                # из меню (патч 0266, "Индикаторы" LuCI). Сам файл
+                # страницы лежит в фиде luci, а не в наших пакетах, поэтому
+                # проверять его наличие здесь не нужно.
+                continue
             registered.setdefault(path, node)
             found = glob.glob(os.path.join(
                 tree, "package/*/htdocs/luci-static/resources/view", path + ".js"))

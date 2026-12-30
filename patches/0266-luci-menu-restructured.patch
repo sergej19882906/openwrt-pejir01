@@ -1,0 +1,465 @@
+From 0af08ced436d58721365652dd796bad0103bde4a Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Wed, 30 Dec 2026 21:01:02 GMT
+Subject: =?utf-8?b?bHVjaTog0L/QtdGA0LXRgdGC0YDQvtC50LrQsCDQvNC10L3RjiAo0L/Rj9GC0Ywg?=
+ =?utf-8?b?0L/Rg9C90LrRgtC+0LIg0LIgwqvQodC40YHRgtC10LzRg8K7LCBNdWx0aS1XQU4g?=
+ =?utf-8?b?0LggQW1uZXppYVdHINCyIMKr0KHQtdGC0YzCuywg0YHRgtC+0LrQvtCy0YvQtSDC?=
+ =?utf-8?b?q9CY0L3QtNC40LrQsNGC0L7RgNGLwrsg0YPQsdGA0LDQvdGLKQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ package/luci-app-perenio/Makefile             |  4 ++
+ .../resources/battery-indicator.js            |  2 +-
+ .../po/be/luci-app-perenio.po                 | 50 ++++++++--------
+ .../po/ru/luci-app-perenio.po                 | 38 +++++++-----
+ .../share/luci/menu.d/luci-app-perenio.json   | 58 +++++++++----------
+ .../usr/share/luci/menu.d/zz-pejir-menu.json  | 16 +++++
+ package/luci-i18n-pejir-be/po/be/status.po    |  4 +-
+ .../resources/view/amneziawg/status.js        |  2 +-
+ package/luci-proto-amneziawg/po/ru/status.po  |  4 +-
+ .../luci/menu.d/luci-proto-amneziawg.json     |  2 +-
+ .../luci-static/resources/view/perenio/ota.js |  2 +-
+ package/pejir-ota/po/be/luci-app-pejir-ota.po | 10 +---
+ package/pejir-ota/po/ru/luci-app-pejir-ota.po |  9 +--
+ .../share/luci/menu.d/luci-app-pejir-ota.json |  2 +-
+ 14 files changed, 108 insertions(+), 95 deletions(-)
+ create mode 100644 package/luci-app-perenio/root/usr/share/luci/menu.d/zz-pejir-menu.json
+
+diff --git a/package/luci-app-perenio/Makefile b/package/luci-app-perenio/Makefile
+index b09701af..39db8edb 100644
+--- a/package/luci-app-perenio/Makefile
++++ b/package/luci-app-perenio/Makefile
+@@ -79,6 +79,10 @@ define Package/luci-app-perenio/install
+ 	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d
+ 	$(INSTALL_DATA) ./root/usr/share/luci/menu.d/luci-app-perenio.json \
+ 		$(1)/usr/share/luci/menu.d/luci-app-perenio.json
++	# Перекрытие стокового пункта «Индикаторы»: имя файла сортируется
++	# после luci-mod-system.json, поэтому LuCI берёт этот узел последним.
++	$(INSTALL_DATA) ./root/usr/share/luci/menu.d/zz-pejir-menu.json \
++		$(1)/usr/share/luci/menu.d/zz-pejir-menu.json
+ 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
+ 	$(INSTALL_DATA) ./root/usr/share/rpcd/acl.d/luci-app-perenio.json \
+ 		$(1)/usr/share/rpcd/acl.d/luci-app-perenio.json
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/battery-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/battery-indicator.js
+index 0fd8fc04..cb9d4d0f 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/battery-indicator.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/battery-indicator.js
+@@ -21,7 +21,7 @@
+  * perenio-battery (тот же, что использует страница батареи).
+  */
+ 
+-var BATTERY_LINK = 'admin/status/perenio-battery';
++var BATTERY_LINK = 'admin/system/perenio-battery';
+ 
+ /* Файл состояния батареи. Его пишет демон pejir-signal (раз в минуту).
+  * Раньше браузер сам запускал "/usr/bin/mcu getsys" - на каждый опрос
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index 5ea75586..bbdc9a9d 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -603,9 +603,6 @@ msgstr "Залітая прашыўка NCP"
+ msgid "HOMEd service"
+ msgstr "Служба HOMEd"
+ 
+-msgid "Actions"
+-msgstr "Дзеянні"
+-
+ msgid "Check the module"
+ msgstr "Праверыць модуль"
+ 
+@@ -1003,30 +1000,15 @@ msgid "Unread messages"
+ msgstr "Непрачытаныя паведамленні"
+ 
+ 
+-# Назвы пунктаў меню ў раздзеле "Статус".
+-msgid "Battery and power (Perenio)"
+-msgstr "Батарея (Perenio)"
+-
+-msgid "SMS (Perenio)"
+-msgstr "SMS (Perenio)"
+-
+-msgid "Factory data (Perenio)"
+-msgstr "Заводскія даныя (Perenio)"
++# Назвы пунктаў меню (раздзелы «Сістэма», «Сетка», «Паслугі»).
++msgid "Battery"
++msgstr "Батарэя"
+ 
+-msgid "USB, LTE and battery diagnostics (Perenio)"
+-msgstr "Дыягнастыка USB, LTE і батарэі (Perenio)"
++msgid "Hardware diagnostics"
++msgstr "Дыягнастыка абсталявання"
+ 
+-msgid "LED indicators (Perenio)"
+-msgstr "Светвая індыкацыя (Perenio)"
+-
+-msgid "Zigbee module (PEJIR01)"
+-msgstr "Модуль Zigbee (PEJIR01)"
+-
+-msgid "LTE settings (PEJIR01)"
+-msgstr "Налады LTE (PEJIR01)"
+-
+-msgid "Multi-WAN: WAN and LTE (PEJIR01)"
+-msgstr "Multi-WAN: WAN і LTE (PEJIR01)"
++msgid "LED indication"
++msgstr "Індыкацыя"
+ 
+ 
+ msgid "Terminal (PEJIR01)"
+@@ -1310,5 +1292,19 @@ msgstr "Назад да чатаў"
+ msgid "Modem device"
+ msgstr "Модэм"
+ 
+-msgid "Telegram bot (PEJIR01)"
+-msgstr "Telegram-бот (PEJIR01)"
+\ No newline at end of file
++msgid "Telegram bot"
++msgstr "Telegram-бот"
++
++
++# Назва пункта меню (патч 0266).
++msgid "Factory data"
++msgstr "Заводскія даныя"
++
++msgid "Zigbee module"
++msgstr "Модуль Zigbee"
++
++msgid "Web terminal"
++msgstr "Вэб-тэрмінал"
++
++msgid "Multi-WAN"
++msgstr "Multi-WAN"
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 1d87b532..2f6257f0 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -693,30 +693,24 @@ msgstr "Сменить язык"
+ msgid "Unread messages"
+ msgstr "Непрочитанные сообщения"
+ 
+-# Названия пунктов меню в разделе "Статус".
++# Названия пунктов меню (разделы «Система», «Сеть», «Службы»).
+ # В JSON меню title задан по-английски (это msgid), поэтому перевод
+ # берётся из каталога, как и остальные строки интерфейса.
+-msgid "Battery and power (Perenio)"
+-msgstr "Батарея (Perenio)"
+-
+-msgid "SMS (Perenio)"
+-msgstr "SMS (Perenio)"
++msgid "Battery"
++msgstr "Батарея"
+ 
+ msgid "Factory data (Perenio)"
+ msgstr "Заводские данные (Perenio)"
+ 
+-msgid "USB, LTE and battery diagnostics (Perenio)"
+-msgstr "Диагностика USB, LTE и батареи (Perenio)"
++msgid "Hardware diagnostics"
++msgstr "Диагностика оборудования"
+ 
+-msgid "LED indicators (Perenio)"
+-msgstr "Световая индикация (Perenio)"
++msgid "LED indication"
++msgstr "Индикация"
+ 
+ msgid "Zigbee module (PEJIR01)"
+ msgstr "Zigbee-модуль (PEJIR01)"
+ 
+-msgid "LTE settings (PEJIR01)"
+-msgstr "Настройки LTE (PEJIR01)"
+-
+ msgid "Multi-WAN: WAN and LTE (PEJIR01)"
+ msgstr "Multi-WAN: WAN и LTE (PEJIR01)"
+ 
+@@ -1002,5 +996,19 @@ msgstr "Назад к чатам"
+ msgid "Modem device"
+ msgstr "Модем"
+ 
+-msgid "Telegram bot (PEJIR01)"
+-msgstr "Telegram-бот (PEJIR01)"
+\ No newline at end of file
++msgid "Telegram bot"
++msgstr "Telegram-бот"
++
++
++# Назва пункта меню (патч 0266).
++msgid "Factory data"
++msgstr "Заводские данные"
++
++msgid "Zigbee module"
++msgstr "Zigbee-модуль"
++
++msgid "Web terminal"
++msgstr "Веб-терминал"
++
++msgid "Multi-WAN"
++msgstr "Multi-WAN"
+diff --git a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+index 1ebd7010..37573239 100644
+--- a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+@@ -21,7 +21,7 @@
+ 		}
+ 	},
+ 	"admin/services/perenio-tg": {
+-		"title": "Telegram bot (PEJIR01)",
++		"title": "Telegram bot",
+ 		"order": 10,
+ 		"action": {
+ 			"type": "view",
+@@ -33,9 +33,9 @@
+ 			]
+ 		}
+ 	},
+-	"admin/status/perenio-battery": {
+-		"title": "Battery and power (Perenio)",
+-		"order": 65,
++	"admin/system/perenio-battery": {
++		"title": "Battery",
++		"order": 52,
+ 		"action": {
+ 			"type": "view",
+ 			"path": "perenio/battery"
+@@ -46,9 +46,9 @@
+ 			}
+ 		}
+ 	},
+-	"admin/status/perenio-idata": {
+-		"title": "Factory data (Perenio)",
+-		"order": 67,
++	"admin/system/perenio-idata": {
++		"title": "Factory data",
++		"order": 53,
+ 		"action": {
+ 			"type": "view",
+ 			"path": "perenio/idata"
+@@ -59,17 +59,9 @@
+ 			}
+ 		}
+ 	},
+-	"admin/modem/diag": {
+-		"title": "USB, LTE and battery diagnostics (Perenio)",
+-		"order": 20,
+-		"action": {
+-			"type": "view",
+-			"path": "perenio/diag"
+-		}
+-	},
+-	"admin/status/perenio-led": {
+-		"title": "LED indicators (Perenio)",
+-		"order": 69,
++	"admin/system/perenio-led": {
++		"title": "LED indication",
++		"order": 54,
+ 		"action": {
+ 			"type": "view",
+ 			"path": "perenio/led"
+@@ -80,9 +72,9 @@
+ 			}
+ 		}
+ 	},
+-	"admin/status/perenio-zigbee": {
+-		"title": "Zigbee module (PEJIR01)",
+-		"order": 70,
++	"admin/system/perenio-zigbee": {
++		"title": "Zigbee module",
++		"order": 55,
+ 		"action": {
+ 			"type": "view",
+ 			"path": "perenio/zigbee"
+@@ -96,12 +88,12 @@
+ 			]
+ 		}
+ 	},
+-	"admin/status/perenio-mwan": {
+-		"title": "Multi-WAN: WAN and LTE (PEJIR01)",
+-		"order": 72,
++	"admin/system/perenio-term": {
++		"title": "Web terminal",
++		"order": 56,
+ 		"action": {
+ 			"type": "view",
+-			"path": "perenio/mwan"
++			"path": "perenio/term"
+ 		},
+ 		"depends": {
+ 			"acl": [
+@@ -109,12 +101,20 @@
+ 			]
+ 		}
+ 	},
+-	"admin/status/perenio-term": {
+-		"title": "Terminal (PEJIR01)",
+-		"order": 73,
++	"admin/system/perenio-diag": {
++		"title": "Hardware diagnostics",
++		"order": 57,
+ 		"action": {
+ 			"type": "view",
+-			"path": "perenio/term"
++			"path": "perenio/diag"
++		}
++	},
++	"admin/network/perenio-mwan": {
++		"title": "Multi-WAN",
++		"order": 46,
++		"action": {
++			"type": "view",
++			"path": "perenio/mwan"
+ 		},
+ 		"depends": {
+ 			"acl": [
+diff --git a/package/luci-app-perenio/root/usr/share/luci/menu.d/zz-pejir-menu.json b/package/luci-app-perenio/root/usr/share/luci/menu.d/zz-pejir-menu.json
+new file mode 100644
+index 00000000..ae52c201
+--- /dev/null
++++ b/package/luci-app-perenio/root/usr/share/luci/menu.d/zz-pejir-menu.json
+@@ -0,0 +1,16 @@
++{
++	"admin/system/leds": {
++		"title": "LED Configuration",
++		"order": 60,
++		"action": {
++			"type": "view",
++			"path": "system/leds"
++		},
++		"depends": {
++			"fs": {
++				"/sys/class/leds-pejir-removed": "directory"
++			}
++		},
++		"pejir_hidden": true
++	}
++}
+diff --git a/package/luci-i18n-pejir-be/po/be/status.po b/package/luci-i18n-pejir-be/po/be/status.po
+index 949cbc47..1b8df3c3 100644
+--- a/package/luci-i18n-pejir-be/po/be/status.po
++++ b/package/luci-i18n-pejir-be/po/be/status.po
+@@ -148,8 +148,8 @@ msgid "The page will retry automatically."
+ msgstr "Старонка аўтаматычна паўторыць спробу."
+ 
+ 
+-msgid "PEJIR01 diagnostics"
+-msgstr "Дыагнастыка PEJIR01"
++msgid "Connection diagnostics"
++msgstr "Дыягностыка злучэння"
+ 
+ msgid "The live part: default route, firewall zone, tunnel watchdog and interface parameters."
+ msgstr "Жывая частка: маршрут па змаўчанні, зона брандмаўэра, сторож тунэлю і параметры інтэрфейса."
+diff --git a/package/luci-proto-amneziawg/htdocs/luci-static/resources/view/amneziawg/status.js b/package/luci-proto-amneziawg/htdocs/luci-static/resources/view/amneziawg/status.js
+index bdebe546..db641d2b 100644
+--- a/package/luci-proto-amneziawg/htdocs/luci-static/resources/view/amneziawg/status.js
++++ b/package/luci-proto-amneziawg/htdocs/luci-static/resources/view/amneziawg/status.js
+@@ -686,7 +686,7 @@ function renderPejirBlock() {
+ 		rows.push(pejirRow(_('Endpoint for clients'), _('no public address found'), 'warn'));
+ 
+ 	var block = E('section', { 'class': 'awg-pejir', 'id': 'awg-pejir' }, [
+-		E('h4', [ _('PEJIR01 diagnostics') ]),
++		E('h4', [ _('Connection diagnostics') ]),
+ 		E('p', { 'class': 'awg-pejir-sub' }, [ _('The live part: default route, firewall zone, tunnel watchdog and interface parameters.') ])
+ 	].concat(rows));
+ 
+diff --git a/package/luci-proto-amneziawg/po/ru/status.po b/package/luci-proto-amneziawg/po/ru/status.po
+index 3d78dac0..d1cb4c06 100644
+--- a/package/luci-proto-amneziawg/po/ru/status.po
++++ b/package/luci-proto-amneziawg/po/ru/status.po
+@@ -152,8 +152,8 @@ msgstr "Не удалось загрузить состояние AmneziaWG."
+ msgid "The page will retry automatically."
+ msgstr "Страница автоматически повторит попытку."
+ 
+-msgid "PEJIR01 diagnostics"
+-msgstr "Диагностика PEJIR01"
++msgid "Connection diagnostics"
++msgstr "Диагностика соединения"
+ 
+ msgid "The live part: default route, firewall zone, tunnel watchdog and interface parameters."
+ msgstr "Живая часть: маршрут по умолчанию, зона брандмауэра, сторож туннеля и параметры интерфейса."
+diff --git a/package/luci-proto-amneziawg/root/usr/share/luci/menu.d/luci-proto-amneziawg.json b/package/luci-proto-amneziawg/root/usr/share/luci/menu.d/luci-proto-amneziawg.json
+index 87787e7c..a645de9f 100644
+--- a/package/luci-proto-amneziawg/root/usr/share/luci/menu.d/luci-proto-amneziawg.json
++++ b/package/luci-proto-amneziawg/root/usr/share/luci/menu.d/luci-proto-amneziawg.json
+@@ -1,5 +1,5 @@
+ {
+-	"admin/status/amneziawg": {
++	"admin/network/amneziawg": {
+ 		"title": "AmneziaWG",
+ 		"order": 92,
+ 		"action": {
+diff --git a/package/pejir-ota/htdocs/luci-static/resources/view/perenio/ota.js b/package/pejir-ota/htdocs/luci-static/resources/view/perenio/ota.js
+index c9564640..527f5d23 100644
+--- a/package/pejir-ota/htdocs/luci-static/resources/view/perenio/ota.js
++++ b/package/pejir-ota/htdocs/luci-static/resources/view/perenio/ota.js
+@@ -325,7 +325,7 @@ return view.extend({
+ 		btnInstall.disabled = (d.available != 'yes');
+ 
+ 		return E('div', { 'class': 'cbi-section' }, [
+-			E('h2', {}, _('Firmware update (PEJIR01)')),
++			E('h2', {}, _('OTA update')),
+ 			E('div', { 'class': 'cbi-section' }, [
+ 				E('table', { 'class': 'table' }, [
+ 					E('tr', { 'class': 'tr' }, [
+diff --git a/package/pejir-ota/po/be/luci-app-pejir-ota.po b/package/pejir-ota/po/be/luci-app-pejir-ota.po
+index 8b0e0855..9caf0024 100644
+--- a/package/pejir-ota/po/be/luci-app-pejir-ota.po
++++ b/package/pejir-ota/po/be/luci-app-pejir-ota.po
+@@ -9,8 +9,8 @@ msgstr ""
+ "Language: be\n"
+ "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+ 
+-msgid "Firmware update (PEJIR01)"
+-msgstr "Абнаўленне прашыўкі (PEJIR01)"
++msgid "OTA update"
++msgstr "OTA-абнаўленні"
+ 
+ msgid "Installed version"
+ msgstr "Устаноўленая версія"
+@@ -128,9 +128,3 @@ msgstr "Загружаны файл не з'яўляецца рэзервова
+ 
+ msgid "Could not restore the settings"
+ msgstr "Не ўдалося аднавіць наладкі"
+-
+-
+-# Назва пункта меню старонкі абнаўлення прашыўкі.
+-msgid "Firmware update (PEJIR01)"
+-msgstr "Абнаўленне прашыўкі (PEJIR01)"
+-
+diff --git a/package/pejir-ota/po/ru/luci-app-pejir-ota.po b/package/pejir-ota/po/ru/luci-app-pejir-ota.po
+index 78a38f1a..c0b6f360 100644
+--- a/package/pejir-ota/po/ru/luci-app-pejir-ota.po
++++ b/package/pejir-ota/po/ru/luci-app-pejir-ota.po
+@@ -10,8 +10,8 @@ msgstr ""
+ "Language: ru\n"
+ "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+ 
+-msgid "Firmware update (PEJIR01)"
+-msgstr "Обновление прошивки (PEJIR01)"
++msgid "OTA update"
++msgstr "OTA-обновления"
+ 
+ msgid "Installed version"
+ msgstr "Установленная версия"
+@@ -122,8 +122,3 @@ msgstr "Загруженный файл не является резервной
+ 
+ msgid "Could not restore the settings"
+ msgstr "Не удалось восстановить настройки"
+-
+-# Название пункта меню страницы обновления прошивки.
+-msgid "Firmware update (PEJIR01)"
+-msgstr "Обновление прошивки (PEJIR01)"
+-
+diff --git a/package/pejir-ota/root/usr/share/luci/menu.d/luci-app-pejir-ota.json b/package/pejir-ota/root/usr/share/luci/menu.d/luci-app-pejir-ota.json
+index a1da942e..73c5cf75 100644
+--- a/package/pejir-ota/root/usr/share/luci/menu.d/luci-app-pejir-ota.json
++++ b/package/pejir-ota/root/usr/share/luci/menu.d/luci-app-pejir-ota.json
+@@ -1,6 +1,6 @@
+ {
+ 	"admin/system/pejir-ota": {
+-		"title": "Firmware update (PEJIR01)",
++		"title": "OTA update",
+ 		"order": 80,
+ 		"action": { "type": "view", "path": "perenio/ota" },
+ 		"depends": { "fs": { "/usr/bin/pejir-ota": "executable" } }
+-- 
+2.39.5
+
