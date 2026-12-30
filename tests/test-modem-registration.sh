@@ -102,7 +102,9 @@ EOF
 		fail "из '+CREG: 1' получено '$got' (ожидалось 1)"
 	fi
 
-	if printf '%s' "$FUNC" | grep -q "print \$2; exit"; then
+	# Комментарии с примером прежнего разбора не считаем: в файле есть
+	# пояснение, как выглядел старый awk.
+	if printf '%s' "$FUNC" | grep -v '^[[:space:]]*#' | grep -q 'print \$2; exit'; then
 		fail "в get_reg_data остался разбор по запятой (print \$2) - это LAC, а не состояние"
 	else
 		ok "старый разбор по запятой убран"
