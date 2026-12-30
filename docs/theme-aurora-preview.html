@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurora theme preview — LuCI</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='2' y='2' width='44' height='44' rx='12' fill='%236366f1'/%3E%3Cpath d='M24 12 L36 36 H30.5 L24 22.5 L17.5 36 H12 Z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/*
+ * luci-theme-aurora — современная тема LuCI со светлым и тёмным режимом.
+ *
+ * Палитра задаётся CSS-переменными: светлая — в :root, тёмная — в
+ * html[data-theme="dark"]. Режим "auto" (по умолчанию) следует за
+ * prefers-color-scheme системы. Переключатель в шапке меняет атрибут
+ * data-theme на <html> и сохраняет выбор в localStorage.
+ */
+
+:root {
+	--aurora-accent: #6366f1;
+	--aurora-accent-hover: #4f46e5;
+	--aurora-accent-soft: rgba(99, 102, 241, 0.12);
+	--aurora-on-accent: #ffffff;
+
+	--bg-body: #f1f5f9;
+	--bg-sidebar: #ffffff;
+	--bg-header: #ffffff;
+	--bg-card: #ffffff;
+	--bg-input: #ffffff;
+	--bg-hover: #f1f5f9;
+	--bg-active: var(--aurora-accent-soft);
+	--bg-inset: #e2e8f0;
+
+	--text-primary: #0f172a;
+	--text-secondary: #475569;
+	--text-muted: #94a3b8;
+	--text-on-accent: var(--aurora-on-accent);
+
+	--border: #e2e8f0;
+	--border-strong: #cbd5e1;
+	--shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 8px 24px rgba(15, 23, 42, 0.06);
+	--focus-ring: 0 0 0 3px rgba(99, 102, 241, 0.35);
+
+	--danger: #dc2626;
+	--warning: #d97706;
+	--success: #059669;
+	--info: #0284c7;
+
+	--radius: 12px;
+	--radius-sm: 8px;
+	--header-h: 56px;
+	--sidebar-w: 240px;
+
+	color-scheme: light;
+}
+
+html[data-theme="dark"] {
+	--aurora-accent: #818cf8;
+	--aurora-accent-hover: #a5b4fc;
+	--aurora-accent-soft: rgba(129, 140, 248, 0.16);
+	--aurora-on-accent: #0f172a;
+
+	--bg-body: #0b1120;
+	--bg-sidebar: #111a2e;
+	--bg-header: #111a2e;
+	--bg-card: #16213a;
+	--bg-input: #0f1830;
+	--bg-hover: #1c2a47;
+	--bg-active: var(--aurora-accent-soft);
+	--bg-inset: #1e293b;
+
+	--text-primary: #e2e8f0;
+	--text-secondary: #94a3b8;
+	--text-muted: #64748b;
+
+	--border: #243352;
+	--border-strong: #334473;
+	--shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+	--focus-ring: 0 0 0 3px rgba(129, 140, 248, 0.4);
+
+	--danger: #f87171;
+	--warning: #fbbf24;
+	--success: #34d399;
+	--info: #38bdf8;
+
+	color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+	html[data-theme="auto"] {
+		--aurora-accent: #818cf8;
+		--aurora-accent-hover: #a5b4fc;
+		--aurora-accent-soft: rgba(129, 140, 248, 0.16);
+		--aurora-on-accent: #0f172a;
+
+		--bg-body: #0b1120;
+		--bg-sidebar: #111a2e;
+		--bg-header: #111a2e;
+		--bg-card: #16213a;
+		--bg-input: #0f1830;
+		--bg-hover: #1c2a47;
+		--bg-active: var(--aurora-accent-soft);
+		--bg-inset: #1e293b;
+
+		--text-primary: #e2e8f0;
+		--text-secondary: #94a3b8;
+		--text-muted: #64748b;
+
+		--border: #243352;
+		--border-strong: #334473;
+		--shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+		--focus-ring: 0 0 0 3px rgba(129, 140, 248, 0.4);
+
+		--danger: #f87171;
+		--warning: #fbbf24;
+		--success: #34d399;
+		--info: #38bdf8;
+
+		color-scheme: dark;
+	}
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html, body {
+	margin: 0;
+	padding: 0;
+	min-height: 100%;
+}
+
+body {
+	background: var(--bg-body);
+	color: var(--text-primary);
+	font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+	font-size: 14px;
+	line-height: 1.5;
+	transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+a {
+	color: var(--aurora-accent);
+	text-decoration: none;
+}
+
+a:hover {
+	text-decoration: underline;
+}
+
+h1, h2, h3, h4 {
+	font-weight: 600;
+	color: var(--text-primary);
+}
+
+code, pre {
+	font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+	font-size: 0.92em;
+	background: var(--bg-inset);
+	border-radius: var(--radius-sm);
+}
+
+pre {
+	padding: 12px;
+	overflow-x: auto;
+}
+
+/* --- Раскладка: сайдбар + контент ------------------------------------- */
+
+.main {
+	display: flex;
+	min-height: 100vh;
+}
+
+.main-left {
+	position: fixed;
+	inset: 0 auto 0 0;
+	width: var(--sidebar-w);
+	background: var(--bg-sidebar);
+	border-right: 1px solid var(--border);
+	display: flex;
+	flex-direction: column;
+	z-index: 30;
+	transition: transform 0.25s ease;
+}
+
+.main-right {
+	flex: 1;
+	margin-left: var(--sidebar-w);
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+header.topbar {
+	position: sticky;
+	top: 0;
+	z-index: 20;
+	height: var(--header-h);
+	background: var(--bg-header);
+	border-bottom: 1px solid var(--border);
+	display: flex;
+	align-items: center;
+}
+
+header.topbar .container {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	padding: 0 20px;
+}
+
+.brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	font-weight: 700;
+	font-size: 16px;
+	color: var(--text-primary);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.brand:hover {
+	text-decoration: none;
+}
+
+.brand img {
+	width: 26px;
+	height: 26px;
+}
+
+.header-actions {
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+#indicators {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+#indicators .ifacebadge,
+#indicators .badge {
+	font-size: 12px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: var(--bg-inset);
+	color: var(--text-secondary);
+}
+
+main#maincontent {
+	flex: 1;
+	padding: 24px 0 48px;
+}
+
+main#maincontent > .container {
+	max-width: 1100px;
+	margin: 0 auto;
+	padding: 0 20px;
+}
+
+.darkMask {
+	position: fixed;
+	inset: 0;
+	background: rgba(15, 23, 42, 0.45);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.25s ease;
+	z-index: 25;
+}
+
+.darkMask.active {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.skip-link {
+	position: absolute;
+	left: -9999px;
+	top: 0;
+	background: var(--aurora-accent);
+	color: var(--aurora-on-accent);
+	padding: 8px 14px;
+	border-radius: 0 0 var(--radius-sm) 0;
+	z-index: 100;
+}
+
+.skip-link:focus {
+	left: 0;
+}
+
+button.showSide {
+	display: none;
+	width: 36px;
+	height: 36px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--bg-card);
+	cursor: pointer;
+	position: relative;
+}
+
+button.showSide::before,
+button.showSide::after {
+	content: "";
+	position: absolute;
+	left: 9px;
+	right: 9px;
+	height: 2px;
+	background: var(--text-primary);
+	border-radius: 2px;
+}
+
+button.showSide::before { top: 12px; }
+button.showSide::after { top: 21px; }
+
+/* --- Переключатель темы ------------------------------------------------ */
+
+#aurora-theme-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--bg-card);
+	color: var(--text-primary);
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+#aurora-theme-toggle:hover {
+	background: var(--bg-hover);
+}
+
+#aurora-theme-toggle:focus-visible {
+	outline: none;
+	box-shadow: var(--focus-ring);
+}
+
+#aurora-theme-toggle svg {
+	width: 18px;
+	height: 18px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+#aurora-theme-toggle .icon-sun,
+html[data-theme="dark"] #aurora-theme-toggle .icon-moon,
+html[data-theme="light"] #aurora-theme-toggle .icon-auto {
+	display: none;
+}
+
+html[data-theme="dark"] #aurora-theme-toggle .icon-sun,
+html[data-theme="light"] #aurora-theme-toggle .icon-moon,
+html[data-theme="auto"] #aurora-theme-toggle .icon-auto {
+	display: block;
+}
+
+/* --- Меню -------------------------------------------------------------- */
+
+.sidenav-header {
+	display: flex;
+	align-items: center;
+	padding: 14px 18px;
+	border-bottom: 1px solid var(--border);
+}
+
+#mainmenu .nav {
+	list-style: none;
+	margin: 0;
+	padding: 10px;
+	overflow-y: auto;
+	flex: 1;
+}
+
+#mainmenu .nav li {
+	margin: 2px 0;
+}
+
+#mainmenu .nav a {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 12px;
+	border-radius: var(--radius-sm);
+	color: var(--text-secondary);
+	font-weight: 500;
+}
+
+#mainmenu .nav a:hover {
+	background: var(--bg-hover);
+	color: var(--text-primary);
+	text-decoration: none;
+}
+
+#mainmenu .nav > li.active > a,
+#mainmenu .nav li.active > a {
+	background: var(--bg-active);
+	color: var(--aurora-accent);
+}
+
+#mainmenu .nav .menu-icon {
+	width: 18px;
+	height: 18px;
+	flex: none;
+	background: currentColor;
+	mask-size: contain;
+	mask-repeat: no-repeat;
+	mask-position: center;
+	-webkit-mask-size: contain;
+	-webkit-mask-repeat: no-repeat;
+	-webkit-mask-position: center;
+}
+
+#mainmenu .nav .slide-menu,
+#mainmenu .nav ul {
+	list-style: none;
+	margin: 2px 0 2px 12px;
+	padding: 0 0 0 10px;
+	border-left: 1px solid var(--border);
+	display: none;
+}
+
+#mainmenu .nav li.active > ul,
+#mainmenu .nav ul.active {
+	display: block;
+}
+
+#mainmenu .nav .slide-menu li a {
+	padding: 6px 10px;
+	font-weight: 400;
+	font-size: 13px;
+}
+
+/* --- Хлебные крошки и табы --------------------------------------------- */
+
+.breadcrumb,
+ul#modemenu {
+	list-style: none;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	font-size: 13px;
+	color: var(--text-muted);
+}
+
+.breadcrumb li + li::before,
+ul#modemenu li + li::before {
+	content: "/";
+	margin-right: 6px;
+	color: var(--text-muted);
+}
+
+#tabmenu {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin: 0 0 18px;
+	border-bottom: 1px solid var(--border);
+}
+
+#tabmenu .tabmenu-item,
+#tabmenu a {
+	padding: 8px 14px;
+	border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+	color: var(--text-secondary);
+	border-bottom: 2px solid transparent;
+}
+
+#tabmenu .tabmenu-item.active,
+#tabmenu a.active,
+#tabmenu .tabmenu-item:hover,
+#tabmenu a:hover {
+	color: var(--aurora-accent);
+	border-bottom-color: var(--aurora-accent);
+	text-decoration: none;
+}
+
+/* --- Карточки и панели -------------------------------------------------- */
+
+.cbi-section,
+.cbi-map,
+.alert-message {
+	background: var(--bg-card);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+	padding: 18px 20px;
+	margin-bottom: 18px;
+}
+
+.cbi-map > h2, .cbi-map > h3,
+.cbi-section > h2, .cbi-section > h3,
+.cbi-section > legend {
+	font-size: 16px;
+	margin: 0 0 12px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--border);
+}
+
+.cbi-section-descr,
+.cbi-map-descr {
+	color: var(--text-secondary);
+	font-size: 13px;
+	margin-bottom: 14px;
+}
+
+/* --- Таблицы ------------------------------------------------------------ */
+
+.table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+}
+
+.table .tr {
+	display: table-row;
+	border-bottom: 1px solid var(--border);
+}
+
+.table .tr:last-child {
+	border-bottom: none;
+}
+
+.table .th,
+.table .td {
+	display: table-cell;
+	padding: 9px 12px;
+	vertical-align: middle;
+	text-align: left;
+}
+
+.table .th {
+	color: var(--text-muted);
+	font-weight: 600;
+	font-size: 12px;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.table .tr:hover {
+	background: var(--bg-hover);
+}
+
+/* --- Формы -------------------------------------------------------------- */
+
+.cbi-value {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 14px;
+}
+
+.cbi-value-title,
+.cbi-value label {
+	flex: 0 0 220px;
+	font-weight: 500;
+	color: var(--text-primary);
+}
+
+.cbi-value-field {
+	flex: 1;
+	min-width: 200px;
+}
+
+.cbi-value-description {
+	width: 100%;
+	color: var(--text-muted);
+	font-size: 12px;
+}
+
+input[type="text"], input[type="password"], input[type="number"],
+input[type="search"], input[type="email"], input[type="url"],
+select, textarea,
+.cbi-input-text, .cbi-input-password, .cbi-input-select, .cbi-input-textarea {
+	width: 100%;
+	max-width: 420px;
+	padding: 8px 12px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	background: var(--bg-input);
+	color: var(--text-primary);
+	font-size: 14px;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+textarea {
+	max-width: none;
+	min-height: 110px;
+}
+
+input:focus, select:focus, textarea:focus,
+.cbi-input-text:focus, .cbi-input-password:focus, .cbi-input-select:focus {
+	outline: none;
+	border-color: var(--aurora-accent);
+	box-shadow: var(--focus-ring);
+}
+
+.cbi-input-user, .cbi-input-password {
+	max-width: none;
+}
+
+input[type="checkbox"], input[type="radio"] {
+	accent-color: var(--aurora-accent);
+	width: 16px;
+	height: 16px;
+}
+
+/* --- Кнопки ------------------------------------------------------------- */
+
+.btn, .cbi-button,
+input[type="submit"], input[type="button"], input[type="reset"] {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 8px 16px;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--border-strong);
+	background: var(--bg-card);
+	color: var(--text-primary);
+	font-size: 13px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn:hover, .cbi-button:hover,
+input[type="submit"]:hover, input[type="button"]:hover {
+	background: var(--bg-hover);
+	text-decoration: none;
+}
+
+.btn:focus-visible, .cbi-button:focus-visible,
+input[type="submit"]:focus-visible, input[type="button"]:focus-visible {
+	outline: none;
+	box-shadow: var(--focus-ring);
+}
+
+.cbi-button-apply,
+.cbi-button-save,
+.cbi-button-positive,
+.btn.primary {
+	background: var(--aurora-accent);
+	border-color: var(--aurora-accent);
+	color: var(--aurora-on-accent);
+}
+
+.cbi-button-apply:hover, .cbi-button-save:hover, .cbi-button-positive:hover {
+	background: var(--aurora-accent-hover);
+	border-color: var(--aurora-accent-hover);
+}
+
+.cbi-button-negative, .cbi-button-remove, .cbi-button-reset {
+	color: var(--danger);
+	border-color: var(--danger);
+	background: transparent;
+}
+
+.cbi-button-negative:hover, .cbi-button-remove:hover {
+	background: var(--danger);
+	color: #fff;
+}
+
+.cbi-button:disabled, .btn:disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
+/* --- Уведомления -------------------------------------------------------- */
+
+.alert-message {
+	border-left: 4px solid var(--info);
+}
+
+.alert-message.error {
+	border-left-color: var(--danger);
+}
+
+.alert-message.warning {
+	border-left-color: var(--warning);
+}
+
+.alert-message.success {
+	border-left-color: var(--success);
+}
+
+.errorbox {
+	background: var(--danger);
+	color: #fff;
+	padding: 10px 14px;
+	border-radius: var(--radius-sm);
+	margin-bottom: 12px;
+}
+
+/* --- Страница входа ------------------------------------------------------ */
+
+body.login-page-body,
+.login-page {
+	min-height: 100vh;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background:
+		radial-gradient(1000px 500px at 80% -10%, var(--aurora-accent-soft), transparent),
+		linear-gradient(160deg, var(--bg-body), var(--bg-inset));
+}
+
+.login-container {
+	width: 100%;
+	max-width: 380px;
+	padding: 20px;
+}
+
+.login-form {
+	background: var(--bg-card);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+	padding: 28px;
+}
+
+.login-form .brand {
+	justify-content: center;
+	width: 100%;
+	font-size: 18px;
+	margin-bottom: 20px;
+}
+
+.login-form .input-container {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-bottom: 16px;
+}
+
+.login-form .input-group {
+	position: relative;
+}
+
+.login-form input {
+	max-width: none;
+}
+
+.login-form .cbi-button-apply {
+	width: 100%;
+	padding: 10px;
+	font-size: 14px;
+}
+
+.login-footer-links {
+	display: flex;
+	justify-content: center;
+	gap: 14px;
+	margin-top: 16px;
+	font-size: 12px;
+}
+
+footer {
+	color: var(--text-muted);
+	font-size: 12px;
+}
+
+footer .footer-content {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: flex-end;
+	padding: 14px 20px;
+	border-top: 1px solid var(--border);
+}
+
+.footer-separator {
+	color: var(--border-strong);
+}
+
+/* --- Прочее -------------------------------------------------------------- */
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+.pull-right, .right {
+	margin-left: auto;
+}
+
+.loading {
+	opacity: 0.6;
+	pointer-events: none;
+}
+
+.cbi-progressbar {
+	height: 8px;
+	border-radius: 999px;
+	background: var(--bg-inset);
+	overflow: hidden;
+}
+
+.cbi-progressbar > div {
+	height: 100%;
+	background: var(--aurora-accent);
+	border-radius: 999px;
+}
+
+/* --- Адаптив ------------------------------------------------------------- */
+
+@media (max-width: 900px) {
+	.main-left {
+		transform: translateX(-100%);
+	}
+
+	.main-left.active {
+		transform: translateX(0);
+	}
+
+	.main-right {
+		margin-left: 0;
+	}
+
+	button.showSide {
+		display: inline-flex;
+	}
+
+	.cbi-value-title,
+	.cbi-value label {
+		flex-basis: 100%;
+	}
+}
+</style>
+<script>
+	(function() {
+		try {
+			var t = localStorage.getItem('aurora-color-scheme');
+			if (t === 'light' || t === 'dark' || t === 'auto')
+				document.documentElement.dataset.theme = t;
+		} catch (e) {}
+	})();
+</script>
+</head>
+<body data-page="admin-system-system">
+	<a class="skip-link" href="#maincontent">Skip to content</a>
+	<div class="main">
+		<div class="main-left" id="mainmenu">
+			<div class="sidenav-header">
+				<a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236366f1'/%3E%3Cstop offset='1' stop-color='%23a855f7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='44' height='44' rx='12' fill='url(%23g)'/%3E%3Cpath d='M24 12 L36 36 H30.5 L24 22.5 L17.5 36 H12 Z' fill='%23fff'/%3E%3C/svg%3E" alt=""><span>PEJIR01</span></a>
+			</div>
+			<ul class="nav">
+				<li class="active"><a href="#"><span class="menu-icon"></span>System</a>
+					<ul class="active">
+						<li class="active"><a href="#">System</a></li>
+						<li><a href="#">Administration</a></li>
+						<li><a href="#">Design</a></li>
+					</ul>
+				</li>
+				<li><a href="#"><span class="menu-icon"></span>Status</a></li>
+				<li><a href="#"><span class="menu-icon"></span>Network</a></li>
+				<li><a href="#"><span class="menu-icon"></span>Wireless</a></li>
+				<li><a href="#"><span class="menu-icon"></span>Modem</a></li>
+				<li><a href="#"><span class="menu-icon"></span>SMS</a></li>
+				<li><a href="#"><span class="menu-icon"></span>Services</a></li>
+			</ul>
+		</div>
+		<div class="main-right">
+			<header class="topbar">
+				<div class="container">
+					<button type="button" class="showSide" aria-label="Toggle navigation"></button>
+					<a class="brand" href="#"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='2' y='2' width='44' height='44' rx='12' fill='%236366f1'/%3E%3Cpath d='M24 12 L36 36 H30.5 L24 22.5 L17.5 36 H12 Z' fill='%23fff'/%3E%3C/svg%3E" alt=""><span>PEJIR01</span></a>
+					<div class="header-actions">
+						<div class="status" id="indicators"><span class="badge">LTE: online</span><span class="badge">4 clients</span></div>
+						<button type="button" id="aurora-theme-toggle" title="Color scheme: auto">
+							<svg class="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+							<svg class="icon-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+							<svg class="icon-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg>
+						</button>
+					</div>
+				</div>
+			</header>
+			<div class="darkMask"></div>
+			<main id="maincontent" tabindex="-1">
+				<div class="container">
+					<ul class="breadcrumb"><li>System</li><li>System</li></ul>
+					<div id="tabmenu"><a class="tabmenu-item active" href="#">General</a><a class="tabmenu-item" href="#">Logging</a><a class="tabmenu-item" href="#">Design</a></div>
+
+					<div class="cbi-section">
+						<h3>General Settings</h3>
+						<p class="cbi-section-descr">Basic system configuration of the router.</p>
+						<div class="cbi-value">
+							<label class="cbi-value-title" for="hostname">Hostname</label>
+							<div class="cbi-value-field"><input type="text" id="hostname" class="cbi-input-text" value="PEJIR01"></div>
+						</div>
+						<div class="cbi-value">
+							<label class="cbi-value-title" for="tz">Timezone</label>
+							<div class="cbi-value-field"><select id="tz" class="cbi-input-select"><option>UTC</option><option selected>Europe/Minsk</option></select></div>
+						</div>
+						<div class="cbi-value">
+							<label class="cbi-value-title">IPv6</label>
+							<div class="cbi-value-field"><input type="checkbox" checked></div>
+						</div>
+						<div class="cbi-value">
+							<div class="cbi-value-field">
+								<button class="cbi-button cbi-button-save">Save &amp; Apply</button>
+								<button class="cbi-button cbi-button-reset">Reset</button>
+							</div>
+						</div>
+					</div>
+
+					<div class="cbi-section">
+						<h3>Interfaces</h3>
+						<div class="table">
+							<div class="tr table-titles"><div class="th">Name</div><div class="th">Status</div><div class="th">IPv4</div><div class="th">Actions</div></div>
+							<div class="tr"><div class="td">lan</div><div class="td">up</div><div class="td">192.168.1.1</div><div class="td"><button class="cbi-button">Edit</button></div></div>
+							<div class="tr"><div class="td">wan</div><div class="td">up</div><div class="td">100.64.12.8</div><div class="td"><button class="cbi-button">Edit</button></div></div>
+							<div class="tr"><div class="td">lte</div><div class="td">up</div><div class="td">10.21.30.44</div><div class="td"><button class="cbi-button">Edit</button></div></div>
+						</div>
+					</div>
+
+					<div class="alert-message warning">
+						<h4>Warning</h4>
+						<p>Firmware update is available: 25.12.7-pejir01.117.</p>
+					</div>
+				</div>
+				<footer class="mobile-hide">
+					<div class="footer-content">
+						<a href="#">Powered by LuCI</a><span class="footer-separator">|</span>
+						<a href="#">Aurora Theme 1.0.0</a><span class="footer-separator">|</span>
+						<a href="#">OpenWrt 25.12.7</a>
+					</div>
+				</footer>
+			</main>
+		</div>
+	</div>
+<script>
+	// Тот же toggl, что в aurora-theme.js, но standalone (без L.require).
+	(function() {
+		var modes = [ 'auto', 'light', 'dark' ];
+		var labels = { auto: 'auto', light: 'light', dark: 'dark' };
+		function getMode() {
+			try {
+				var s = localStorage.getItem('aurora-color-scheme');
+				if (s && modes.indexOf(s) !== -1) return s;
+			} catch (e) {}
+			return 'auto';
+		}
+		function setMode(m) {
+			document.documentElement.dataset.theme = m;
+			try { localStorage.setItem('aurora-color-scheme', m); } catch (e) {}
+			var b = document.getElementById('aurora-theme-toggle');
+			if (b) b.title = 'Color scheme: ' + labels[m];
+		}
+		var btn = document.getElementById('aurora-theme-toggle');
+		setMode(getMode());
+		if (btn) btn.addEventListener('click', function() {
+			setMode(modes[(modes.indexOf(getMode()) + 1) % modes.length]);
+		});
+	})();
+</script>
+</body>
+</html>
