@@ -238,6 +238,8 @@ jobs:
           sh tests/test-modem-page.sh
           sh tests/test-modem-page-render.sh
           sh tests/test-modem-page-dom-order.sh
+          sh tests/test-modem-page-styles.sh
+          sh tests/test-modem-sms-module.sh
           sh tests/test-modem-page-tabs.sh
           sh tests/test-modem-menu.sh
           sh tests/test-telegram-menu.sh

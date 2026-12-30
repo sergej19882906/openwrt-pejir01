@@ -1,0 +1,110 @@
+From e112d46ac61430b4051c063d6202488ed887275d Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Wed, 30 Dec 2026 03:00:00 GMT
+Subject: =?utf-8?b?bHVjaTog0YHRgtGA0LDQvdC40YbQsCDQvNC+0LTQtdC80LAg0L/QvtC00LrQu9GO?=
+ =?utf-8?b?0YfQsNC10YIg0YHRgtGA0LDQvdC40YbRgyBTTVMg0L/QviDQv9GA0LDQstC40LvQ?=
+ =?utf-8?b?sNC8IEx1Q0kgMjUuMTIgKNCy0LrQu9Cw0LTQutCwIMKr0J/QtdGA0LXQv9C40YHQ?=
+ =?utf-8?b?utCwwrsg0L/QsNC00LDQu9CwINGBIHJlcXVpcmUgaXMgbm90IGRlZmluZWQp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/modem.js           | 29 +++++++++----------
+ .../luci-static/resources/view/perenio/sms.js |  7 +++--
+ 2 files changed, 19 insertions(+), 17 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index 9d7d4605..1fde31d5 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -5,6 +5,7 @@
+ 'require ui';
+ 'require poll';
+ 'require dom';
++'require view.perenio.sms as SmsView';
+ 
+ /* Единая страница модема PEJIR01 (GosunCn GM510).
+  *
+@@ -435,10 +436,10 @@ var LTE_INIT = '/etc/init.d/47-pejir-lte';
+ /* eSIM: helper сам выбирает транспорт (AT+CSIM или AT+CCHO), включает
+  * проверку TLS и отдаёт JSON. Номер модема - первым аргументом. */
+ var LPAC_HELPER = '/usr/libexec/pejir-lpac';
+-/* Страница SMS подключается как модуль, а не как отдельный view:
+- * создание экземпляра view подменяет содержимое контейнера LuCI,
+- * поэтому мы берём прототип и вызываем render() сами. */
+-var SMS_VIEW = 'view.perenio.sms';
++/* Страница SMS подключается штатным способом LuCI 25.12: заголовком
++ * require view.perenio.sms as SmsView в шапке файла. Механизм LuCI сам
++ * грузит модуль и отдаёт ГОТОВЫЙ экземпляр - вызывать глобальную
++ * require() нельзя, её в LuCI 25.12 просто нет. */
+ 
+ var TABS = [
+ 	{ 'id': 'pm-state', 'title': _('Status') },
+@@ -523,11 +524,12 @@ var TILES = [
+ 
+ /* Подключение страницы SMS как модуля.
+  *
+- * Создавать экземпляр view нельзя: конструктор View подменяет
+- * содержимое контейнера LuCI (ставит «Loading view…» и сам
+- * вызывает load/render), и наша страница исчезла бы. Поэтому берём
+- * прототип класса и вызываем render() вручную - так this в методах
+- * страницы остаётся правильным.
++ * Экземпляр модуля (SmsView) даёт сам LuCI - он приходит аргументом
++ * в фабрику страницы. Создавать экземпляр view здесь нельзя:
++ * конструктор View подменяет содержимое контейнера LuCI (ставит
++ * «Loading view…» и сам вызывает load/render), и наша страница
++ * исчезла бы. Поэтому модуль SMS - обычный класс (baseclass), а его
++ * render() мы вызываем сами.
+  */
+ function loadSms() {
+ 	if (SMS_DONE)
+@@ -541,10 +543,7 @@ function loadSms() {
+ 	SMS_DONE = true;
+ 
+ 	try {
+-		var cls = require(SMS_VIEW);
+-		var inst = (typeof cls === 'function') ? Object.create(cls.prototype) : cls;
+-
+-		dom.content(box, inst.render());
++		dom.content(box, SmsView.render());
+ 	} catch (e) {
+ 		SMS_DONE = false;
+ 
+@@ -1080,8 +1079,8 @@ return view.extend({
+ 		]));
+ 
+ 		/* Панель «SMS». Содержимое подключается модулем view.perenio.sms:
+-		 * отдельный экземпляр view подменял бы контейнер LuCI, поэтому
+-		 * берём прототип и вызываем render() сами. */
++		 * экземпляр модуля отдаёт сам LuCI (см. шапку файла), поэтому
++		 * контейнер LuCI никто не подменяет. */
+ 		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-sms', 'style': 'display:none' }, [
+ 			E('span', { 'class': 'pm-section-title' }, _('Messages')),
+ 			E('div', { 'id': 'pm-sms-body' }, '')
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index f6d554c3..e539cc3c 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -1,5 +1,8 @@
+ 'use strict';
+-'require view';
++/* Модуль страницы SMS - обычный класс, а не view: экземпляр view
++ * подменяет содержимое контейнера LuCI, а страница SMS встроена
++ * во вкладку «Модем». Поэтому здесь baseclass, а не view. */
++'require baseclass';
+ 'require fs';
+ 'require ui';
+ 'require poll';
+@@ -1275,7 +1278,7 @@ function startRefresh() {
+ 	refreshAll();
+ }
+ 
+-return view.extend({
++return baseclass.extend({
+ 	render: function() {
+ 		var sendBtn = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button' },
+ 				_('Send'));
+-- 
+2.39.5
+

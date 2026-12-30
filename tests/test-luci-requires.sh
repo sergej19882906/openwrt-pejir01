@@ -79,15 +79,20 @@ for f in $OUR_JS; do
 		case "$dep" in
 			tools.*) continue ;;
 		esac
+		# Имя модуля может быть с точками (view.perenio.sms): тогда файл
+		# лежит по пути resources/view/perenio/sms.js, а не рядом с
+		# resources. Точки - это разделители пути.
+		DEP_PATH="$(printf '%s' "$dep" | tr '.' '/')"
+
 		if [ -n "$RES" ]; then
-			if [ -f "$RES/$dep.js" ] || [ -f "$RES/$dep/index.js" ]; then
+			if [ -f "$RES/$DEP_PATH.js" ] || [ -f "$RES/$DEP_PATH/index.js" ]; then
 				continue
 			fi
-			fail "$(basename "$f"): require '$dep' - нет файла $dep.js в образе"
+			fail "$(basename "$f"): require '$dep' - нет файла $DEP_PATH.js в образе"
 			BAD=1
 			continue
 		fi
-		if find "$OW" -path "$OW/.git" -prune -o -name "$(basename "$dep").js" -print 2>/dev/null | grep -q .; then
+		if find "$OW" -path "$OW/.git" -prune -o -path "*/$DEP_PATH.js" -print 2>/dev/null | grep -q .; then
 			continue
 		fi
 		fail "$(basename "$f"): require '$dep' не найден"

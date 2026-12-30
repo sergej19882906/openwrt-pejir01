@@ -204,6 +204,12 @@ const noop = function() { return Promise.reject(new Error('нет данных')
 
 const ctx = {
 	view: { extend: function(obj) { return obj; } },
+	/* baseclass - обычный класс LuCI (не view). */
+	baseclass: { extend: function(obj) { return obj; } },
+	/* Модуль страницы SMS: LuCI 25.12 отдаёт готовый экземпляр. */
+	SmsView: {
+		render: function() { return makeNode('div', { 'class': 'pejir-sms' }); }
+	},
 	E: makeNode,
 	L: {
 		bind: function(fn, self) {
@@ -221,14 +227,8 @@ const ctx = {
 	ui: { showModal: function() {}, addNotification: function() {}, addNotificationOverlay: function() {}, createHandlerFn: function(fn) { return fn; } },
 	poll: { add: function() {}, remove: function() {} },
 	dom: { content: function() {} },
-	require: function(name) {
-		if (name === 'view.perenio.sms') {
-			function SmsView() {}
-			SmsView.prototype.render = function() {};
-			return SmsView;
-		}
-		throw new Error('модуль не найден: ' + name);
-	},
+	/* Глобальной require() в LuCI 25.12 нет - если страница её зовёт,
+	 * ошибка ReferenceError и есть тот самый баг с вкладкой «Переписка». */
 	_: function(s) { return s; },
 	document: {
 		/* Ключевое отличие от прежней заглушки: элемент находится только
