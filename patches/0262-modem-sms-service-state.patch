@@ -1,0 +1,576 @@
+From ab49fa9da6b3c0359bf9ff3d816bbd4f1f126149 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Wed, 30 Dec 2026 07:04:28 GMT
+Subject: =?utf-8?b?bHVjaTog0YHQvtGB0YLQvtGP0L3QuNC1INGB0LXRgNCy0LjRgdCwIFNNUyDQv9C1?=
+ =?utf-8?b?0YDQtdC90LXRgdC10L3QviDQvdCwINCy0LrQu9Cw0LTQutGDIMKr0JTQuNCw0LPQ?=
+ =?utf-8?b?vdC+0YHRgtC40LrQsMK7INGB0YLRgNCw0L3QuNGG0YsgwqvQnNC+0LTQtdC8wrss?=
+ =?utf-8?b?INGB0L4g0YHRgtGA0LDQvdC40YbRiyBTTVMg0YPQsdGA0LDQvdGLINGD0L/QvtC8?=
+ =?utf-8?b?0LjQvdCw0L3QuNGPIFVTU0Qg0LggVGVsZWdyYW0t0LHQvtGC0LA=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/modem.js           | 141 ++++++++++++-
+ .../resources/view/perenio/sms.css            |  37 ----
+ .../luci-static/resources/view/perenio/sms.js | 198 ++----------------
+ .../po/be/luci-app-perenio.po                 |  14 +-
+ .../po/ru/luci-app-perenio.po                 |  14 +-
+ 5 files changed, 171 insertions(+), 233 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index a261b7f4..d1b81c16 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -433,9 +433,58 @@ var BAND_HELPER = '/usr/libexec/pejir-band';
+ var USSD_HELPER = '/usr/libexec/pejir-ussd';
+ var DIAG_HELPER = '/usr/libexec/perenio-diag';
+ var LTE_INIT = '/etc/init.d/47-pejir-lte';
++/* Сервис SMS (smstools3): состояние демона, AT-порты, порт из smsd.conf,
++ * очередь, журнал smsd и память модема. Карточка «Service state»
++ * переехала сюда со страницы SMS (патч 0262). */
++var SMSCTL = '/usr/libexec/pejir-sms-ctl';
++var SMS_CONF = '/etc/smsd.conf';
++var SMS_MEM_HELPER = '/usr/libexec/pejir-modem-sms-clean';
+ /* eSIM: helper сам выбирает транспорт (AT+CSIM или AT+CCHO), включает
+  * проверку TLS и отдаёт JSON. Номер модема - первым аргументом. */
+ var LPAC_HELPER = '/usr/libexec/pejir-lpac';
++
++/* Состояние сервиса SMS (smstools3).
++ *
++ * Данные читаются теми же helper'ами, что и раньше на странице SMS:
++ * журнал отдаёт pejir-sms-ctl (rpcd отдавал весь файл целиком, и
++ * страница подтормаживала), состояние очереди - pejir-sms-ctl status.
++ * Пилюля «running (smsd)» осталась на странице SMS, здесь - подробности.
++ */
++function readSmsServiceState() {
++	return Promise.all([
++		fs.exec('/etc/init.d/smstools3', [ 'status' ])
++			.catch(function() { return { code: 1, stdout: '', stderr: '' }; }),
++		fs.exec(SMSCTL, [ 'ports' ])
++			.catch(function() { return { code: 1, stdout: '', stderr: '' }; }),
++		fs.read(SMS_CONF).catch(function() { return ''; }),
++		fs.exec(SMSCTL, [ 'log', '8' ])
++			.catch(function() { return { code: 1, stdout: '', stderr: '' }; }),
++		fs.exec(SMSCTL, [ 'status' ])
++			.catch(function() { return { code: 1, stdout: '', stderr: '' }; })
++	]).then(function(res) {
++		var svc = res[0] || {}, portsOut = res[1] || {}, conf = res[2] || '';
++		var logOut = res[3] || {}, st = res[4] || {};
++		var ports = String((portsOut && portsOut.stdout) || '')
++			.split('\n')
++			.map(function(n) { return n.trim(); })
++			.filter(function(n) { return /^ttyUSB|^ttyACM/.test(n); });
++		var m = conf.match(/^[ \t]*device[ \t]*=[ \t]*(\S+)/m);
++		var out = (svc.stdout || '') + (svc.stderr || '');
++		/* procd печатает "not running" для упавшего сервиса, а эта
++		   строка содержит "running" - прежняя проверка /running/i
++		   считала упавший smsd работающим. Ищем "running" в начале
++		   строки. */
++		var running = /^\s*running\b/im.test(out);
++		var logText = String((logOut && logOut.stdout) || '').trim();
++		var stOut = String((st.stdout || '') + (st.stderr || '')).trim();
++
++		setText('pm-sms-svc', running ? _('running (smsd)') : _('not running'));
++		setText('pm-sms-ports', ports.length ? ports.join(', ') : _('not found (ttyUSB/ttyACM)'));
++		setText('pm-sms-device', m ? m[1] : _('not set in smsd.conf'));
++		setText('pm-sms-state', stOut || _('unknown'));
++		setText('pm-sms-log', logText || _('no log'));
++	});
++}
+ /* Страница SMS подключается штатным способом LuCI 25.12: заголовком
+  * require view.perenio.sms as SmsView в шапке файла. Механизм LuCI сам
+  * грузит модуль и отдаёт ГОТОВЫЙ экземпляр - вызывать глобальную
+@@ -1223,13 +1272,59 @@ return view.extend({
+ 
+ 		btnDiagRun.addEventListener('click', L.bind(self.doDiag, self));
+ 
++		/* Память модема (SIM) - часть блока «Service state». */
++		var btnSmsMemClean = E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
++			'id': 'pm-sms-mem-clean' }, _('Clean modem memory'));
++
++		var btnSmsMemShow = E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
++			'id': 'pm-sms-mem-show' }, _('Show modem memory'));
++
++		btnSmsMemClean.addEventListener('click', L.bind(self.doSmsMem, self, 'clean'));
++		btnSmsMemShow.addEventListener('click', L.bind(self.doSmsMem, self, 'status'));
++
+ 		root.appendChild(E('div', { 'class': 'pm-panel', 'id': 'pm-diag', 'style': 'display:none' }, [
+ 			E('span', { 'class': 'pm-section-title' }, _('Modem diagnostics')),
+ 			E('div', { 'class': 'pm-hint' }, _('The report shows the USB port of the modem, the AT port, the LTE interface and the related services.')),
+ 			E('div', { 'class': 'pm-actions' }, [
+ 				btnDiagRun
+ 			]),
+-			E('div', { 'class': 'pm-log', 'id': 'pm-diag-log' }, '')
++			E('div', { 'class': 'pm-log', 'id': 'pm-diag-log' }, ''),
++
++			/* Состояние сервиса SMS: карточка «Service state» со
++			 * страницы SMS переехала сюда (патч 0262). На странице
++			 * SMS осталась только пилюля «running (smsd)». */
++			E('span', { 'class': 'pm-section-title' }, _('Service state')),
++			E('div', { 'class': 'pm-hint' }, _('The state of the SMS service (smsd): the AT ports, the port from smsd.conf, the queue, the journal and the memory of the modem.')),
++			E('div', { 'class': 'pm-row' }, [
++				E('div', { 'class': 'pm-row-label' }, _('smsd')),
++				E('div', { 'class': 'pm-tile-value', 'id': 'pm-sms-svc' }, '-')
++			]),
++			E('div', { 'class': 'pm-row' }, [
++				E('div', { 'class': 'pm-row-label' }, _('AT ports')),
++				E('div', { 'class': 'pm-tile-value', 'id': 'pm-sms-ports' }, '-')
++			]),
++			E('div', { 'class': 'pm-row' }, [
++				E('div', { 'class': 'pm-row-label' }, _('Port in smsd.conf')),
++				E('div', { 'class': 'pm-tile-value', 'id': 'pm-sms-device' }, '-')
++			]),
++			E('div', { 'class': 'pm-row' }, [
++				E('div', { 'class': 'pm-row-label' }, _('Queue state')),
++				E('div', { 'class': 'pm-tile-value', 'id': 'pm-sms-state' }, '-')
++			]),
++			E('div', { 'class': 'pm-row' }, [
++				E('div', { 'class': 'pm-row-label' }, _('smsd log')),
++				E('div', {}, [
++					E('div', { 'class': 'pm-log', 'id': 'pm-sms-log' }, '')
++				])
++			]),
++
++			E('span', { 'class': 'pm-section-title' }, _('Modem memory (SIM)')),
++			E('div', { 'class': 'pm-hint' },
++				_('Incoming SMS are stored in the modem memory (SIM). If it is full, the modem cannot accept new messages and they never reach the router. The button below shows how many messages are stored there and deletes them.')),
++			E('div', { 'class': 'pm-actions' }, [
++				btnSmsMemClean, ' ', btnSmsMemShow
++			]),
++			E('div', { 'class': 'pm-log', 'id': 'pm-sms-mem-out' }, '')
+ 		]));
+ 
+ 		/* ROOT нужен, чтобы первичная отрисовка (paintState) и обработчики
+@@ -1263,6 +1358,11 @@ return view.extend({
+ 
+ 		if (id == 'pm-esim')
+ 			this.doEsimRefresh();
++
++		/* Состояние сервиса SMS обновляем при открытии вкладки
++		 * «Диагностика»: AT-порт и очередь нужны именно здесь. */
++		if (id == 'pm-diag')
++			this.doSmsServiceState();
+ 	},
+ 
+ 	/* Убрать вкладку: eSIM исчезает, если у модема нет eUICC. */
+@@ -1288,6 +1388,12 @@ return view.extend({
+ 			paintState();
+ 		}).catch(function() {
+ 			paintState();
++		}).then(function() {
++			/* Пока открыта вкладка «Диагностика», обновляем и
++			 * состояние сервиса SMS - иначе данные в блоке
++			 * «Service state» устаревают. */
++			if (ACTIVE == 'pm-diag')
++				return self.doSmsServiceState();
+ 		});
+ 	},
+ 
+@@ -1401,6 +1507,39 @@ return view.extend({
+ 			_('Collecting the diagnostics...'));
+ 	},
+ 
++	/* Обновление блока «Service state» на вкладке «Диагностика». */
++	doSmsServiceState: function() {
++		return readSmsServiceState().catch(function() { return null; });
++	},
++
++	/* Память модема (SIM): показать или удалить накопленные SMS. */
++	doSmsMem: function(action, ev) {
++		var btn = ev ? ev.currentTarget : null;
++		var box = byId('pm-sms-mem-out');
++
++		if (btn)
++			btn.disabled = true;
++
++		if (box)
++			box.textContent = _('Working...');
++
++		return fs.exec(SMS_MEM_HELPER, [ action ]).then(function(r) {
++			var out = (r && r.stdout ? r.stdout : '') + (r && r.stderr ? r.stderr : '');
++
++			if (box)
++				box.textContent = out.trim() || _('Done');
++
++			if (btn)
++				btn.disabled = false;
++		}).catch(function(e) {
++			if (box)
++				box.textContent = _('Error: ') + (e && e.message ? e.message : String(e || ''));
++
++			if (btn)
++				btn.disabled = false;
++		});
++	},
++
+ 	/* Обновление вкладки eSIM: сперва чип, потом профили. */
+ 	doEsimRefresh: function(ev) {
+ 		var self = this;
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.css b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.css
+index 779d849f..fd79944a 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.css
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.css
+@@ -449,43 +449,6 @@
+ }
+ 
+ /* --- Служебные значения --- */
+-.pejir-sms-kv {
+-	display: flex;
+-	gap: 10px;
+-	font-size: 13px;
+-	padding: 5px 0;
+-	border-bottom: 1px solid var(--ps-line-soft);
+-}
+-
+-.pejir-sms-kv:last-child {
+-	border-bottom: 0;
+-}
+-
+-.pejir-sms-kv .k {
+-	flex: 0 0 40%;
+-	color: var(--ps-muted);
+-}
+-
+-.pejir-sms-kv .v {
+-	flex: 1 1 auto;
+-	word-break: break-word;
+-}
+-
+-.pejir-sms-log {
+-	background: var(--ps-inset);
+-	border: 1px solid var(--ps-line);
+-	border-radius: 10px;
+-	padding: 10px;
+-	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+-	font-size: 11px;
+-	line-height: 1.5;
+-	white-space: pre-wrap;
+-	word-break: break-word;
+-	max-height: 30vh;
+-	overflow: auto;
+-	margin: 0;
+-}
+-
+ .pejir-sms-empty {
+ 	text-align: center;
+ 	color: var(--ps-muted);
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+index e539cc3c..cf64fb9d 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js
+@@ -4,22 +4,14 @@
+  * во вкладку «Модем». Поэтому здесь baseclass, а не view. */
+ 'require baseclass';
+ 'require fs';
+-'require ui';
+ 'require poll';
+-'require uci';
+ 
+ var DIR = '/var/spool/sms/incoming';
+ var DIR_OUT = '/var/spool/sms/outgoing';
+ var DIR_SENT = '/var/spool/sms/sent';
+ var DIR_FAILED = '/var/spool/sms/failed';
+-var CONF = '/etc/smsd.conf';
+-var LOG = '/var/log/smsd.log';
+ var SMSCTL = '/usr/libexec/pejir-sms-ctl';
+ 
+-/* Пункт меню с настройками Telegram-бота. Бот вынесен на отдельную
+- * страницу, поэтому на странице SMS оставлена только ссылка на него. */
+-var TG_MENU = 'admin/services/perenio-tg';
+-
+ /* Загруженные сообщения (для поиска по номеру/тексту) и текущий фильтр. */
+ var MSGS = { inbox: [], out: [], sent: [], failed: [] };
+ var FILTER = '';
+@@ -524,43 +516,6 @@ var SMS_CSS = [
+ 	"}",
+ 	"",
+ 	"/* --- Служебные значения --- */",
+-	".pejir-sms-kv {",
+-	"	display: flex;",
+-	"	gap: 10px;",
+-	"	font-size: 13px;",
+-	"	padding: 5px 0;",
+-	"	border-bottom: 1px solid var(--ps-line-soft);",
+-	"}",
+-	"",
+-	".pejir-sms-kv:last-child {",
+-	"	border-bottom: 0;",
+-	"}",
+-	"",
+-	".pejir-sms-kv .k {",
+-	"	flex: 0 0 40%;",
+-	"	color: var(--ps-muted);",
+-	"}",
+-	"",
+-	".pejir-sms-kv .v {",
+-	"	flex: 1 1 auto;",
+-	"	word-break: break-word;",
+-	"}",
+-	"",
+-	".pejir-sms-log {",
+-	"	background: var(--ps-inset);",
+-	"	border: 1px solid var(--ps-line);",
+-	"	border-radius: 10px;",
+-	"	padding: 10px;",
+-	"	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;",
+-	"	font-size: 11px;",
+-	"	line-height: 1.5;",
+-	"	white-space: pre-wrap;",
+-	"	word-break: break-word;",
+-	"	max-height: 30vh;",
+-	"	overflow: auto;",
+-	"	margin: 0;",
+-	"}",
+-	"",
+ 	".pejir-sms-empty {",
+ 	"	text-align: center;",
+ 	"	color: var(--ps-muted);",
+@@ -627,73 +582,33 @@ function setText(id, s) {
+ 		el.textContent = s;
+ }
+ 
+-function tail(txt, n) {
+-	var lines = (txt || '').split('\n').filter(function(l) { return l.trim() != ''; });
+-
+-	return lines.slice(-n).join('\n');
+-}
+-
+-/* Последние строки журнала smsd.
++/* Состояние демона smsd.
+  *
+- * Журнал читает helper (/usr/libexec/pejir-sms-ctl log), а не сам
+- * браузер. Причины:
++ * На странице SMS осталась только компактная пилюля в шапке
++ * ("running (smsd)"). Подробное состояние сервиса (AT-порты, порт из
++ * smsd.conf, очередь, журнал smsd, память модема) переехало на вкладку
++ * «Диагностика» страницы «Модем» (патч 0262): там оно и показывается.
+  *
+- *   1) rpcd сверяет права по разыменованному пути: /var - симлинк на
+- *      /tmp, поэтому реальный путь журнала /tmp/log/smsd.log, а грант
+- *      в ACL был выдан на /var/log/smsd.log. Чтение из LuCI падало, и
+- *      страница показывала "журнала нет".
+- *   2) Журнал smsd растёт без ограничения (loglevel 5). Браузер тянул
+- *      весь файл через rpcd при каждом опросе страницы (раз в 20 с) -
+- *      страница заметно подтормаживала. Helper отдаёт только хвост.
++ * Побочный выигрыш: страница SMS больше не читает smsd.conf и журнал
++ * smsd при каждом опросе (журнал растёт без ограничения, а rpcd отдаёт
++ * его целиком - страница заметно подтормаживала).
+  */
+-function readLog() {
+-	return fs.exec(SMSCTL, [ 'log', '8' ]).then(function(r) {
+-		return tail((r && r.stdout) ? r.stdout : '', 8);
+-	}).catch(function() { return ''; });
+-}
+-
+-/* Состояние демона, AT-порты и порт, прописанный в smsd.conf */
+ function readStatus() {
+-	return Promise.all([
+-		fs.exec('/etc/init.d/smstools3', [ 'status' ])
+-			.catch(function() { return { code: 1, stdout: '', stderr: '' }; }),
+-		fs.exec(SMSCTL, [ 'ports' ])
+-			.catch(function() { return { code: 1, stdout: '', stderr: '' }; }),
+-		fs.read(CONF).catch(function() { return ''; }),
+-		readLog(),
+-		fs.exec(SMSCTL, [ 'status' ])
+-			.catch(function() { return { code: 1, stdout: '', stderr: '' }; })
+-	]).then(function(res) {
+-		var svc = res[0], portsOut = res[1] || {}, conf = res[2] || '', log = res[3];
+-		var st = res[4] || {};
+-		var ports = String((portsOut && portsOut.stdout) || '')
+-			.split('\n')
+-			.map(function(n) { return n.trim(); })
+-			.filter(function(n) { return /^ttyUSB|^ttyACM/.test(n); });
+-		var m = conf.match(/^[ \t]*device[ \t]*=[ \t]*(\S+)/m);
+-		var out = (svc.stdout || '') + (svc.stderr || '');
+-		/* procd печатает "not running" для упавшего сервиса, а эта строка
+-		   содержит "running" - прежняя проверка /running/i считала упавший
+-		   smsd работающим. Теперь ищем именно "running" в начале строки. */
+-		var running = /^\s*running\b/im.test(out);
+-
+-		var svcEl = document.getElementById('sms-svc');
+-
+-		if (svcEl) {
+-			svcEl.textContent = running ? _('running (smsd)') : _('not running');
+-			svcEl.className = 'pejir-sms-pill' + (running ? '' : ' bad');
+-		}
+-		setText('sms-ports', ports.length ? ports.join(', ') : _('not found (ttyUSB/ttyACM)'));
+-		setText('sms-device', m ? m[1] : _('not set in smsd.conf'));
+-		setText('sms-log', log || _('no log'));
+-
+-		/* Состояние очереди: сколько сообщений в каждой папке, какой
+-		 * порт прописан в smsd.conf и есть ли журнал. Без этого при
+-		 * пустом журнале непонятно, что именно сломалось. */
+-		var stOut = (st.stdout || '') + (st.stderr || '');
+-
+-		setText('sms-state', stOut.trim() || _('unknown'));
+-	});
++	return fs.exec('/etc/init.d/smstools3', [ 'status' ])
++		.catch(function() { return { code: 1, stdout: '', stderr: '' }; })
++		.then(function(svc) {
++			var out = (svc.stdout || '') + (svc.stderr || '');
++			/* procd печатает "not running" для упавшего сервиса, а эта строка
++			   содержит "running" - прежняя проверка /running/i считала упавший
++			   smsd работающим. Теперь ищем именно "running" в начале строки. */
++			var running = /^\s*running\b/im.test(out);
++			var svcEl = document.getElementById('sms-svc');
++
++			if (svcEl) {
++				svcEl.textContent = running ? _('running (smsd)') : _('not running');
++				svcEl.className = 'pejir-sms-pill' + (running ? '' : ' bad');
++			}
++		});
+ }
+ 
+ /* Разбор файла сообщения smstools3.
+@@ -1442,73 +1357,6 @@ return baseclass.extend({
+ 				])
+ 			]),
+ 
+-			E('div', { 'class': 'pejir-sms-card' }, [
+-				E('h3', {}, _('USSD request')),
+-				E('div', { 'class': 'pejir-sms-note' },
+-					_('USSD requests are moved to the USSD tab of the Modem page - the operator answers are shown there.'))
+-			]),
+-
+-			E('div', { 'class': 'pejir-sms-card' }, [
+-				E('h3', {}, _('Telegram bridge')),
+-				E('div', { 'class': 'pejir-sms-note' },
+-					_('The bot token, chat ID and notification settings are on the Telegram bot page.')),
+-				E('div', { 'class': 'pejir-sms-actions' }, [
+-					E('a', { 'class': 'cbi-button cbi-button-neutral', 'href': L.url(TG_MENU) },
+-						_('Telegram bot settings'))
+-				])
+-			]),
+-
+-			E('div', { 'class': 'pejir-sms-card' }, [
+-				E('h3', {}, _('Service state')),
+-				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('AT ports')),
+-					E('div', { 'class': 'v', 'id': 'sms-ports' }, _('checking…'))
+-				]),
+-				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('Port in smsd.conf')),
+-					E('div', { 'class': 'v', 'id': 'sms-device' }, _('checking…'))
+-				]),
+-				E('div', { 'class': 'pejir-sms-kv' }, [
+-					E('div', { 'class': 'k' }, _('Queue state')),
+-					E('div', { 'class': 'v', 'id': 'sms-state' }, _('checking…'))
+-				]),
+-				E('div', { 'class': 'pejir-sms-note' }, _('smsd log')),
+-				E('pre', { 'id': 'sms-log', 'class': 'pejir-sms-log' }, ''),
+-				E('div', { 'class': 'pejir-sms-note' }, _('Modem memory (SIM)')),
+-				E('div', { 'class': 'pejir-sms-note' },
+-					_('Incoming SMS are stored in the modem memory (SIM). If it is full, the modem cannot accept new messages and they never reach the router. The button below shows how many messages are stored there and deletes them.')),
+-				E('div', { 'class': 'cbi-value' }, [
+-					E('div', { 'class': 'cbi-value-title' }, ''),
+-					E('div', { 'class': 'cbi-value-field' }, [
+-						E('button', {
+-							'class': 'cbi-button cbi-button-neutral', 'type': 'button',
+-							'click': ui.createHandlerFn(this, function() {
+-								var box = document.getElementById('sms-modem-mem-out');
+-								if (box) box.textContent = _('Working...');
+-								return fs.exec('/usr/libexec/pejir-modem-sms-clean', [ 'clean' ]).then(function(r) {
+-									var out = (r && r.stdout ? r.stdout : '') + (r && r.stderr ? r.stderr : '');
+-									if (box) box.textContent = out.trim() || _('Done');
+-								});
+-							})
+-						}, _('Clean modem memory')),
+-						' ',
+-						E('button', {
+-							'class': 'cbi-button cbi-button-neutral', 'type': 'button',
+-							'click': ui.createHandlerFn(this, function() {
+-								var box = document.getElementById('sms-modem-mem-out');
+-								if (box) box.textContent = _('Working...');
+-								return fs.exec('/usr/libexec/pejir-modem-sms-clean', [ 'status' ]).then(function(r) {
+-									var out = (r && r.stdout ? r.stdout : '') + (r && r.stderr ? r.stderr : '');
+-									if (box) box.textContent = out.trim() || _('Done');
+-								});
+-							})
+-						}, _('Show modem memory'))
+-					])
+-				]),
+-				E('pre', { 'id': 'sms-modem-mem-out',
+-					'style': 'white-space:pre-wrap; word-break:break-word; font-family:monospace; font-size:12px; max-height:30vh; overflow:auto; border:1px solid #ccc; padding:8px;' },
+-					'')
+-			])
+ 		]);
+ 
+ 		poll.add(refreshAll, 20);
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index c2b05d5f..5ea75586 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -858,6 +858,9 @@ msgstr "Памяць мадэма (SIM)"
+ msgid "Incoming SMS are stored in the modem memory (SIM). If it is full, the modem cannot accept new messages and they never reach the router. The button below shows how many messages are stored there and deletes them."
+ msgstr "Уваходныя SMS захоўваюцца ў памяці мадэма (SIM). Калі яна забітая, мадэм не можа прыняць новыя паведамленні, і да роўтара яны не даходзяць. Кнопка ніжэй паказвае, колькі паведамленняў тамака ляжыць, і выдаляе іх."
+ 
++msgid "The state of the SMS service (smsd): the AT ports, the port from smsd.conf, the queue, the journal and the memory of the modem."
++msgstr "Стан сэрвісу SMS (smsd): AT-порты, порт з smsd.conf, чарга, часопіс і памяць мадэма."
++
+ msgid "Clean modem memory"
+ msgstr "Ачысціць памяць мадэма"
+ 
+@@ -1292,9 +1295,6 @@ msgstr "SMS"
+ msgid "The profile is downloaded"
+ msgstr "Профіль спампаваны"
+ 
+-msgid "USSD requests are moved to the USSD tab of the Modem page - the operator answers are shown there."
+-msgstr "USSD-запросы перанесеныя на ўкладку «USSD» старонкі «Мадем» - адказы аператара паказваюцца там."
+-
+ msgid "eSIM"
+ msgstr "eSIM"
+ 
+@@ -1311,10 +1311,4 @@ msgid "Modem device"
+ msgstr "Модэм"
+ 
+ msgid "Telegram bot (PEJIR01)"
+-msgstr "Telegram-бот (PEJIR01)"
+-
+-msgid "Telegram bot settings"
+-msgstr "Налады Telegram-бота"
+-
+-msgid "The bot token, chat ID and notification settings are on the Telegram bot page."
+-msgstr "Токэн бота, ID чата і налады апавяшчэнняў - на старонцы Telegram-бота."
++msgstr "Telegram-бот (PEJIR01)"
+\ No newline at end of file
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index bc34cf32..1d87b532 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -594,6 +594,9 @@ msgid "Modem memory (SIM)"
+ msgstr "Память модема (SIM)"
+ msgid "Incoming SMS are stored in the modem memory (SIM). If it is full, the modem cannot accept new messages and they never reach the router. The button below shows how many messages are stored there and deletes them."
+ msgstr "Входящие SMS хранятся в памяти модема (SIM). Если она забита, модем не может принять новые сообщения, и до роутера они не доходят. Кнопка ниже показывает, сколько сообщений там лежит, и удаляет их."
++
++msgid "The state of the SMS service (smsd): the AT ports, the port from smsd.conf, the queue, the journal and the memory of the modem."
++msgstr "Состояние сервиса SMS (smsd): AT-порты, порт из smsd.conf, очередь, журнал и память модема."
+ msgid "Clean modem memory"
+ msgstr "Очистить память модема"
+ msgid "Show modem memory"
+@@ -984,9 +987,6 @@ msgstr "SMS"
+ msgid "The profile is downloaded"
+ msgstr "Профиль скачан"
+ 
+-msgid "USSD requests are moved to the USSD tab of the Modem page - the operator answers are shown there."
+-msgstr "USSD-запросы перенесены на вкладку «USSD» страницы «Модем» - ответы оператора показываются там."
+-
+ msgid "eSIM"
+ msgstr "eSIM"
+ 
+@@ -1003,10 +1003,4 @@ msgid "Modem device"
+ msgstr "Модем"
+ 
+ msgid "Telegram bot (PEJIR01)"
+-msgstr "Telegram-бот (PEJIR01)"
+-
+-msgid "Telegram bot settings"
+-msgstr "Настройки Telegram-бота"
+-
+-msgid "The bot token, chat ID and notification settings are on the Telegram bot page."
+-msgstr "Токен бота, ID чата и настройки оповещений - на странице Telegram-бота."
++msgstr "Telegram-бот (PEJIR01)"
+\ No newline at end of file
+-- 
+2.39.5
+

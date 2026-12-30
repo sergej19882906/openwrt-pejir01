@@ -1,0 +1,68 @@
+From 9dac4b7bcda2325b51642ceaa2b05ac708f6110f Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Wed, 30 Dec 2026 06:48:39 GMT
+Subject: =?utf-8?b?b3RhOiDRh9C40YHRgtC60LAg0LLQtdGA0YXQvdC10LPQviDRgdC70L7RjyDRg9Cx?=
+ =?utf-8?b?0LjRgNCw0LXRgiDQuCDQsdC40YLRi9C1INGB0LjQvNC70LjQvdC60Lgg0LfQsNC/?=
+ =?utf-8?b?0YPRgdC60LAg0LIgL2V0Yy9yYy5kIChzeXN1cGdyYWRlINGA0YPQs9Cw0LvRgdGP?=
+ =?utf-8?b?INC90LAgbHVjaV9zdGF0aXN0aWNzKQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../etc/uci-defaults/99-pejir-cleanup-removed | 32 +++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/package/luci-app-perenio/root/etc/uci-defaults/99-pejir-cleanup-removed b/package/luci-app-perenio/root/etc/uci-defaults/99-pejir-cleanup-removed
+index 676ed315..3b8b9af1 100755
+--- a/package/luci-app-perenio/root/etc/uci-defaults/99-pejir-cleanup-removed
++++ b/package/luci-app-perenio/root/etc/uci-defaults/99-pejir-cleanup-removed
+@@ -34,6 +34,31 @@ rm_list()
+ 	done
+ }
+ 
++# То же, но по ШАБЛОНУ: нужны симлинки запуска в /etc/rc.d.
++#
++# Раньше убирались только /etc/init.d/<скрипт>, а симлинки
++# /etc/rc.d/S*<скрипт> и /etc/rc.d/K*<скрипт> оставались. Они висят
++# битыми (самого init-скрипта в образе уже нет), и при следующем
++# обновлении sysupgrade обходит /etc/rc.d/S* и пытается остановить
++# такой сервис:
++#     /sbin/sysupgrade: eval: line 5: /etc/init.d/luci_statistics: not found
++# Само обновление из-за этого не ломается, но мусор остаётся.
++rm_glob_list()
++{
++	for pat in "$@"; do
++		for f in $pat; do
++			# -L: симлинк может быть битым (самого файла уже нет).
++			[ -e "$f" ] || [ -L "$f" ] || continue
++			rm -f "$f" 2>/dev/null
++			if [ -e "$f" ] || [ -L "$f" ]; then
++				printf 'НЕ УДАЛОСЬ убрать %s\n' "$f" >> "$LOG"
++			else
++				printf 'убрано %s\n' "$f" >> "$LOG"
++			fi
++		done
++	done
++}
++
+ rm_list \
+ 	/etc/config/collectd /etc/init.d/collectd \
+ 	/etc/config/luci_statistics /etc/init.d/luci_statistics \
+@@ -54,6 +79,13 @@ rm_list \
+ 	/usr/lib/lua/luci/i18n/luci-app-nlbwmon.ru.lmo \
+ 	/usr/lib/lua/luci/i18n/luci-app-banip.ru.lmo
+ 
++# Симлинки запуска удалённых пакетов (битые, если init-скрипта уже нет).
++rm_glob_list \
++	'/etc/rc.d/S*collectd' '/etc/rc.d/K*collectd' \
++	'/etc/rc.d/S*luci_statistics' '/etc/rc.d/K*luci_statistics' \
++	'/etc/rc.d/S*nlbwmon' '/etc/rc.d/K*nlbwmon' \
++	'/etc/rc.d/S*banip' '/etc/rc.d/K*banip'
++
+ for d in /etc/banip \
+ 	  /www/luci-static/resources/view/statistics \
+ 	  /www/luci-static/resources/view/nlbw; do
+-- 
+2.39.5
+

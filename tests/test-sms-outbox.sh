@@ -28,6 +28,7 @@ else
 fi
 PKG="${PEJIR_PKG:-$DEFAULT_PKG}"
 JS="$PKG/htdocs/luci-static/resources/view/perenio/sms.js"
+MODEMJS="$PKG/htdocs/luci-static/resources/view/perenio/modem.js"
 ACL="$PKG/root/usr/share/rpcd/acl.d/luci-app-perenio.json"
 PO="$PKG/po/ru/luci-app-perenio.po"
 
@@ -130,15 +131,20 @@ done
 # Журнал читает helper, а не браузер: файл растёт без ограничения
 # (loglevel 5), и LuCI тянул его целиком при каждом опросе страницы
 # (раз в 20 с) - страница заметно подтормаживала.
-if grep -q "SMSCTL, \[ 'log'" "$JS" || grep -q "SMSCTL, \['log'" "$JS"; then
-	ok "sms.js: журнал читается через helper (pejir-sms-ctl log)"
+# Журнал читает helper, а не браузер: файл растёт без ограничения
+# (loglevel 5), и LuCI тянул его целиком при каждом опросе страницы
+# (раз в 20 с) - страница заметно подтормаживала. С карточки «Service
+# state» блок журнала переехал на вкладку «Диагностика» страницы «Модем»
+# (патч 0262), поэтому и читает его modem.js.
+if grep -q "SMSCTL, \[ 'log'" "$MODEMJS" || grep -q "SMSCTL, \['log'" "$MODEMJS"; then
+	ok "modem.js: журнал читается через helper (pejir-sms-ctl log)"
 else
-	fail "sms.js: журнал читается не через helper - страница будет подтормаживать"
+	fail "modem.js: журнал читается не через helper - страница будет подтормаживать"
 fi
-if grep -q "fs.read(LOG)" "$JS"; then
-	fail "sms.js: журнал всё ещё читается браузером (fs.read)"
+if grep -q "fs.read(LOG)" "$JS" || grep -q "fs.read(LOG)" "$MODEMJS"; then
+	fail "журнал всё ещё читается браузером (fs.read)"
 else
-	ok "sms.js: браузер не тянет журнал целиком"
+	ok "браузер не тянет журнал целиком"
 fi
 
 # ACL должен оставаться валидным JSON

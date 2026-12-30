@@ -1,0 +1,138 @@
+From 4669a25e8e5d3cb6aa1b64dfe54d480b1782633d Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Wed, 30 Dec 2026 06:52:21 GMT
+Subject: =?utf-8?b?bHVjaTog0LzQvtC00LXQvCDQsiBMVEUt0YHQtdGC0Lgg0YHRh9C40YLQsNC10YLR?=
+ =?utf-8?b?gdGPINC30LDRgNC10LPQuNGB0YLRgNC40YDQvtCy0LDQvdC90YvQvCwg0LTQsNC2?=
+ =?utf-8?b?0LUg0LXRgdC70LggQVQt0YHQvtGB0YLQvtGP0L3QuNC1INGA0LDQstC90L4g0L3R?=
+ =?utf-8?b?g9C70Y4=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/modem.js           | 50 ++++++++++++++++---
+ .../po/be/luci-app-perenio.po                 |  3 ++
+ .../po/ru/luci-app-perenio.po                 |  3 ++
+ 3 files changed, 49 insertions(+), 7 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index edd3f8d5..a261b7f4 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -687,27 +687,42 @@ function dash(v) {
+  * подпадала под это (то есть модем с выключенной регистрацией
+  * считался "в сети"), а состояния 2, 3, 4 (ищем сеть, отказ,
+  * неизвестно) считались онлайном. */
+-function regState(reg) {
++function regState(reg, m) {
+ 	var s = dash(reg).toLowerCase();
+ 
+ 	if (/^[0-9]$/.test(s)) {
+ 		var n = parseInt(s, 10);
+ 
++		if (n == 1 || n == 5)
++			return {
++				'online': true,
++				'text': (n == 5 ? _('Registered (roaming)') : _('Registered (home)'))
++			};
++
++		/* У этого модема (GM510) состояние AT+CREG/+CGREG/+CEREG в
++		 * LTE-сети остаётся 0: SIM-карта не регистрируется в GSM-домене,
++		 * хотя модем сеть обслуживает - есть оператор, LAC/CID, ARFCN.
++		 * Если сеть видна, считаем модем зарегистрированным в LTE. */
++		if (m && lteAttached(m))
++			return { 'online': true, 'text': _('Registered (LTE)') };
++
+ 		return {
+-			'online': (n == 1 || n == 5),
++			'online': false,
+ 			'text': ({
+ 				0: _('Not registered'),
+-				1: _('Registered (home)'),
+ 				2: _('Searching'),
+ 				3: _('Registration denied'),
+-				4: _('Unknown'),
+-				5: _('Registered (roaming)')
++				4: _('Unknown')
+ 			})[n]
+ 		};
+ 	}
+ 
+-	if (/not registered|no registration|unregistered|denied|searching/.test(s))
++	if (/not registered|no registration|unregistered|denied|searching/.test(s)) {
++		if (m && lteAttached(m))
++			return { 'online': true, 'text': _('Registered (LTE)') };
++
+ 		return { 'online': false, 'text': dash(reg) };
++	}
+ 
+ 	if (/registered|home|roaming/.test(s))
+ 		return { 'online': true, 'text': dash(reg) };
+@@ -715,6 +730,27 @@ function regState(reg) {
+ 	return { 'online': false, 'text': dash(reg) };
+ }
+ 
++/* Модем обслуживает соту: есть оператор и параметры сети (LAC/CID,
++ * ARFCN или RSRP). Это признак того, что модем подключён к сети, даже
++ * если AT-состояние регистрации в GSM-домене равно нулю. */
++function lteAttached(m) {
++	var op = dash(m.cops);
++
++	if (op === '-' || op === '')
++		return false;
++
++	var keys = [ 'lac', 'cid', 'arfcn', 'rsrp' ];
++
++	for (var i = 0; i < keys.length; i++) {
++		var v = dash(m[keys[i]]);
++
++		if (v !== '-' && v !== '')
++			return true;
++	}
++
++	return false;
++}
++
+ /* Идентификаторы показываем частично: IMEI и IMSI - личные данные,
+  * в выводе страницы им не место. */
+ function mask(v) {
+@@ -885,7 +921,7 @@ function paintState() {
+ 	var parts = cops.split(',');
+ 	var operator = (parts.length > 1 ? parts[0] : cops).trim();
+ 	var tech = (parts.length > 1 ? parts[1] : '').trim();
+-	var rs = regState(m.reg);
++	var rs = regState(m.reg, m);
+ 	var online = rs.online;
+ 
+ 	setText('pm-operator', operator);
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index ffffce55..c2b05d5f 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -1157,6 +1157,9 @@ msgstr "Зарэгістраваны (хатняя сетка)"
+ msgid "Registered (roaming)"
+ msgstr "Зарэгістраваны (роумінг)"
+ 
++msgid "Registered (LTE)"
++msgstr "Зарэгістраваны (LTE)"
++
+ msgid "Searching"
+ msgstr "Шукае сетку"
+ 
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index fa8c007a..bc34cf32 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -849,6 +849,9 @@ msgstr "Зарегистрирован (домашняя сеть)"
+ msgid "Registered (roaming)"
+ msgstr "Зарегистрирован (роуминг)"
+ 
++msgid "Registered (LTE)"
++msgstr "Зарегистрирован (LTE)"
++
+ msgid "Searching"
+ msgstr "Ищет сеть"
+ 
+-- 
+2.39.5
+

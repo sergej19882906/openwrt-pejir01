@@ -120,10 +120,13 @@ if [ -f "$SMS" ]; then
 		ok "USSD со страницы SMS убран"
 	fi
 
-	if grep -q "USSD requests are moved to the USSD tab" "$SMS"; then
-		ok "на странице SMS есть ссылка на вкладку USSD"
+	# Упоминаний USSD на странице SMS больше нет: USSD живёт на
+	# отдельной вкладке страницы «Модем» (патч 0262).
+	if grep -q "USSD" "$SMS"; then
+		fail "на странице SMS остались упоминания USSD"
+		grep -n "USSD" "$SMS" | sed 's/^/     /'
 	else
-		fail "на странице SMS нет ссылки на вкладку USSD"
+		ok "на странице SMS упоминаний USSD нет"
 	fi
 fi
 
@@ -191,7 +194,7 @@ for PO in "$PO_RU" "$PO_BE"; do
 		continue
 	fi
 
-	for s in "Activation code" "Profiles" "eUICC" "No profiles on the eUICC" "USSD requests are moved to the USSD tab of the Modem page - the operator answers are shown there."; do
+	for s in "Activation code" "Profiles" "eUICC" "No profiles on the eUICC" "The state of the SMS service (smsd): the AT ports, the port from smsd.conf, the queue, the journal and the memory of the modem."; do
 		grep -q "^msgid \"$s\"" "$PO" \
 			&& ok "перевод есть: $s ($(basename "$(dirname "$PO")"))" \
 			|| fail "нет перевода: $s ($(basename "$(dirname "$PO")"))"

@@ -241,6 +241,8 @@ jobs:
           sh tests/test-modem-page-styles.sh
           sh tests/test-modem-sms-module.sh
           sh tests/test-modem-registration.sh
+          sh tests/test-ovl-cleanup-rc-d.sh
+          sh tests/test-modem-sms-service-move.sh
           sh tests/test-modem-page-tabs.sh
           sh tests/test-modem-menu.sh
           sh tests/test-telegram-menu.sh

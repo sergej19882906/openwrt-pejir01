@@ -5,8 +5,8 @@
 #   1. У Telegram-бота отдельная страница (perenio/tg) и отдельный пункт
 #      меню в разделе «Службы» (admin/services/perenio-tg) - настройки
 #      бота больше не лежат на странице SMS.
-#   2. На странице SMS блока настроек бота больше нет, вместо него
-#      ссылка на страницу бота.
+#   2. На странице SMS блока настроек бота больше нет, и упоминаний
+#      бота тоже (патч 0262): бот живёт на отдельной странице.
 #   3. Диагностика (perenio/diag) переехала из меню «Состояние» (Status)
 #      в меню «Модем» (admin/modem/diag).
 #   4. JSON файла меню валиден.
@@ -68,10 +68,19 @@ else
 	ok "на странице SMS полей настроек бота нет"
 fi
 
-if grep -q "perenio-tg" "$PAGES/sms.js"; then
-	ok "на странице SMS есть ссылка на страницу бота"
+# Со страницы SMS убраны и ссылка на страницу бота, и любое
+# упоминание Telegram: бот живёт на отдельной странице «Службы ->
+# Telegram-бот» (патч 0262).
+if grep -qi "telegram" "$PAGES/sms.js"; then
+	fail "на странице SMS остались упоминания Telegram-бота"
 else
-	fail "на странице SMS нет ссылки на страницу бота"
+	ok "на странице SMS упоминаний Telegram-бота нет"
+fi
+
+if grep -q '"admin/services/perenio-tg"' "$MENU"; then
+	ok "в меню есть пункт бота (admin/services/perenio-tg)"
+else
+	fail "в меню нет пункта admin/services/perenio-tg"
 fi
 
 if grep -q "handleTgSave" "$PAGES/sms.js"; then

@@ -23,6 +23,7 @@ ok()   { echo "OK: $1"; }
 fail() { echo "FAIL: $1"; FAILED=$((FAILED+1)); }
 
 PAGE="$DEFAULT_TREE/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/sms.js"
+MODEM_PAGE="$DEFAULT_TREE/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js"
 CTL="$DEFAULT_TREE/package/pejir-sms/root/usr/libexec/pejir-sms-ctl"
 
 [ -f "$PAGE" ] || { echo "FAIL: нет файла $PAGE"; exit 1; }
@@ -49,7 +50,9 @@ else
 	ok "список /dev больше не запрашивается"
 fi
 
-grep -q "fs.exec(SMSCTL, \[ 'ports' \])" "$PAGE" \
+# AT-порты показывает блок «Service state» на вкладке «Диагностика»
+# страницы «Модем» (патч 0262) - там же очередь, журнал и память модема.
+grep -q "fs.exec(SMSCTL, \[ 'ports' \])" "$MODEM_PAGE" \
 	&& ok "AT-порты берутся у helper'а (ports)" \
 	|| fail "AT-порты не берутся у helper'а"
 

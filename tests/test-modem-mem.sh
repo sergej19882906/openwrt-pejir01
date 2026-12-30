@@ -30,6 +30,7 @@ LUCI="$TREE/package/luci-app-perenio"
 HELPER="$LTE/root/usr/libexec/pejir-modem-sms-clean"
 ACL="$LUCI/root/usr/share/rpcd/acl.d/luci-app-perenio.json"
 PAGE="$LUCI/htdocs/luci-static/resources/view/perenio/sms.js"
+MODEM_PAGE="$LUCI/htdocs/luci-static/resources/view/perenio/modem.js"
 
 FAILED=0
 ok()   { echo "OK: $1"; }
@@ -51,10 +52,19 @@ if grep -qF '"/usr/libexec/pejir-modem-sms-clean"' "$ACL"; then
 else
 	fail "в ACL нет гранта exec на helper"
 fi
-if grep -q "pejir-modem-sms-clean" "$PAGE"; then
-	ok "на странице SMS есть кнопка очистки памяти модема"
+# Кнопка очистки памяти модема живёт на вкладке «Диагностика»
+# страницы «Модем» (с карточки «Service state» на странице SMS блок
+# переехал сюда - патч 0262).
+if grep -q "pejir-modem-sms-clean" "$MODEM_PAGE"; then
+	ok "на странице «Модем» есть кнопка очистки памяти модема"
 else
-	fail "на странице SMS нет кнопки очистки памяти модема"
+	fail "на странице «Модем» нет кнопки очистки памяти модема"
+fi
+
+if grep -q "pm-sms-mem-out" "$MODEM_PAGE"; then
+	ok "вывод helper'а показывается в блоке «Диагностика»"
+else
+	fail "нет блока вывода helper'а (pm-sms-mem-out)"
 fi
 
 # --- поведение helper'а на моке mdm-at ------------------------------------

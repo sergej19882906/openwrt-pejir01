@@ -150,7 +150,7 @@ for PO in "$PO_RU" "$PO_BE"; do
 		continue
 	fi
 
-	for s in "Registered (home)" "Registered (roaming)" "Searching" "Registration denied"; do
+	for s in "Registered (home)" "Registered (roaming)" "Registered (LTE)" "Searching" "Registration denied"; do
 		grep -q "^msgid \"$s\"" "$PO" \
 			&& ok "перевод есть: $s ($(basename "$(dirname "$PO")"))" \
 			|| fail "нет перевода: $s ($(basename "$(dirname "$PO")"))"
