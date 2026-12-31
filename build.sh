@@ -744,7 +744,7 @@ if [ -n "$SU" ]; then
           echo "  модуль multi-WAN в образе: OK"
         fi
         OTA_MISSING=""
-        for f in usr/bin/pejir-ota usr/bin/pejir-ovl-purge usr/lib/pejir/version \
+        for f in usr/bin/pejir-ota usr/bin/pejir-build-check usr/bin/pejir-ovl-purge usr/lib/pejir/version \
                  etc/config/pejir_ota \
                  www/luci-static/resources/view/perenio/ota.js \
                  usr/share/luci/menu.d/luci-app-pejir-ota.json \

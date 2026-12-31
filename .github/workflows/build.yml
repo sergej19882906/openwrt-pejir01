@@ -141,6 +141,7 @@ jobs:
           sh tests/test-menu-json.sh
           sh tests/test-menu-restructured.sh
           sh tests/test-page-headings.sh
+          sh tests/test-build-origin.sh
           sh tests/test-modem-family.sh
           sh tests/test-upgrade-purge.sh
           sh tests/test-zigbee-ncp.sh
@@ -393,6 +394,9 @@ jobs:
           check_file "usr/libexec/pejir-tg"
           check_file "usr/libexec/pejir-tg-send"
           check_file "usr/libexec/pejir-sys"
+          # водяной знак «официальная сборка» (релиз .119)
+          check_file "usr/bin/pejir-build-check"
+          check_file "www/luci-static/resources/build-indicator.js"
           # самопроверка и диагностика AmneziaWG (релиз .115)
           check_file "usr/libexec/pejir-awg-selftest"
           check_file "usr/libexec/pejir-awg-info"

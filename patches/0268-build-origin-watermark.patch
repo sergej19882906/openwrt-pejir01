@@ -1,0 +1,402 @@
+From bbd66a90a861721f9be5dce3a20a94cd05b6f857 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Thu, 31 Dec 2026 04:18:44 GMT
+Subject: =?utf-8?b?bHVjaTog0LLQvtC00Y/QvdC+0Lkg0LfQvdCw0LogwqvQvtGE0LjRhtC40LDQu9GM?=
+ =?utf-8?b?0L3QsNGPINGB0LHQvtGA0LrQsMK7ICjQv9GA0L7QstC10YDQutCwINGA0LXQu9C4?=
+ =?utf-8?b?0LfQsCDQv9C+INGC0LXQs9GDLCDQt9C90LDRh9C+0Log0LIg0YjQsNC/0LrQtSDQ?=
+ =?utf-8?b?uCDRgdGC0YDQvtC60LAgwqvQodCx0L7RgNC60LDCuyDQvdCwINGB0YLRgNCw0L3Q?=
+ =?utf-8?b?uNGG0LUgT1RBKQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../luci-static/resources/build-indicator.js  | 99 +++++++++++++++++++
+ .../resources/preload/build-indicator.js      |  7 ++
+ .../po/be/luci-app-perenio.po                 |  7 ++
+ .../po/ru/luci-app-perenio.po                 |  7 ++
+ .../share/rpcd/acl.d/luci-app-perenio.json    |  3 +
+ package/pejir-ota/Makefile                    |  3 +
+ package/pejir-ota/files/pejir-build-check     | 81 +++++++++++++++
+ package/pejir-ota/files/pejir-ota             |  6 ++
+ .../luci-static/resources/view/perenio/ota.js | 20 ++++
+ package/pejir-ota/po/be/luci-app-pejir-ota.po | 10 ++
+ package/pejir-ota/po/ru/luci-app-pejir-ota.po | 10 ++
+ 11 files changed, 253 insertions(+)
+ create mode 100644 package/luci-app-perenio/htdocs/luci-static/resources/build-indicator.js
+ create mode 100644 package/luci-app-perenio/htdocs/luci-static/resources/preload/build-indicator.js
+ create mode 100755 package/pejir-ota/files/pejir-build-check
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/build-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/build-indicator.js
+new file mode 100644
+index 00000000..882124e3
+--- /dev/null
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/build-indicator.js
+@@ -0,0 +1,99 @@
++'use strict';
++'require baseclass';
++'require fs';
++'require poll';
++
++/*
++ * Значок «неофициальная сборка» в шапке веб-интерфейса.
++ *
++ * Форк проекта собирает образ сам: такой версии нет среди официальных
++ * релизов на GitHub. Helper /usr/bin/pejir-build-check проверяет по тегу
++ * релиза, есть ли официальный релиз с такой версией, и отвечает
++ * yes / no / unknown. Ответ кэшируется на устройстве на шесть часов, так
++ * что значок не долбит api.github.com при каждой загрузке страницы.
++ *
++ * Значок показывается ТОЛЬКО для неофициальной сборки: официальная
++ * прошивка не должна отличаться от обычной ничем.
++ */
++
++var BUILD_CHECK = '/usr/bin/pejir-build-check';
++var OTA_LINK = 'admin/system/pejir-ota';
++
++/* Наш значок в шапке (блок #indicators) - как значок батареи. */
++function indicator() {
++	var div = document.getElementById('indicators');
++
++	if (!div)
++		return null;
++
++	var el = div.querySelector('span[data-indicator="build-origin"]');
++
++	if (!el) {
++		el = document.createElement('span');
++		el.setAttribute('data-indicator', 'build-origin');
++		el.setAttribute('data-style', 'active');
++		el.className = 'pejir-build-indicator';
++		el.style.cursor = 'pointer';
++		el.style.whiteSpace = 'nowrap';
++		el.style.color = '#c00';
++		el.addEventListener('click', function() {
++			window.location.href = L.url(OTA_LINK);
++		});
++
++		div.appendChild(el);
++	}
++
++	return el;
++}
++
++/* Последний показанный вердикт: перерисовывать шапку без нужды нельзя -
++ * смена DOM в шапке заставляет браузер перерисовать всю страницу. */
++var LAST = null;
++
++function render(el, verdict) {
++	if (verdict != 'no') {
++		el.style.display = 'none';
++		return;
++	}
++
++	while (el.firstChild)
++		el.removeChild(el.firstChild);
++
++	var txt = document.createElement('span');
++	txt.textContent = '⚠ ' + _('Unofficial build');
++	txt.style.fontSize = '90%';
++	el.appendChild(txt);
++
++	el.setAttribute('title', _('This firmware does not match any official release'));
++	el.style.display = '';
++}
++
++function update() {
++	return fs.exec(BUILD_CHECK, []).then(function(res) {
++		var v = (res.stdout || '').trim();
++		var el = indicator();
++
++		if (!el)
++			return;
++
++		if (v != 'yes' && v != 'no' && v != 'unknown')
++			v = 'unknown';
++
++		if (v === LAST)
++			return;
++
++		LAST = v;
++		render(el, v);
++	}).catch(function() {
++		/* Сети нет или прав не хватило - значок просто не показываем. */
++	});
++}
++
++/* Раз в минуту: ответ helper'а кэшируется на устройстве на шесть часов,
++ * поэтому чаще опрашивать бессмысленно. */
++poll.add(update, 60);
++update();
++
++return baseclass.extend({
++	__name__: 'build-indicator'
++});
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/preload/build-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/preload/build-indicator.js
+new file mode 100644
+index 00000000..79824033
+--- /dev/null
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/preload/build-indicator.js
+@@ -0,0 +1,7 @@
++'use strict';
++'require baseclass';
++'require build-indicator';
++
++return baseclass.extend({
++	__name__: 'preload.build-indicator'
++});
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index e519cd1c..6e93e403 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -1294,3 +1294,10 @@ msgstr "Вэб-тэрмінал"
+ 
+ msgid "Multi-WAN"
+ msgstr "Multi-WAN"
++
++# Значок «неафіцыйная зборка» у шапцы (патч 0268).
++msgid "Unofficial build"
++msgstr "Неафіцыйная зборка"
++
++msgid "This firmware does not match any official release"
++msgstr "Гэтая прашыўка не супадаець ні з адным афіцыйным рэлізам"
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 66ec1df8..65128ef4 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -992,3 +992,10 @@ msgstr "Веб-терминал"
+ 
+ msgid "Multi-WAN"
+ msgstr "Multi-WAN"
++
++# Значок «неофициальная сборка» в шапке (патч 0268).
++msgid "Unofficial build"
++msgstr "Неофициальная сборка"
++
++msgid "This firmware does not match any official release"
++msgstr "Эта прошивка не совпадает ни с одним официальным релизом"
+diff --git a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+index 09057571..3a65c049 100644
+--- a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+@@ -151,6 +151,9 @@
+ 				"/usr/bin/mcu getvolt": [
+ 					"exec"
+ 				],
++				"/usr/bin/pejir-build-check": [
++					"exec"
++				],
+ 				"/usr/bin/pejir-zigbee-ncp": [
+ 					"exec"
+ 				],
+diff --git a/package/pejir-ota/Makefile b/package/pejir-ota/Makefile
+index a3c34215..e29a3a3b 100644
+--- a/package/pejir-ota/Makefile
++++ b/package/pejir-ota/Makefile
+@@ -37,6 +37,9 @@ endef
+ define Package/pejir-ota/install
+ 	$(INSTALL_DIR) $(1)/usr/bin
+ 	$(INSTALL_BIN) ./files/pejir-ota $(1)/usr/bin/pejir-ota
++	# Проверка «официальная ли сборка»: релиз с такой версией есть в
++	# репозитории или нет (форк, изменённый образ).
++	$(INSTALL_BIN) ./files/pejir-build-check $(1)/usr/bin/pejir-build-check
+ 	$(INSTALL_BIN) ./files/pejir-ovl-purge $(1)/usr/bin/pejir-ovl-purge
+ 	$(INSTALL_BIN) ./files/pejir-upgrade-purge $(1)/usr/bin/pejir-upgrade-purge
+ 	$(INSTALL_BIN) ./files/pejir-save-settings $(1)/usr/bin/pejir-save-settings
+diff --git a/package/pejir-ota/files/pejir-build-check b/package/pejir-ota/files/pejir-build-check
+new file mode 100755
+index 00000000..703b139c
+--- /dev/null
++++ b/package/pejir-ota/files/pejir-build-check
+@@ -0,0 +1,81 @@
++#!/bin/sh
++# pejir-build-check - соответствует ли установленная прошивка официальному
++# релизу проекта.
++#
++# Печатает ровно одно слово:
++#   yes      - релиз с такой версией есть в репозитории (официальная сборка);
++#   no       - такого релиза нет: сборка из форка или изменённый образ;
++#   unknown  - ответа получить не удалось (нет связи с GitHub).
++#
++# Версия берётся из /usr/lib/pejir/version (маркер в ROM), но её можно
++# задать первым аргументом.
++#
++# ЗАЧЕМ: форк проекта собирает образ сам и подставляет свою версию -
++# такого релиза на GitHub нет. Здесь прошивка сама проверяет, официальная
++# ли она, и говорит об этом пользователю (значок в шапке LuCI и строка
++# «Сборка» на странице обновления).
++#
++# Результат кэшируется в /tmp/pejir-build.info на шесть часов: api.github.com
++# без токена отдаёт 60 запросов в час с одного адреса, а значок в шапке
++# спрашивает при каждой загрузке страницы.
++
++API="${PEJIR_BUILD_API:-https://api.github.com}"
++REPO="$(uci -q get pejir_ota.repo 2>/dev/null)"
++[ -n "$REPO" ] || REPO="sergej19882906/openwrt-pejir01"
++
++CACHE="${PEJIR_BUILD_CACHE:-/tmp/pejir-build.info}"
++CACHE_TTL="${PEJIR_BUILD_TTL:-21600}"
++
++VER="$1"
++if [ -z "$VER" ]; then
++	VER="$(cat /usr/lib/pejir/version 2>/dev/null)"
++fi
++[ -n "$VER" ] || VER="unknown"
++
++# Кэш: "<вердикт> <время> <версия>". Версия в кэше нужна для того, чтобы
++# после прошивки новой версии старый вердикт не показывался.
++cache_read() {
++	[ -f "$CACHE" ] || return 1
++	_line="$(cat "$CACHE" 2>/dev/null)"
++	[ -n "$_line" ] || return 1
++	_verdict="${_line%% *}"
++	_rest="${_line#* }"
++	_stamp="${_rest%% *}"
++	_cver="${_rest#* }"
++	[ -n "$_verdict" ] || return 1
++	[ "$_cver" = "$VER" ] || return 1
++	case "$_stamp" in
++		''|*[!0-9]*) return 1 ;;
++	esac
++	_now="$(date +%s 2>/dev/null)"
++	case "$_now" in
++		''|*[!0-9]*) return 1 ;;
++	esac
++	[ $((_now - _stamp)) -le "$CACHE_TTL" ] || return 1
++	echo "$_verdict"
++	return 0
++}
++
++cache_write() {
++	printf '%s %s %s\n' "$1" "$(date +%s 2>/dev/null)" "$VER" > "$CACHE" 2>/dev/null
++}
++
++verdict() {
++	_body="$(wget -q -T 15 --tries=1 -O - \
++		"$API/repos/$REPO/releases/tags/v$VER" 2>/dev/null)"
++	case "$_body" in
++		*'"tag_name"'*) echo yes ;;
++		*'"Not Found"'*) echo no ;;
++		*) echo unknown ;;
++	esac
++}
++
++if _cached="$(cache_read)"; then
++	echo "$_cached"
++	exit 0
++fi
++
++_res="$(verdict)"
++cache_write "$_res"
++echo "$_res"
++exit 0
+diff --git a/package/pejir-ota/files/pejir-ota b/package/pejir-ota/files/pejir-ota
+index 32e8a093..19b9c9ea 100644
+--- a/package/pejir-ota/files/pejir-ota
++++ b/package/pejir-ota/files/pejir-ota
+@@ -104,6 +104,7 @@ cmd_check() {
+ 		# Связи с GitHub нет — но установленную версию показать надо.
+ 		echo "installed=$INSTALLED"
+ 		echo "latest="
++		echo "official=unknown"
+ 		echo "available=no"
+ 		echo "error=Не удалось получить список релизов (нет связи с GitHub?)"
+ 		return 1
+@@ -113,8 +114,13 @@ cmd_check() {
+ 	cur_k="$(relkey "$cur")"
+ 	lat_k="$(relkey "$tag")"
+ 
++	# Официальная ли сборка: есть ли в репозитории релиз с такой версией.
++	official="$(/usr/bin/pejir-build-check "$cur" 2>/dev/null)"
++	[ -n "$official" ] || official="unknown"
++
+ 	echo "installed=$cur"
+ 	echo "latest=$tag"
++	echo "official=$official"
+ 	echo "url=https://github.com/$REPO/releases/tag/$tag"
+ 
+ 	if [ -z "$cur_k" ] || [ -z "$lat_k" ]; then
+diff --git a/package/pejir-ota/htdocs/luci-static/resources/view/perenio/ota.js b/package/pejir-ota/htdocs/luci-static/resources/view/perenio/ota.js
+index 527f5d23..a69bc682 100644
+--- a/package/pejir-ota/htdocs/luci-static/resources/view/perenio/ota.js
++++ b/package/pejir-ota/htdocs/luci-static/resources/view/perenio/ota.js
+@@ -26,6 +26,20 @@ function kv(out) {
+ 	return o;
+ }
+ 
++/* Официальная ли сборка. Helper pejir-build-check отвечает yes / no /
++   unknown: есть ли в репозитории официальный релиз с такой версией.
++   "no" означает форк или изменённый образ. */
++function buildText(v) {
++	switch (v) {
++	case 'yes':
++		return _('Official build');
++	case 'no':
++		return _('Unofficial build');
++	default:
++		return _('unknown');
++	}
++}
++
+ /* Понятное объяснение вместо голого "Permission denied" от ubus.
+    Такой ответ означает, что у сессии LuCI нет права file.exec — то есть
+    на устройстве прошивка старше .17 (там ACL выдавал exec в секции read,
+@@ -101,6 +115,7 @@ return view.extend({
+ 
+ 			setText('pejir-ota-installed', d.installed || '?');
+ 			setText('pejir-ota-latest', d.latest || '?');
++			setText('pejir-ota-build', buildText(d.official));
+ 			setText('pejir-ota-status', d.available == 'yes'
+ 				? _('An update is available') + (d.note ? ' - ' + d.note : '')
+ 				: _('The installed version is up to date'));
+@@ -336,6 +351,11 @@ return view.extend({
+ 					E('tr', { 'class': 'tr' }, [
+ 						E('td', { 'class': 'td' }, _('Latest release')),
+ 						E('td', { 'class': 'td', 'id': 'pejir-ota-latest' }, d.latest || '…')
++					]),
++					E('tr', { 'class': 'tr' }, [
++						E('td', { 'class': 'td' }, _('Build')),
++						E('td', { 'class': 'td', 'id': 'pejir-ota-build' },
++							buildText(d.official))
+ 					])
+ 				]),
+ 				E('div', { 'class': 'cbi-value-description', 'id': 'pejir-ota-status' },
+diff --git a/package/pejir-ota/po/be/luci-app-pejir-ota.po b/package/pejir-ota/po/be/luci-app-pejir-ota.po
+index 9caf0024..f436522e 100644
+--- a/package/pejir-ota/po/be/luci-app-pejir-ota.po
++++ b/package/pejir-ota/po/be/luci-app-pejir-ota.po
+@@ -128,3 +128,13 @@ msgstr "Загружаны файл не з'яўляецца рэзервова
+ 
+ msgid "Could not restore the settings"
+ msgstr "Не ўдалося аднавіць наладкі"
++
++# Радок «Зборка» на старонцы абнаўлення (патч 0268).
++msgid "Build"
++msgstr "Зборка"
++
++msgid "Official build"
++msgstr "Афіцыйная зборка"
++
++msgid "Unofficial build"
++msgstr "Неафіцыйная зборка"
+diff --git a/package/pejir-ota/po/ru/luci-app-pejir-ota.po b/package/pejir-ota/po/ru/luci-app-pejir-ota.po
+index c0b6f360..eb058750 100644
+--- a/package/pejir-ota/po/ru/luci-app-pejir-ota.po
++++ b/package/pejir-ota/po/ru/luci-app-pejir-ota.po
+@@ -122,3 +122,13 @@ msgstr "Загруженный файл не является резервной
+ 
+ msgid "Could not restore the settings"
+ msgstr "Не удалось восстановить настройки"
++
++# Строка «Сборка» на странице обновления (патч 0268).
++msgid "Build"
++msgstr "Сборка"
++
++msgid "Official build"
++msgstr "Официальная сборка"
++
++msgid "Unofficial build"
++msgstr "Неофициальная сборка"
+-- 
+2.39.5
+
