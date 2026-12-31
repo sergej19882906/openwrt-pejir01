@@ -164,7 +164,7 @@ grep -q '/etc/pejir/term/password' "$ACL" \
 for lang in ru be; do
 	_po="$DEFAULT_TREE/package/luci-app-perenio/po/$lang/luci-app-perenio.po"
 	[ -f "$_po" ] || { fail "нет файла $_po"; continue; }
-	grep -q 'msgid "Terminal (PEJIR01)"' "$_po" \
+	grep -q 'msgid "Web terminal"' "$_po" \
 		&& ok "есть перевод строки терминала ($lang)" \
 		|| fail "нет перевода строки терминала ($lang)"
 done

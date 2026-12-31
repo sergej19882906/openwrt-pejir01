@@ -1,0 +1,274 @@
+From 8798a3dfa7cec4fd0b1b5e20d2352d011d8ac64e Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Thu, 31 Dec 2026 01:13:28 GMT
+Subject: =?utf-8?b?bHVjaTog0LfQsNCz0L7Qu9C+0LLQutC4INGB0YLRgNCw0L3QuNGGINGB0L7QstC/?=
+ =?utf-8?b?0LDQtNCw0Y7RgiDRgSDQvdCw0LfQstCw0L3QuNGP0LzQuCDQv9GD0L3QutGC0L7Q?=
+ =?utf-8?b?siDQvNC10L3RjiAo0JHQsNGC0LDRgNC10Y8sINCX0LDQstC+0LTRgdC60LjQtSDQ?=
+ =?utf-8?b?tNCw0L3QvdGL0LUsINCY0L3QtNC40LrQsNGG0LjRjywgWmlnYmVlLdC80L7QtNGD?=
+ =?utf-8?b?0LvRjCwg0JLQtdCxLdGC0LXRgNC80LjQvdCw0LssIE11bHRpLVdBTiwg0JTQuNCw?=
+ =?utf-8?b?0LPQvdC+0YHRgtC40LrQsCDQvtCx0L7RgNGD0LTQvtCy0LDQvdC40Y8p?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/battery.js         |  2 +-
+ .../resources/view/perenio/diag.js            |  4 ++--
+ .../resources/view/perenio/idata.js           |  2 +-
+ .../luci-static/resources/view/perenio/led.js |  2 +-
+ .../resources/view/perenio/mwan.js            |  2 +-
+ .../resources/view/perenio/term.js            |  2 +-
+ .../resources/view/perenio/zigbee.js          |  2 +-
+ .../po/be/luci-app-perenio.po                 | 14 -------------
+ .../po/ru/luci-app-perenio.po                 | 20 -------------------
+ 9 files changed, 8 insertions(+), 42 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/battery.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/battery.js
+index 176abb33..947fddd5 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/battery.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/battery.js
+@@ -125,7 +125,7 @@ return view.extend({
+ 
+ 	render: function() {
+ 		var body = E([
+-			E('h2', _('Battery and power (Perenio STM32)')),
++			E('h2', _('Battery')),
+ 			E('div', { 'class': 'cbi-map' }, [
+ 				E('div', { 'class': 'cbi-section' }, [
+ 					E('div', { 'id': 'batt-widget',
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/diag.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/diag.js
+index 4797d51b..d0138203 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/diag.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/diag.js
+@@ -124,11 +124,11 @@ return view.extend({
+ 
+ 	render: function(data) {
+ 		return E('div', { 'class': 'cbi-section' }, [
+-			E('h2', _('USB, LTE and battery diagnostics (PEJIR01)')),
++			E('h2', _('Hardware diagnostics')),
+ 			E('p', { 'class': 'cbi-value-description' }, _('Status summary: USB controller and connected devices, modem, LTE interface, STM32 services and battery data. Copy the contents of the block below.')),
+ 			E('pre', { 'style': 'white-space:pre-wrap; word-break:break-word; font-family:monospace; font-size:12px; max-height:65vh; overflow:auto; border:1px solid #ccc; padding:8px;' },
+ 				(data && data[0]) ? data[0] : _('(empty)')),
+-			E('h2', _('Zigbee module (PEJIR01)')),
++			E('h2', _('Zigbee module')),
+ 			E('p', { 'class': 'cbi-value-description' }, _('Check the EFR32 Zigbee module and flash the NCP firmware if the module does not answer as an EZSP NCP. Flashing resets the Zigbee module only; the STM32 channel is not affected. Requires internet access to download the firmware from the release.')),
+ 			E('pre', {
+ 				'id': 'perenio-zigbee-ncp-out',
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/idata.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/idata.js
+index b418223b..5607dd40 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/idata.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/idata.js
+@@ -65,7 +65,7 @@ return view.extend({
+ 		loadBtn.addEventListener('click', L.bind(this.handleLoad, this));
+ 
+ 		var body = E([
+-			E('h2', {}, _('Factory data (Perenio)')),
++			E('h2', {}, _('Factory data')),
+ 			E('div', { 'class': 'cbi-map' }, [
+ 				E('div', { 'class': 'cbi-section' }, [
+ 					E('div', { 'class': 'cbi-section-descr' },
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/led.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/led.js
+index e64046d6..faefc335 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/led.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/led.js
+@@ -151,7 +151,7 @@ return view.extend({
+ 		var self = this;
+ 
+ 		return E('div', { 'class': 'cbi-section' }, [
+-			E('h2', _('LED indication (Perenio STM32)')),
++			E('h2', _('LED indication')),
+ 			E('p', { 'class': 'cbi-value-description' },
+ 				_('Indicators are driven by the STM32 microcontroller, exactly as in the stock firmware: mcu -p l <name>=<color>[,<mode>]. Colors: white, red, green, blue, magenta, yellow, cyan, orange; 0 turns the indicator off. Automatic mode paints the indicator by the system state (like the stock pim service). The brightness slider sets the global brightness level of the STM32 (0-7) and keeps it after a reboot.')),
+ 			E('table', { 'class': 'table' }, [
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js
+index 7405819a..4c380319 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/mwan.js
+@@ -160,7 +160,7 @@ return view.extend({
+ 		var disableBtn = E('button', { 'class': 'cbi-button', 'type': 'button' }, _('Disable'));
+ 
+ 		var body = E('div', { 'class': 'pejir-mwan' }, [
+-			E('h2', {}, _('Multi-WAN: WAN and LTE (PEJIR01)')),
++			E('h2', {}, _('Multi-WAN')),
+ 			E('div', { 'class': 'cbi-map' }, [
+ 				E('h3', {}, _('Operation mode')),
+ 				E('div', { 'class': 'cbi-section' }, [
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
+index b78cf5b0..3fc576dd 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/term.js
+@@ -177,7 +177,7 @@ return view.extend({
+ 		});
+ 
+ 		return E([
+-			E('h2', _('Terminal (PEJIR01)')),
++			E('h2', _('Web terminal')),
+ 			E('div', { 'class': 'cbi-map' }, [
+ 				E('div', { 'class': 'cbi-section' }, [
+ 					E('h3', _('Web terminal in the browser')),
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/zigbee.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/zigbee.js
+index 50a54591..4f8f0bf2 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/zigbee.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/zigbee.js
+@@ -88,7 +88,7 @@ return view.extend({
+ 		var panelUrl = 'http://' + (uci.get('network', 'lan', 'ipaddr') || '192.168.2.1') + ':8080';
+ 
+ 		return E('div', { 'class': 'cbi-section' }, [
+-			E('h2', {}, _('Zigbee module (PEJIR01)')),
++			E('h2', {}, _('Zigbee module')),
+ 			E('div', { 'class': 'cbi-section-descr' },
+ 				_('The EFR32 Zigbee module of the router. It talks to HOMEd over EZSP. While HOMEd is running, it keeps the port, so the module cannot be checked - its state is then taken from the HOMEd log. If the module does not answer, its NCP firmware can be flashed with a Gecko image (.gbl); the flash resets the Zigbee module only and needs internet access to download the firmware.')),
+ 
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index bbdc9a9d..e519cd1c 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -9,8 +9,6 @@ msgstr ""
+ "Language: be\n"
+ "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+ 
+-msgid "Battery and power (Perenio STM32)"
+-msgstr "Батарэя і харчаванне (Perenio STM32)"
+ 
+ msgid "Battery voltage"
+ msgstr "Напружанне батарэі"
+@@ -48,8 +46,6 @@ msgstr "Не ўдалося выканаць дыягностыку: "
+ msgid "unknown error"
+ msgstr "невядомая памылка"
+ 
+-msgid "USB, LTE and battery diagnostics (PEJIR01)"
+-msgstr "Дыягностыка USB, LTE і батарэі (PEJIR01)"
+ 
+ msgid "Status summary: USB controller and connected devices, modem, LTE \"\"interface, STM32 services and battery data. Copy the contents of the \"\"block below."
+ msgstr "Зводка стану: USB-кантролер і падлучаныя прылады, мадэм, \"\"інтэрфейс LTE, службы STM32 і дадзеныя батарэі. Скапіюйце змесціва \"\"блока ніжэй."
+@@ -99,8 +95,6 @@ msgstr "Версія сцёкі прашыўкі"
+ msgid "Load from idata"
+ msgstr "Загрузіць з idata"
+ 
+-msgid "Factory data (Perenio)"
+-msgstr "Завадскія дадзеныя (Perenio)"
+ 
+ msgid "Data from the factory idata section: stock Wi-Fi names and \"\"passwords, the factory administrator password and the serial number. \"\"They are already applied to the firmware at first boot; they can be \"\"viewed here."
+ msgstr "Дадзеныя з завадскога часткі idata: імя і пароль штатных Wi-Fi, завадскі пароль адміністратара, серыйны нумар. Пры першым уключэнні яны ўжо ўжытыя да прашыўкі, тут іх можна паглядзець."
+@@ -324,8 +318,6 @@ msgstr "Чытэльны дыяпазоны мадэма..."
+ msgid "No data"
+ msgstr "Няма дадзеных"
+ 
+-msgid "LED indication (Perenio STM32)"
+-msgstr "Светлавая індыкацыя (Perenio STM32)"
+ 
+ msgid "Off"
+ msgstr "Выкл."
+@@ -540,8 +532,6 @@ msgstr "Перазагрузіць мадэм"
+ msgid "Talking to the modem..."
+ msgstr "Абмен з мадэмам..."
+ 
+-msgid "Zigbee module (PEJIR01)"
+-msgstr "Модуль Zigbee (PEJIR01)"
+ 
+ msgid "Check the EFR32 Zigbee module and flash the NCP firmware if the module does not answer as an EZSP NCP. Flashing resets the Zigbee module only; the STM32 channel is not affected. Requires internet access to download the firmware from the release."
+ msgstr "Праверка модуля Zigbee EFR32 і прашыўка NCP-прашыўкі, калі модуль не адказвае як EZSP NCP. Прашыўка перазапускае толькі модуль Zigbee, канал STM32 не закранаецца. Патрэбен інтэрнэт, каб спампаваць прашыўку з рэлізу."
+@@ -891,8 +881,6 @@ msgstr "канала няма"
+ msgid "The kernel has no nftables numgen support, so balancing is unavailable and the module works as failover."
+ msgstr "У ядры няма падтрымкі nftables numgen, таму балансіроўка недаступная і модуль працуе як рэзерв."
+ 
+-msgid "Multi-WAN: WAN and LTE (PEJIR01)"
+-msgstr "Multi-WAN: WAN і LTE (PEJIR01)"
+ 
+ msgid "Enabled"
+ msgstr "Уключана"
+@@ -1011,8 +999,6 @@ msgid "LED indication"
+ msgstr "Індыкацыя"
+ 
+ 
+-msgid "Terminal (PEJIR01)"
+-msgstr "Тэрмінал (PEJIR01)"
+ 
+ msgid "Web terminal in the browser"
+ msgstr "Вэб-тэрмінал у браўзеры"
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 2f6257f0..66ec1df8 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -8,8 +8,6 @@ msgstr ""
+ "Content-Type: text/plain; charset=UTF-8\n"
+ "Language: ru\n"
+ "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+-msgid "Battery and power (Perenio STM32)"
+-msgstr "Батарея и питание (Perenio STM32)"
+ msgid "Battery voltage"
+ msgstr "Напряжение батареи"
+ msgid "Battery level"
+@@ -36,8 +34,6 @@ msgid "Failed to run diagnostics: "
+ msgstr "Не удалось выполнить диагностику: "
+ msgid "unknown error"
+ msgstr "неизвестная ошибка"
+-msgid "USB, LTE and battery diagnostics (PEJIR01)"
+-msgstr "Диагностика USB, LTE и батареи (PEJIR01)"
+ msgid "Status summary: USB controller and connected devices, modem, LTE "
+ "interface, STM32 services and battery data. Copy the contents of the "
+ "block below."
+@@ -74,8 +70,6 @@ msgid "Stock firmware version"
+ msgstr "Версия стоковой прошивки"
+ msgid "Load from idata"
+ msgstr "Загрузить из idata"
+-msgid "Factory data (Perenio)"
+-msgstr "Заводские данные (Perenio)"
+ msgid "Data from the factory idata section: stock Wi-Fi names and "
+ "passwords, the factory administrator password and the serial number. "
+ "They are already applied to the firmware at first boot; they can be "
+@@ -236,8 +230,6 @@ msgstr "Читаем диапазоны модема..."
+ msgid "No data"
+ msgstr "Нет данных"
+ 
+-msgid "LED indication (Perenio STM32)"
+-msgstr "Световая индикация (Perenio STM32)"
+ msgid "Off"
+ msgstr "Выкл."
+ msgid "White"
+@@ -380,8 +372,6 @@ msgid "Restart modem"
+ msgstr "Перезагрузить модем"
+ msgid "Talking to the modem..."
+ msgstr "Обмен с модемом..."
+-msgid "Zigbee module (PEJIR01)"
+-msgstr "Модуль Zigbee (PEJIR01)"
+ msgid "Check the EFR32 Zigbee module and flash the NCP firmware if the module does not answer as an EZSP NCP. Flashing resets the Zigbee module only; the STM32 channel is not affected. Requires internet access to download the firmware from the release."
+ msgstr "Проверка модуля Zigbee EFR32 и прошивка NCP-прошивки, если модуль не отвечает как EZSP NCP. Прошивка перезапускает только модуль Zigbee, канал STM32 не затрагивается. Нужен интернет, чтобы скачать прошивку из релиза."
+ msgid "(not checked yet)"
+@@ -620,8 +610,6 @@ msgid "link down"
+ msgstr "канала нет"
+ msgid "The kernel has no nftables numgen support, so balancing is unavailable and the module works as failover."
+ msgstr "В ядре нет поддержки nftables numgen, поэтому балансировка недоступна и модуль работает как резерв."
+-msgid "Multi-WAN: WAN and LTE (PEJIR01)"
+-msgstr "Multi-WAN: WAN и LTE (PEJIR01)"
+ msgid "Enabled"
+ msgstr "Включено"
+ msgid "The module is disabled by default. While it is off it does not change the routing at all."
+@@ -699,8 +687,6 @@ msgstr "Непрочитанные сообщения"
+ msgid "Battery"
+ msgstr "Батарея"
+ 
+-msgid "Factory data (Perenio)"
+-msgstr "Заводские данные (Perenio)"
+ 
+ msgid "Hardware diagnostics"
+ msgstr "Диагностика оборудования"
+@@ -708,15 +694,9 @@ msgstr "Диагностика оборудования"
+ msgid "LED indication"
+ msgstr "Индикация"
+ 
+-msgid "Zigbee module (PEJIR01)"
+-msgstr "Zigbee-модуль (PEJIR01)"
+ 
+-msgid "Multi-WAN: WAN and LTE (PEJIR01)"
+-msgstr "Multi-WAN: WAN и LTE (PEJIR01)"
+ 
+ 
+-msgid "Terminal (PEJIR01)"
+-msgstr "Терминал (PEJIR01)"
+ 
+ msgid "Web terminal in the browser"
+ msgstr "Веб-терминал в браузере"
+-- 
+2.39.5
+

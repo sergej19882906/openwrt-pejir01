@@ -140,6 +140,7 @@ jobs:
           sh tests/test-modem-ctl.sh
           sh tests/test-menu-json.sh
           sh tests/test-menu-restructured.sh
+          sh tests/test-page-headings.sh
           sh tests/test-modem-family.sh
           sh tests/test-upgrade-purge.sh
           sh tests/test-zigbee-ncp.sh
