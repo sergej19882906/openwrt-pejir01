@@ -239,6 +239,7 @@ jobs:
           sh tests/test-esim-lpac-source.sh
           sh tests/test-esim-helper.sh
           sh tests/test-modem-page.sh
+          sh tests/test-modem-ext-ip.sh
           sh tests/test-modem-page-render.sh
           sh tests/test-modem-page-dom-order.sh
           sh tests/test-modem-page-styles.sh

@@ -1,0 +1,283 @@
+From 8b9885644a439256126b67bce925d3455a445b4c Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Thu, 31 Dec 2026 09:01:41 GMT
+Subject: =?utf-8?b?bW9kZW06INCy0L3QtdGI0L3QuNC1IElQdjQvSVB2NiDQvtGCINC+0L/QtdGA0LDR?=
+ =?utf-8?b?gtC+0YDQsCDQuCDQv9C10YDQtdC40LzQtdC90L7QstCw0L3QuNC1INCy0LrQu9Cw?=
+ =?utf-8?b?0LTQutC4IMKr0J/QvtC00LrQu9GO0YfQtdC90LjQtcK7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/modem.css          |  7 +++
+ .../resources/view/perenio/modem.js           | 32 +++++++++++--
+ .../po/be/luci-app-perenio.po                 | 15 +++++--
+ .../po/ru/luci-app-perenio.po                 | 15 +++++--
+ .../root/usr/share/modeminfo/modeminfo        | 45 +++++++++++++++++--
+ .../usr/share/modeminfo/scripts/GENERIC.at    |  5 +++
+ .../root/usr/share/modeminfo/scripts/GOSUN.at |  7 +++
+ 7 files changed, 113 insertions(+), 13 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css
+index 19eebd86..9c07cca0 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.css
+@@ -143,6 +143,13 @@
+ 	min-width: 0;
+ }
+ 
++.pm-info-line {
++	display: flex;
++	gap: .35em;
++	align-items: baseline;
++	white-space: nowrap;
++}
++
+ .pm-info-tech {
+ 	font-weight: 600;
+ 	opacity: 1;
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index d1b81c16..43f8d2b7 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -179,6 +179,13 @@ var PM_CSS = [
+ 	"\tmin-width: 0;",
+ 	"}",
+ 	"",
++	".pm-info-line {",
++	"\tdisplay: flex;",
++	"\tgap: .35em;",
++	"\talign-items: baseline;",
++	"\twhite-space: nowrap;",
++	"}",
++	"",
+ 	".pm-info-tech {",
+ 	"\tfont-weight: 600;",
+ 	"\topacity: 1;",
+@@ -493,7 +500,7 @@ function readSmsServiceState() {
+ var TABS = [
+ 	{ 'id': 'pm-state', 'title': _('Status') },
+ 	{ 'id': 'pm-bands', 'title': _('Bands') },
+-	{ 'id': 'pm-conn', 'title': _('Connection') },
++	{ 'id': 'pm-conn', 'title': _('LTE settings') },
+ 	{ 'id': 'pm-sim', 'title': _('SIM card') },
+ 	{ 'id': 'pm-sms', 'title': _('SMS') },
+ 	{ 'id': 'pm-ussd', 'title': _('USSD') },
+@@ -1003,6 +1010,11 @@ function paintState() {
+ 
+ 	setText('pm-ip', ip);
+ 
++	/* Адреса, выданные модему оператором: IPv4 (публичный или CGNAT) и
++	 * IPv6. Без них по странице нельзя понять, какой адрес открыт наружу. */
++	setText('pm-ext-ipv4', dash(m.ext_ipv4));
++	setText('pm-ext-ipv6', dash(m.ext_ipv6));
++
+ 	paintModems();
+ }
+ 
+@@ -1077,9 +1089,21 @@ return view.extend({
+ 					E('span', { 'class': 'pm-info-net', 'id': 'pm-tech' }, '-')
+ 				]),
+ 				E('div', { 'class': 'pm-info-info' }, [
+-					E('span', { 'class': 'pm-info-tech' }, _('Connection')),
+-					E('span', {}, ' '),
+-					E('span', { 'id': 'pm-ip' }, '-')
++					E('div', { 'class': 'pm-info-line' }, [
++						E('span', { 'class': 'pm-info-tech' }, _('External IPv4')),
++						E('span', {}, ' '),
++						E('span', { 'id': 'pm-ext-ipv4' }, '-')
++					]),
++					E('div', { 'class': 'pm-info-line' }, [
++						E('span', { 'class': 'pm-info-tech' }, _('External IPv6')),
++						E('span', {}, ' '),
++						E('span', { 'id': 'pm-ext-ipv6' }, '-')
++					]),
++					E('div', { 'class': 'pm-info-line' }, [
++						E('span', { 'class': 'pm-info-tech' }, _('Local IP')),
++						E('span', {}, ' '),
++						E('span', { 'id': 'pm-ip' }, '-')
++					])
+ 				]),
+ 				E('div', { 'class': 'pm-info-right' }, [
+ 					E('span', { 'id': 'pm-state-chip' }, '-')
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index 6e93e403..4f442453 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -445,6 +445,18 @@ msgstr "IPv6"
+ msgid "IPv4 and IPv6"
+ msgstr "IPv4 і IPv6"
+ 
++msgid "External IPv4"
++msgstr "Знешні IPv4"
++
++msgid "External IPv6"
++msgstr "Знешні IPv6"
++
++msgid "Local IP"
++msgstr "Лакальны IP"
++
++msgid "LTE settings"
++msgstr "Налады LTE"
++
+ msgid "Username"
+ msgstr "Імя карыстальніка"
+ 
+@@ -1047,9 +1059,6 @@ msgstr "Статус"
+ msgid "Bands"
+ msgstr "Дыяпазоны"
+ 
+-msgid "Connection"
+-msgstr "Падключэнне"
+-
+ msgid "USSD"
+ msgstr "USSD"
+ 
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 65128ef4..4f2f7ede 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -314,6 +314,18 @@ msgid "IPv6"
+ msgstr "IPv6"
+ msgid "IPv4 and IPv6"
+ msgstr "IPv4 и IPv6"
++
++msgid "External IPv4"
++msgstr "Внешний IPv4"
++
++msgid "External IPv6"
++msgstr "Внешний IPv6"
++
++msgid "Local IP"
++msgstr "Локальный IP"
++
++msgid "LTE settings"
++msgstr "Настройки LTE"
+ msgid "Username"
+ msgstr "Имя пользователя"
+ msgid "Password"
+@@ -745,9 +757,6 @@ msgstr "Статус"
+ msgid "Bands"
+ msgstr "Диапазоны"
+ 
+-msgid "Connection"
+-msgstr "Подключение"
+-
+ msgid "USSD"
+ msgstr "USSD"
+ 
+diff --git a/package/modeminfo/root/usr/share/modeminfo/modeminfo b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+index f7292388..9f966af8 100755
+--- a/package/modeminfo/root/usr/share/modeminfo/modeminfo
++++ b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+@@ -27,6 +27,41 @@ get_conn_ip(){
+ 	[ -n "$IP" ] || IP="--"
+ }
+ 
++# Внешние адреса, выданные модему оператором.
++#
++# Поле ip выше - это адрес LTE-интерфейса самого роутера: его выдал
++# модем по DHCP, из сети оператора он не пришёл. Пользователю нужен
++# адрес, который оператор выдал МОДЕМУ: по нему видно, есть ли публичный
++# IPv4 (иначе CGNAT) и какой IPv6 выдан оператором.
++#
++# Где смотреть:
++#   AT+CGPADDR=1   -> +CGPADDR: 1,"10.55.12.34"
++#   AT+CGCONTRDP=1 -> +CGCONTRDP: 1,5,"10.55.12.34","10.55.12.1",...
++#   AT+CGIPADDR?   -> +CGIPADDR: 1,"2001:db8::1"   (IPv6, не все модемы)
++#
++# Разбор намеренно толерантный: модемы отвечают по-разному, часть команд
++# может дать ERROR, а IPv6-адрес оператор может отдать и в CGPADDR.
++# Всё, что не похоже на адрес, просто игнорируется.
++get_ext_ips(){
++	EXT_IPV4=$(echo "$O" | awk -F'"' '
++		/^\+CGPADDR:/ || /^\+CGCONTRDP:/ {
++			for (i = 2; i <= NF; i += 2)
++				if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {
++					print $i
++					exit
++				}
++		}')
++
++	EXT_IPV6=$(echo "$O" | awk -F'"' '
++		/^\+CGPADDR:/ || /^\+CGIPADDR:/ || /^\+CGCONTRDP:/ {
++			for (i = 2; i <= NF; i += 2)
++				if ($i ~ /:/ && $i ~ /[0-9A-Fa-f]/ && $i != "::" && $i !~ /^fe80:/) {
++					print $i
++					exit
++				}
++		}')
++}
++
+ function json_status() {
+ 	cat << EOF
+ 	{
+@@ -56,7 +91,9 @@ function json_status() {
+ 		"iccid": "$ICCID",
+ 		"imsi": "$IMSI",
+ 		"pci": "$PCI",
+-		"ip": "$IP"
++		"ip": "$IP",
++		"ext_ipv4": "$EXT_IPV4",
++		"ext_ipv6": "$EXT_IPV6"
+ EOF
+ }
+ 
+@@ -64,7 +101,8 @@ EOF
+ 
+ function if_null() {
+         for var in DEVICE COPS MODE CSQ_PER LAC CSQ_RSSI SINR RSRP \
+-                        RSRQ IMEI REGST EARFCN CHIPTEMP FW BWDL ICCID IMSI; do
++                        RSRQ IMEI REGST EARFCN CHIPTEMP FW BWDL ICCID IMSI \
++                        EXT_IPV4 EXT_IPV6; do
+                 if [ "x$(eval echo \${$var})" = "x" ]; then
+                         eval $var='--'
+                 fi
+@@ -115,6 +153,7 @@ for s in $SECTIONS; do
+ 			get_device_info
+ 			get_data_in >/dev/null 2>&1
+ 			get_conn_ip
++			get_ext_ips
+ 			if_null
+ 			json_status
+ 		fi
+@@ -124,7 +163,7 @@ for s in $SECTIONS; do
+ 			echo "	},"
+ 		fi
+ 		# flush modem variables
+-		unset BWCA SCC SC BWDx BWPx BWCx BWDL LTE_CA IP \
++		unset BWCA SCC SC BWDx BWPx BWCx BWDL LTE_CA IP EXT_IPV4 EXT_IPV6 \
+         	        DEVICE COPS MODE CSQ_PER LAC CSQ_RSSI \
+                 	SINR RSRP IMEI REGST EARFCN CHIPTEMP FW \
+ 	                ICCID IMSI RSRQ DISTANCE
+diff --git a/package/modeminfo/root/usr/share/modeminfo/scripts/GENERIC.at b/package/modeminfo/root/usr/share/modeminfo/scripts/GENERIC.at
+index 3b7edf79..11a8920a 100644
+--- a/package/modeminfo/root/usr/share/modeminfo/scripts/GENERIC.at
++++ b/package/modeminfo/root/usr/share/modeminfo/scripts/GENERIC.at
+@@ -4,3 +4,8 @@ AT+COPS=3,0; +COPS?
+ AT+CREG=2; +CREG?
+ AT+CGREG=2; +CGREG?
+ AT+CGMI; +CGMM; +CGMR; +ICCID; +CGSN; +CIMI
++# Адреса, выданные модему оператором (для страницы «Модем»).
++AT+CGPADDR=1
++AT+CGPADDR=2
++AT+CGCONTRDP
++AT+CGIPADDR?
+diff --git a/package/modeminfo/root/usr/share/modeminfo/scripts/GOSUN.at b/package/modeminfo/root/usr/share/modeminfo/scripts/GOSUN.at
+index be44f49f..9edb7c4e 100644
+--- a/package/modeminfo/root/usr/share/modeminfo/scripts/GOSUN.at
++++ b/package/modeminfo/root/usr/share/modeminfo/scripts/GOSUN.at
+@@ -3,3 +3,10 @@ AT+COPS=3,0; +COPS?; +CREG?; +CGREG?; +CGREG?; +CEREG?; +CSQ
+ AT+EEMGINFO?
+ AT+ZCHIPTEMP?
+ AT+CGMI; +CGMM; +CGMR; +ZGETICCID; +CIMI ;+CGSN
++# Адреса, выданные модему оператором (не те, что модем выдал нам по DHCP).
++# CGPADDR - адреса PDP-контекста, CGCONTRDP - параметры активного
++# контекста, CGIPADDR - адреса IPv6 (модемы без него отвечают ERROR).
++AT+CGPADDR=1
++AT+CGPADDR=2
++AT+CGCONTRDP
++AT+CGIPADDR?
+-- 
+2.39.5
+
