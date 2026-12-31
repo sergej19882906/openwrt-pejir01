@@ -1,0 +1,156 @@
+From f5302738053296525920380bc98c6fcc6e0ec425 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Thu, 31 Dec 2026 10:51:31 GMT
+Subject: =?utf-8?b?bHVjaTog0LfQvdCw0YfQutC4IFNNUyDQuCBMVEUg0LIg0YjQsNC/0LrQtSDQstC1?=
+ =?utf-8?b?0LTRg9GCINC90LAg0YHRg9GJ0LXRgdGC0LLRg9GO0YnQuNC1INGB0YLRgNCw0L3Q?=
+ =?utf-8?b?uNGG0YsgKNCx0YvQuyA0MDQp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../luci-static/resources/lte-indicator.js    |  8 +++-
+ .../luci-static/resources/sms-indicator.js    |  8 +++-
+ .../resources/view/perenio/modem.js           | 47 ++++++++++++++++++-
+ 3 files changed, 58 insertions(+), 5 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/lte-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/lte-indicator.js
+index 9b8c9e21..c0cec210 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/lte-indicator.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/lte-indicator.js
+@@ -21,7 +21,11 @@
+  */
+ 
+ var STATE_FILE = '/tmp/pejir-signal';
+-var LTE_LINK = 'admin/status/perenio-lte';
++/* Отдельной страницы «Настройки LTE» в меню LuCI нет: настройки LTE
++ * живут вкладкой «pm-conn» на странице «Модем». Значок сети ведёт туда
++ * с якорем - вкладку открывает сама страница. */
++var LTE_LINK = 'admin/modem/pejir';
++var LTE_TAB = 'pm-conn';
+ 
+ var COLORS = {
+ 	'LTE': '#2e7d32',
+@@ -139,7 +143,7 @@ function indicator() {
+ 		el.style.whiteSpace = 'nowrap';
+ 		el.style.marginLeft = '8px';
+ 		el.addEventListener('click', function() {
+-			window.location.href = L.url(LTE_LINK);
++			window.location.href = L.url(LTE_LINK) + '#' + LTE_TAB;
+ 		});
+ 
+ 		div.appendChild(el);
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/sms-indicator.js b/package/luci-app-perenio/htdocs/luci-static/resources/sms-indicator.js
+index a3e51c9d..d19cb9ba 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/sms-indicator.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/sms-indicator.js
+@@ -26,7 +26,11 @@
+  */
+ 
+ var BADGE_FILE = '/tmp/pejir-sms-badge';
+-var SMS_LINK = 'admin/status/perenio-sms';
++/* Отдельной страницы SMS в меню LuCI нет: переписка живёт вкладкой
++ * «pm-sms» на странице «Модем». Значок непрочитанных SMS ведёт туда
++ * с якорем - вкладку открывает сама страница. */
++var SMS_LINK = 'admin/modem/pejir';
++var SMS_TAB = 'pm-sms';
+ var ICON = '/luci-static/perenio/images/sms/envelope.svg';
+ 
+ /* Разбор файла состояния: "unread=2\ntotal=5". */
+@@ -69,7 +73,7 @@ function indicator() {
+ 		el.style.cursor = 'pointer';
+ 		el.style.whiteSpace = 'nowrap';
+ 		el.addEventListener('click', function() {
+-			window.location.href = L.url(SMS_LINK);
++			window.location.href = L.url(SMS_LINK) + '#' + SMS_TAB;
+ 		});
+ 
+ 		div.appendChild(el);
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index 43f8d2b7..42e9156d 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -915,6 +915,31 @@ function tabs() {
+ 	return TABS;
+ }
+ 
++/* Вкладку можно открыть ссылкой: значки SMS и LTE в шапке ведут на
++ * страницу «Модем» с якорем - '#pm-sms' или '#pm-conn'.
++ *
++ * Якорь в адресной строке LuCI не трогает (страница грузится обычным
++ * запросом, без SPA-роутера), поэтому он доходит до браузера и его
++ * видит location.hash. На случай, если якорь всё-таки потерялся,
++ * понимаем и «?tab=pm-sms».
++ *
++ * Возвращаем id вкладки или пустую строку, если такой вкладки нет. */
++function tabFromUrl() {
++	var ids = tabs().map(function(t) { return t.id; });
++	var loc = (typeof window !== 'undefined' && window.location) ? window.location : null;
++	var h = loc ? (loc.hash || '').replace(/^#/, '') : '';
++
++	if (h && ids.indexOf(h) >= 0)
++		return h;
++
++	var m = loc ? /[?&]tab=([^&]+)/.exec(loc.search || '') : null;
++
++	if (m && ids.indexOf(m[1]) >= 0)
++		return m[1];
++
++	return '';
++}
++
+ /* Имя модема для переключателя: модель из данных, иначе номер. */
+ function modemName(m, index) {
+ 	var name = dash(m && (m.model || m.product || m.name));
+@@ -1037,6 +1062,13 @@ return view.extend({
+ 		loadCss();
+ 
+ 		var self = this;
++
++		/* Вкладка из ссылки (значок SMS или LTE в шапке). */
++		var start = tabFromUrl();
++
++		if (start)
++			ACTIVE = start;
++
+ 		var root = E('div', { 'class': 'pm' });
+ 
+ 		/* Шапка: имя модема и вкладки. */
+@@ -1077,7 +1109,8 @@ return view.extend({
+ 		btnRefresh.addEventListener('click', L.bind(self.doRefresh, self));
+ 
+ 		/* Панель «Состояние». */
+-		var statePanel = E('div', { 'class': 'pm-panel', 'id': 'pm-state' }, [
++		var statePanel = E('div', { 'class': 'pm-panel', 'id': 'pm-state',
++			'style': (ACTIVE == 'pm-state' ? '' : 'display:none') }, [
+ 			E('div', { 'class': 'pm-info' }, [
+ 				E('div', { 'class': 'pm-info-signal' }, [
+ 					E('img', { 'id': 'pm-signal-img', 'alt': _('Signal level') }),
+@@ -1359,12 +1392,24 @@ return view.extend({
+ 
+ 		TIMER = poll.add(L.bind(self.doRefresh, self), 10);
+ 
++		/* Вкладку из ссылки показываем после того, как LuCI вставит дерево
++		 * в документ: до вставки getElementById() ничего не находит, а
++		 * showTab() и loadSms() работают с DOM. */
++		if (ACTIVE != 'pm-state')
++			window.setTimeout(function() { self.showTab(ACTIVE); }, 0);
++
+ 		return root;
+ 	},
+ 
+ 	showTab: function(id) {
+ 		ACTIVE = id;
+ 
++		/* Якорь в адресной строке держим на текущей вкладке: перезагрузка
++		 * страницы и ссылка «из шапки» открывают одну и ту же вкладку. */
++		if (typeof window !== 'undefined' && window.location &&
++		    window.location.hash != '#' + id)
++			window.location.hash = '#' + id;
++
+ 		if (id == 'pm-sms')
+ 			loadSms();
+ 
+-- 
+2.39.5
+

@@ -245,6 +245,9 @@ const ctx = {
 		head: HEAD,
 		getElementsByTagName: function() { return [ HEAD ]; }
 	},
+	/* Адресная строка: страница читает якорь (#pm-sms) и параметр
+	 * ?tab=, чтобы открыться на нужной вкладке. */
+	location: { hash: '', search: '' },
 	console: console,
 	Promise: Promise,
 	JSON: JSON,
