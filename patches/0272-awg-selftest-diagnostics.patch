@@ -1,0 +1,111 @@
+From 3bf486e711d3fbb28e725af0af4b115730ca634d Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Thu, 31 Dec 2026 21:38:33 GMT
+Subject: =?utf-8?b?YXdnOiDRgdCw0LzQvtC/0YDQvtCy0LXRgNC60LAg0L/QvtC60LDQt9GL0LLQsNC1?=
+ =?utf-8?b?0YIg0L/RgNC40YfQuNC90YMg0YHQsdC+0Y8g0Lgg0YPQsdC40YDQsNC10YIg0YHR?=
+ =?utf-8?b?gtCw0YDRi9C1INGC0LXRgdGC0L7QstGL0LUg0LjQvdGC0LXRgNGE0LXQudGB0Ys=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../root/usr/libexec/pejir-awg-selftest       | 61 ++++++++++++++++---
+ 1 file changed, 54 insertions(+), 7 deletions(-)
+
+diff --git a/package/pejir-awg/root/usr/libexec/pejir-awg-selftest b/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
+index fe9b0f45..01f30954 100755
+--- a/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
++++ b/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
+@@ -209,15 +209,53 @@ step_keys() {
+ }
+ 
+ # --- 4) интерфейсы ----------------------------------------------------------
++# Причина последней ошибки: без неё непонятно, почему интерфейс не
++# создался (раньше вывод команд глушился, и в логе оставалось только
++# «не удалось создать интерфейс»).
++ERR=""
++
+ make_iface() {
+ 	# $1 - имя интерфейса, $2 - свой приватный ключ, $3 - порт,
+ 	# $4 - публичный ключ пира, $5 - allowed-ips пира, $6 - endpoint
+ 	# пира, $7 - свой адрес
+-	ip link add dev "$1" type amneziawg 2>/dev/null || return 1
+-	awg set "$1" private-key "$2" listen-port "$3" \
+-		peer "$4" allowed-ips "$5" endpoint "$6" 2>/dev/null || return 1
+-	ip addr add "$7/32" dev "$1" 2>/dev/null || return 1
+-	ip link set "$1" up 2>/dev/null || return 1
++	ERR=""
++	OUT=""
++
++	OUT="$(ip link add dev "$1" type amneziawg 2>&1)"
++
++	if [ $? -ne 0 ]; then
++		# В части сборок ядра тип линка называется wireguard -
++		# пробуем и его.
++		OUT2="$(ip link add dev "$1" type wireguard 2>&1)"
++
++		if [ $? -ne 0 ]; then
++			ERR="ip link add: $OUT $OUT2"
++			return 1
++		fi
++	fi
++
++	OUT="$(awg set "$1" private-key "$2" listen-port "$3" \
++		peer "$4" allowed-ips "$5" endpoint "$6" 2>&1)"
++
++	if [ $? -ne 0 ]; then
++		ERR="awg set: $OUT"
++		return 1
++	fi
++
++	OUT="$(ip addr add "$7/32" dev "$1" 2>&1)"
++
++	if [ $? -ne 0 ]; then
++		ERR="ip addr add: $OUT"
++		return 1
++	fi
++
++	OUT="$(ip link set "$1" up 2>&1)"
++
++	if [ $? -ne 0 ]; then
++		ERR="ip link set up: $OUT"
++		return 1
++	fi
++
+ 	return 0
+ }
+ 
+@@ -225,11 +263,20 @@ step_ifaces() {
+ 	SRV_ALLOWED="$CLI_IP/32,$NET_S2C"
+ 	CLI_ALLOWED="$SRV_IP/32,$NET_C2S"
+ 
++	# Тестовые интерфейсы могли остаться от прерванного прогона -
++	# тогда «ip link add» падает с «File exists». Убираем их заранее.
++	for i in "$SRV_IFACE" "$CLI_IFACE" "$UCI_IFACE"; do
++		if ip link show dev "$i" >/dev/null 2>&1; then
++			say "старый тестовый интерфейс $i найден - удаляем"
++			ip link del dev "$i" 2>/dev/null
++		fi
++	done
++
+ 	if make_iface "$SRV_IFACE" "$SRV_PRIV" "$SRV_PORT" "$CLI_PUB" \
+ 		"$SRV_ALLOWED" "127.0.0.1:$CLI_PORT" "$SRV_IP"; then
+ 		ok "интерфейс $SRV_IFACE создан ($SRV_IP/32, порт $SRV_PORT)"
+ 	else
+-		bad "не удалось создать интерфейс $SRV_IFACE"
++		bad "не удалось создать интерфейс $SRV_IFACE${ERR:+: $ERR}"
+ 		return 1
+ 	fi
+ 
+@@ -237,7 +284,7 @@ step_ifaces() {
+ 		"$CLI_ALLOWED" "127.0.0.1:$SRV_PORT" "$CLI_IP"; then
+ 		ok "интерфейс $CLI_IFACE создан ($CLI_IP/32, порт $CLI_PORT)"
+ 	else
+-		bad "не удалось создать интерфейс $CLI_IFACE"
++		bad "не удалось создать интерфейс $CLI_IFACE${ERR:+: $ERR}"
+ 		return 1
+ 	fi
+ 
+-- 
+2.39.5
+

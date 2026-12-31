@@ -241,6 +241,8 @@ jobs:
           sh tests/test-modem-page.sh
           sh tests/test-modem-ext-ip.sh
           sh tests/test-modem-indicator-links.sh
+          sh tests/test-modem-refresh.sh
+          sh tests/test-awg-selftest-diag.sh
           sh tests/test-modem-page-render.sh
           sh tests/test-modem-page-dom-order.sh
           sh tests/test-modem-page-styles.sh

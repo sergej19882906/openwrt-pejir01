@@ -1,0 +1,195 @@
+From 35b7230d88c8033f0c9c4bfc43d9c0ee398ede63 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Thu, 31 Dec 2026 21:33:35 GMT
+Subject: =?utf-8?b?bW9kZW06INC00LDQvdC90YvQtSDQvdCwINGB0YLRgNCw0L3QuNGG0LUg0L7QsdC9?=
+ =?utf-8?b?0L7QstC70Y/RjtGC0YHRjyDQv9C+INGC0YDQtdCx0L7QstCw0L3QuNGOICjQsdGL?=
+ =?utf-8?b?0LvQsCDQt9Cw0LTQtdGA0LbQutCwINC00L4gMyDQvNC40L3Rg9GCKQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/modem.js           | 97 ++++++++++++++++++-
+ .../share/rpcd/acl.d/luci-app-perenio.json    |  3 +
+ .../root/etc/init.d/pejir-modem-cache         |  2 +-
+ .../root/usr/share/modeminfo/modeminfo        |  1 +
+ 4 files changed, 101 insertions(+), 2 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index 42e9156d..22a5be2a 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -877,6 +877,10 @@ function select(id, options, value) {
+ 	return E('select', { 'id': id, 'class': 'cbi-input-select' }, opts);
+ }
+ 
++/* Команда фонового обновления данных модема. */
++var REFRESH_CMD = '/etc/init.d/pejir-modem-cache';
++var REFRESH_ARGS = [ 'refresh' ];
++
+ /* Файл состояния кладёт фоновый сборщик. */
+ function readState() {
+ 	return fs.read(STATE_FILE).then(function(text) {
+@@ -904,6 +908,70 @@ function readState() {
+ 	});
+ }
+ 
++/* Прочитать файл состояния. fs.read в тестах может вернуть не промис,
++ * поэтому результат приводим к промису явно. */
++function readStateFile() {
++	var p = null;
++
++	try {
++		p = fs.read(STATE_FILE);
++	} catch (e) {
++		p = null;
++	}
++
++	return (p && typeof p.then === 'function') ? p : Promise.resolve('');
++}
++
++/* Запустить опрос модема.
++ *
++ * Данные в /tmp/pejir-modem.json кладёт фоновый демон pejir-modem-cache:
++ * он спрашивает модем раз в минуту, а страница только перечитывает файл.
++ * Поэтому кнопка «Обновить» (и открытие страницы) просят демон обновить
++ * данные сами.
++ *
++ * Опрос идёт В ФОНЕ: демон берёт замок на AT-порт и пропускает опрос,
++ * если порт занят smsd. Браузер ждёт только запуска, а не обмена с
++ * модемом, поэтому страница не зависает. */
++function execRefresh() {
++	var p = null;
++
++	try {
++		p = fs.exec(REFRESH_CMD, REFRESH_ARGS);
++	} catch (e) {
++		p = null;
++	}
++
++	return (p && typeof p.then === 'function') ? p : Promise.resolve(null);
++}
++
++/* Дождаться свежих данных: модем опрашивается в фоне, ответ приходит
++ * через несколько секунд. Читаем файл, пока он не изменится. */
++function waitFresh(before, tries) {
++	tries = tries || 0;
++
++	return readStateFile().then(function(text) {
++		if (text && text !== before)
++			return readState().then(function() {
++				paintState();
++
++				return null;
++			});
++
++		return null;
++	}).catch(function() {
++		return null;
++	}).then(function() {
++		if (tries >= 9)
++			return null;
++
++		return new Promise(function(resolve) {
++			setTimeout(function() {
++				resolve(waitFresh(before, tries + 1));
++			}, 2000);
++		});
++	});
++}
++
+ /* Все вкладки: базовые плюс eSIM, если в образе есть lpac.
+  *
+  * Само наличие eUICC проверяется при открытии вкладки (нужен AT-обмен с
+@@ -1053,6 +1121,10 @@ return view.extend({
+ 			return hasLpac().then(function(ok) {
+ 				HAS_LPAC = ok;
+ 
++				/* При открытии страницы данные могут быть минутой старше:
++				 * просим демон обновить их (опрос идёт в фоне). */
++				execRefresh();
++
+ 				return null;
+ 			});
+ 		});
+@@ -1106,7 +1178,7 @@ return view.extend({
+ 		var btnRefresh = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
+ 			'id': 'pm-refresh' }, _('Refresh'));
+ 
+-		btnRefresh.addEventListener('click', L.bind(self.doRefresh, self));
++		btnRefresh.addEventListener('click', L.bind(self.doCollect, self));
+ 
+ 		/* Панель «Состояние». */
+ 		var statePanel = E('div', { 'class': 'pm-panel', 'id': 'pm-state',
+@@ -1450,6 +1522,29 @@ return view.extend({
+ 			ACTIVE = 'pm-state';
+ 	},
+ 
++	/* Обновить данные модема по требованию: демон опрашивает модем в фоне,
++	 * потом страница показывает новые данные. */
++	doCollect: function() {
++		var self = this;
++		var btn = byId('pm-refresh');
++
++		if (btn)
++			btn.setAttribute('disabled', 'disabled');
++
++		return readStateFile().then(function(text) {
++			return execRefresh().then(function() {
++				return waitFresh(text);
++			});
++		}).catch(function() {
++			return null;
++		}).then(function() {
++			if (btn)
++				btn.removeAttribute('disabled');
++
++			return null;
++		});
++	},
++
+ 	doRefresh: function() {
+ 		var self = this;
+ 
+diff --git a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+index 3a65c049..11ec133d 100644
+--- a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+@@ -136,6 +136,9 @@
+ 				"/etc/init.d/homed-zigbee status": [
+ 					"exec"
+ 				],
++				"/etc/init.d/pejir-modem-cache refresh": [
++					"exec"
++				],
+ 				"/etc/init.d/smstools3 status": [
+ 					"exec"
+ 				],
+diff --git a/package/modeminfo/root/etc/init.d/pejir-modem-cache b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+index 25ce1ae2..5f3dd6f3 100644
+--- a/package/modeminfo/root/etc/init.d/pejir-modem-cache
++++ b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+@@ -30,7 +30,7 @@ MODEMINFO_BIN="${PEJIR_MODEMINFO_BIN:-/usr/bin/modeminfo}"
+ # Путь к самому скрипту (rc.common подменяет $0, поэтому берём из
+ # переменной окружения или из initscript).
+ SELF="${PEJIR_MODEM_SELF:-${initscript:-/etc/init.d/pejir-modem-cache}}"
+-INTERVAL="${PEJIR_MODEM_CACHE_INTERVAL:-180}"
++INTERVAL="${PEJIR_MODEM_CACHE_INTERVAL:-60}"
+ TIMEOUT="${PEJIR_MODEM_CACHE_TIMEOUT:-120}"
+ SMS_OUTBOX="${PEJIR_SMS_OUTBOX:-/var/spool/sms/outgoing}"
+ LOCK_DIR="${PEJIR_MODEM_LOCK:-/tmp/pejir-modem-cache.lock}"
+diff --git a/package/modeminfo/root/usr/share/modeminfo/modeminfo b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+index 9f966af8..8bcfed2c 100755
+--- a/package/modeminfo/root/usr/share/modeminfo/modeminfo
++++ b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+@@ -66,6 +66,7 @@ function json_status() {
+ 	cat << EOF
+ 	{
+ 		"device": "$DEVICE",
++		"ts": "$(date +%s)",
+ 		"cops": "$COPS",
+ 		"mode": "$MODE",
+ 		"csq_per": "$CSQ_PER",
+-- 
+2.39.5
+
