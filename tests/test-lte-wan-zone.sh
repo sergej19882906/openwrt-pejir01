@@ -30,6 +30,7 @@ ok()   { echo "OK: $1"; }
 fail() { echo "FAIL: $1"; FAILED=$((FAILED+1)); }
 
 LTE_INIT="$DEFAULT_TREE/package/pejir-lte-base/root/etc/init.d/47-pejir-lte"
+LTE_HELPER="$DEFAULT_TREE/package/pejir-lte-base/root/usr/libexec/pejir-lte-ipv6"
 MOCK_UCI="$(dirname "$0")/mock-uci-fw.py"
 
 [ -f "$LTE_INIT" ] || { echo "FAIL: нет файла $LTE_INIT"; exit 1; }
@@ -43,8 +44,9 @@ export UCI_FW_STATE="$WORK/uci.state"
 # --- 1. Статические проверки --------------------------------------------
 grep -q 'proto=dhcp' "$LTE_INIT" && ok "в скрипте есть выставление proto=dhcp" \
 	|| fail "нет выставления proto=dhcp - LTE может остаться без адреса"
-grep -q 'proto=dhcpv6' "$LTE_INIT" && ok "в скрипте есть выставление proto=dhcpv6 для lte6" \
-	|| fail "нет выставления proto=dhcpv6 для lte6"
+[ -f "$LTE_HELPER" ] && grep -q 'dhcpv6' "$LTE_HELPER" \
+	&& ok "helper pejir-lte-ipv6 включает lte6 с протоколом dhcpv6" \
+	|| fail "нет helper pejir-lte-ipv6 с протоколом dhcpv6 для lte6"
 grep -q 'add_list firewall.@zone\[$i\].network' "$LTE_INIT" && ok "lte/lte6 добавляются в список сети зоны wan" \
 	|| fail "интерфейсы LTE не добавляются в зону wan"
 grep -q 'masq=1' "$LTE_INIT" && ok "для зоны wan обеспечен маскарадинг" \

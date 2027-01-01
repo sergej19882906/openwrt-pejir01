@@ -13,7 +13,13 @@
 # ЧТО ДОЛЖЕН ДЕЛАТЬ НОВЫЙ ХЕЛПЕР usr/libexec/pejir-lte-apn:
 #   * читать network.lte.apn / .pdptype / .username / .password / .auth;
 #   * печатать первую строку AT+CGDCONT=1,"<PDP>","<APN>";
-#   * печатать вторую строку AT+ZECMCALL=1,... с логином/паролем/auth
+#   * печатать вторую строку AT+ZECMCALL=1,... с типом PDP, логином,
+#     паролем и auth.
+#
+# ИЗМЕНЕНИЕ (патч 0277): умолчание теперь IPv4v6, а не IPv4, и тип PDP
+# передаётся в AT+ZECMCALL всегда (pdp_num: 1 - IPv4, 2 - IPv6,
+# 3 - IPv4v6). Раньше просили только IPv4, из-за чего оператор не выдавал
+# модему IPv6, а интерфейс lte6 с dhcpv6 мутил журнал.
 #     ТОЛЬКО если логин и пароль заданы одновременно: иначе позиции
 #     параметров сдвинутся и модем примет пароль за логин;
 #   * БЕЗ логина и пароля форму команды не менять: текущий
@@ -95,16 +101,16 @@ OUT="$(run_helper "internet" "" "" "" "")"
 LINE1="$(printf '%s\n' "$OUT" | sed -n '1p')"
 LINE2="$(printf '%s\n' "$OUT" | sed -n '2p')"
 
-if [ "$LINE1" = 'AT+CGDCONT=1,"IP","internet"' ]; then
-	ok "CGDCONT с одним APN: $LINE1"
+if [ "$LINE1" = 'AT+CGDCONT=1,"IPV4V6","internet"' ]; then
+	ok "CGDCONT по умолчанию двухстековый (IPv4v6): $LINE1"
 else
-	fail "CGDCONT с одним APN неверный: '$LINE1'"
+	fail "CGDCONT по умолчанию неверный: '$LINE1' (ожидается IPv4v6)"
 fi
 
-if [ "$LINE2" = 'AT+ZECMCALL=1,internet' ]; then
-	ok "ZECMCALL без логина не изменён: $LINE2"
+if [ "$LINE2" = 'AT+ZECMCALL=1,internet,3' ]; then
+	ok "ZECMCALL без логина содержит тип PDP (3 = IPv4v6): $LINE2"
 else
-	fail "ZECMCALL без логина изменился: '$LINE2' (должен остаться AT+ZECMCALL=1,internet)"
+	fail "ZECMCALL без логина неверный: '$LINE2' (ожидается AT+ZECMCALL=1,internet,3)"
 fi
 
 # --- 4) тип PDP ------------------------------------------------------------
@@ -152,7 +158,7 @@ fi
 # --- 6) без логина пароль НЕ отправляется ---------------------------------
 OUT="$(run_helper "internet" "ip" "" "pass1" "pap")"
 LINE2="$(printf '%s\n' "$OUT" | sed -n '2p')"
-if [ "$LINE2" = 'AT+ZECMCALL=1,internet' ]; then
+if [ "$LINE2" = 'AT+ZECMCALL=1,internet,1' ]; then
 	ok "пароль без логина не отправлен - позиции не сдвинуты: $LINE2"
 else
 	fail "пароль без логина отправлен - модем примет пароль за логин: '$LINE2'"
@@ -160,7 +166,7 @@ fi
 
 OUT="$(run_helper "internet" "ip" "user1" "" "pap")"
 LINE2="$(printf '%s\n' "$OUT" | sed -n '2p')"
-if [ "$LINE2" = 'AT+ZECMCALL=1,internet' ]; then
+if [ "$LINE2" = 'AT+ZECMCALL=1,internet,1' ]; then
 	ok "логин без пароля не отправлен - позиции не сдвинуты: $LINE2"
 else
 	fail "логин без пароля отправлен - позиции сдвинуты: '$LINE2'"

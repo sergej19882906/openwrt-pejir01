@@ -239,6 +239,9 @@ jobs:
           sh tests/test-esim-lpac-source.sh
           sh tests/test-esim-helper.sh
           sh tests/test-modem-page.sh
+          sh tests/test-lte6-ipv6.sh
+          sh tests/test-modem-stale-data.sh
+          sh tests/test-lte-dualstack.sh
           sh tests/test-modem-ext-ip.sh
           sh tests/test-modem-indicator-links.sh
           sh tests/test-modem-refresh.sh
@@ -392,6 +395,8 @@ jobs:
           # скрипты миграции со стока и настройки LTE
           check_file "etc/uci-defaults/20-pejir-idata"
           check_file "etc/uci-defaults/40-pejir-lte"
+          # IPv6 над LTE: helper включает lte6 только при наличии IPv6 (релиз .125)
+          check_file "usr/libexec/pejir-lte-ipv6"
           # вендорные бинари
           check_file "usr/bin/mcud"
           check_file "usr/sbin/idata_load"

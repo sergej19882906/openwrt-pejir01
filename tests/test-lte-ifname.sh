@@ -12,6 +12,7 @@ BASE="$(cd "$(dirname "$0")" && pwd)"
 OW="${OW_TEST:-${OPENWRT_TREE:-/workspace/ow-test}}"
 	[ -d "$OW" ] || { echo "FAIL: нет дерева OpenWrt $OW (задайте OW_TEST с деревом OpenWrt)"; exit 1; }
 INIT="$OW/package/pejir-lte-base/root/etc/init.d/47-pejir-lte"
+HELPER="$OW/package/pejir-lte-base/root/usr/libexec/pejir-lte-ipv6"
 
 WORK="$(mktemp -d)"
 export UCI_STATE="$WORK"
@@ -74,12 +75,23 @@ if [ "$got" != "eth1" ]; then
 	echo "FAIL: network.lte.device не обновлён: '$got' (ожидалось eth1)"
 	exit 1
 fi
+# Секцией network.lte6 больше не владеет init-скрипт: её создаёт и
+# удаляет helper pejir-lte-ipv6 (только когда оператор выдал IPv6).
+# Поэтому init-скрипт не должен трогать lte6 - иначе он снова создаст
+# интерфейс с dhcpv6, и odhcp6c начнёт мутить журнал.
 got6="$(uci -q get network.lte6.device)"
-if [ "$got6" != "eth1" ]; then
-	echo "FAIL: network.lte6.device не обновлён: '$got6' (ожидалось eth1)"
+if [ "$got6" != "usb0" ]; then
+	echo "FAIL: init-скрипт изменил network.lte6.device на '$got6' - секцией должен владеть helper pejir-lte-ipv6"
 	exit 1
 fi
-echo "OK: устаревшее usb0 заменено на eth1"
+echo "OK: устаревшее usb0 заменено на eth1 (в network.lte)"
+
+if [ -x "$HELPER" ]; then
+	echo "OK: helper pejir-lte-ipv6 на месте (секцией lte6 владеет он)"
+else
+	echo "FAIL: нет helper pejir-lte-ipv6 - секцией lte6 некому управлять"
+	exit 1
+fi
 
 # --- а если имя корректное — не трогаем ----------------------------------
 cat > "$WORK/network" <<'EOF'

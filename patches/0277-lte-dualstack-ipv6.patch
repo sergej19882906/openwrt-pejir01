@@ -1,0 +1,431 @@
+From 08d66c8f940f18b6a56e586f354d4d2664e58c2e Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Fri, 01 Jan 2027 18:58:51 GMT
+Subject: =?utf-8?b?bmV0OiBMVEUg0L/RgNC+0YHQuNGCINC00LLRg9GF0YHRgtC10LrQvtCy0YvQuSBQ?=
+ =?utf-8?b?RFAt0LrQvtC90YLQtdC60YHRgiAoSVB2NCtJUHY2KSwg0LjQvdGC0LXRgNGE0LXQ?=
+ =?utf-8?b?udGBIGx0ZTYg0LbQuNCy0ZHRgiDRgtC+0LvRjNC60L4g0L/RgNC4INC90LDQu9C4?=
+ =?utf-8?b?0YfQuNC4IElQdjY=?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../root/etc/init.d/pejir-modem-cache         |   7 +
+ package/pejir-lte-base/Makefile               |   3 +-
+ .../root/etc/init.d/47-pejir-lte              | 107 ++++++++++-----
+ .../root/etc/uci-defaults/40-pejir-lte        |  14 +-
+ .../root/usr/libexec/pejir-lte-apn            |  36 +++--
+ .../root/usr/libexec/pejir-lte-ipv6           | 123 ++++++++++++++++++
+ 6 files changed, 240 insertions(+), 50 deletions(-)
+ create mode 100755 package/pejir-lte-base/root/usr/libexec/pejir-lte-ipv6
+
+diff --git a/package/modeminfo/root/etc/init.d/pejir-modem-cache b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+index 5f3dd6f3..caf6d956 100644
+--- a/package/modeminfo/root/etc/init.d/pejir-modem-cache
++++ b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+@@ -111,6 +111,13 @@ do_collect() {
+ 	*'"modem"'*)
+ 		printf '%s\n' "$out" > "$STATE_FILE.tmp" 2>/dev/null &&
+ 			mv -f "$STATE_FILE.tmp" "$STATE_FILE" 2>/dev/null
++		# Свежие данные решают судьбу интерфейса IPv6 над LTE:
++		# если оператор IPv6 не выдал, секция lte6 удаляется, и netifd
++		# больше не перезапускает odhcp6c впустую (в журнале пропадает
++		# "netifd: lte6: cat: write error: Broken pipe").
++		if [ -x /usr/libexec/pejir-lte-ipv6 ]; then
++			/usr/libexec/pejir-lte-ipv6 >/dev/null 2>&1
++		fi
+ 		;;
+ 	*)
+ 		log "модем не ответил (неполный JSON) - данные не обновлены"
+diff --git a/package/pejir-lte-base/Makefile b/package/pejir-lte-base/Makefile
+index 0b84b723..1a76f6a3 100644
+--- a/package/pejir-lte-base/Makefile
++++ b/package/pejir-lte-base/Makefile
+@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
+ 
+ PKG_NAME:=pejir-lte-base
+ PKG_VERSION:=1
+-PKG_RELEASE:=8
++PKG_RELEASE:=9
+ 
+ include $(INCLUDE_DIR)/package.mk
+ 
+@@ -41,6 +41,7 @@ define Package/pejir-lte-base/install
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-band $(1)/usr/libexec/pejir-band
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-at-drain $(1)/usr/libexec/pejir-at-drain
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-lte-apn $(1)/usr/libexec/pejir-lte-apn
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-lte-ipv6 $(1)/usr/libexec/pejir-lte-ipv6
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-modem-family $(1)/usr/libexec/pejir-modem-family
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-at-watch $(1)/usr/libexec/pejir-at-watch
+ 	$(INSTALL_BIN) ./root/usr/libexec/pejir-modem-sms-clean $(1)/usr/libexec/pejir-modem-sms-clean
+diff --git a/package/pejir-lte-base/root/etc/init.d/47-pejir-lte b/package/pejir-lte-base/root/etc/init.d/47-pejir-lte
+index bb2ed8a5..0e83491b 100644
+--- a/package/pejir-lte-base/root/etc/init.d/47-pejir-lte
++++ b/package/pejir-lte-base/root/etc/init.d/47-pejir-lte
+@@ -279,35 +279,13 @@ ensure_lte_section() {
+ 		log "network.lte.apn: задан по умолчанию '$DEFAULT_APN'"
+ 	fi
+ 
+-	if ! uci -q get network.lte6 >/dev/null 2>&1; then
+-		uci set network.lte6=interface
+-		uci set network.lte6.proto=dhcpv6
+-		uci set network.lte6.device="$ifname"
+-		uci set network.lte6.metric=30
+-		uci set network.lte6.reqprefix=auto
+-		uci set network.lte6.norelease=1
+-		log "создан network.lte6 (device=$ifname)"
+-	else
+-		cur="$(uci -q get network.lte6.device || true)"
+-		if [ "$cur" != "$ifname" ] &&
+-		   { [ -z "$cur" ] || [ ! -d "/sys/class/net/$cur" ]; }; then
+-			uci set network.lte6.device="$ifname"
+-			log "network.lte6.device: '$cur' -> '$ifname'"
+-		fi
+-	fi
+-
+-	# IPv6: аналогично - dhcpv6 по умолчанию
+-	cur="$(uci -q get network.lte6.proto || true)"
+-	case "$cur" in
+-		dhcpv6|static|none)
+-			;;
+-		*)
+-			uci set network.lte6.proto=dhcpv6
+-			log "network.lte6.proto: '$cur' -> 'dhcpv6'"
+-			;;
+-	esac
+-	cur="$(uci -q get network.lte6.metric || true)"
+-	[ -n "$cur" ] || uci set network.lte6.metric=30
++	# IPv6 над LTE (network.lte6) здесь намеренно НЕ создаётся.
++	# Секцией этой интерфейса владеет helper /usr/libexec/pejir-lte-ipv6:
++	# он создаёт network.lte6 только когда оператор действительно выдал
++	# модему IPv6, и удаляет её, когда IPv6 нет. Иначе netifd каждые
++	# две минуты перезапускает odhcp6c, и в журнал падает
++	# "netifd: lte6: cat: write error: Broken pipe" - при полностью
++	# рабочем LTE.
+ 
+ 	uci commit network
+ }
+@@ -621,8 +599,70 @@ spawn_retry() {
+ 	fi
+ }
+ 
++# Тип PDP, который мы просим у модема: настройка пользователя, потом
++# переменная окружения (откат на IPv4), потом умолчание IPv4v6.
++effective_pdptype() {
++	local t
++
++	t="$(uci -q get network.lte.pdptype 2>/dev/null || true)"
++	[ -n "$t" ] || t="${PEJIR_LTE_PDPTYPE:-}"
++	[ -n "$t" ] || t="ipv4v6"
++	echo "$t"
++}
++
++# Есть ли IPv4-адрес на интерфейсе модема: модем выдаёт его по DHCP,
++# и адрес появляется только вместе с поднятым PDP-контекстом.
++lte_has_ipv4() {
++	local ifname="$1"
++
++	ip -4 -o addr show dev "$ifname" 2>/dev/null | grep -q 'inet '
++}
++
++# Ждём IPv4-адрес на интерфейсе модема.
++wait_lte_ipv4() {
++	local ifname="$1" waited=0 limit="${PEJIR_LTE_IPV4_WAIT:-30}"
++
++	while [ "$waited" -lt "$limit" ]; do
++		lte_has_ipv4 "$ifname" && return 0
++		sleep 5
++		waited=$((waited + 5))
++	done
++	return 1
++}
++
++# Подъём LTE-интерфейса.
++#
++# Мы просим у модема двухстековый контекст (IPv4+IPv6): оператор с IPv6
++# отдаёт модему оба адреса, и интерфейс lte6 получает IPv6. Если же
++# оператор двухстековый контекст не поддерживает (или модем его не
++# принимает), PDP-контекст не поднимается вовсе - и интернета не будет.
++# В этом случае откатываемся на IPv4-контекст: так LTE работает всегда,
++# а IPv6 включается там, где оператор его даёт.
++bring_up_lte() {
++	local ifname="$1" allow_fallback="$2"
++
++	ifup lte >/dev/null 2>&1
++
++	[ "$allow_fallback" = "1" ] || return 0
++	[ "$(effective_pdptype)" = "ipv4v6" ] || return 0
++
++	wait_lte_ipv4 "$ifname" && return 0
++
++	log "IPv4 не поднялся с типом PDP ipv4v6 - откат на IPv4 (оператор не даёт двухстековый контекст)"
++	PEJIR_LTE_PDPTYPE=ip
++	export PEJIR_LTE_PDPTYPE
++
++	smsd_pause_for_at
++	sync_apn
++	ecm_call
++	smsd_resume_after_at
++
++	ifup lte >/dev/null 2>&1
++	return 0
++}
++
+ start_service() {
+-	local ifname proto have_at=""
++	local ifname proto have_at="" fb=0
+ 
+ 	if [ "$PEJIR_LTE_RETRY" = "1" ]; then
+ 		# Фоновый режим: ждём, пока модем ответит на AT (до 15 минут).
+@@ -643,7 +683,7 @@ start_service() {
+ 		sync_bands
+ 		ecm_call
+ 		smsd_resume_after_at
+-		ifup lte >/dev/null 2>&1
++		bring_up_lte "$ifname" 1
+ 		return 0
+ 	fi
+ 
+@@ -681,7 +721,10 @@ start_service() {
+ 
+ 	proto="$(uci -q get network.lte.proto)"
+ 	if [ "$proto" != "none" ]; then
+-		ifup lte >/dev/null 2>&1
++		# Откат на IPv4 разрешён, только если модем отвечал на AT:
++		# без data call повторять нечего.
++		[ -n "$have_at" ] && fb=1 || fb=0
++		bring_up_lte "$ifname" "$fb"
+ 	fi
+ }
+ 
+diff --git a/package/pejir-lte-base/root/etc/uci-defaults/40-pejir-lte b/package/pejir-lte-base/root/etc/uci-defaults/40-pejir-lte
+index 9b2ab0f3..45d84582 100755
+--- a/package/pejir-lte-base/root/etc/uci-defaults/40-pejir-lte
++++ b/package/pejir-lte-base/root/etc/uci-defaults/40-pejir-lte
+@@ -18,14 +18,12 @@ if ! uci -q get network.lte >/dev/null; then
+   # остаётся DNS-серверов вовсе, и при LTE в качестве WAN интернет
+   # перестаёт разрешать имена.
+ fi
+-# wan6 over LTE (if operator/modem provide IPv6)
+-if ! uci -q get network.lte6 >/dev/null; then
+-  uci set network.lte6=interface
+-  uci set network.lte6.proto='dhcpv6'
+-  uci set network.lte6.metric='30'
+-  uci set network.lte6.reqprefix='auto'
+-  uci set network.lte6.norelease='1'
+-fi
++# wan6 over LTE (if operator/modem provide IPv6) - секцию lte6 создаёт
++# helper /usr/libexec/pejir-lte-ipv6, и только когда оператор реально
++# выдал модему IPv6. Постоянно созданная секция с протоколом dhcpv6 без
++# IPv6 у оператора заставляет netifd каждые две минуты перезапускать
++# odhcp6c, и в журнале появляется
++# "netifd: lte6: cat: write error: Broken pipe".
+ uci commit network
+ 
+ # LTE-интерфейсы обязаны быть в зоне wan: без этого для них нет ни NAT,
+diff --git a/package/pejir-lte-base/root/usr/libexec/pejir-lte-apn b/package/pejir-lte-base/root/usr/libexec/pejir-lte-apn
+index 793c266d..803c65cf 100755
+--- a/package/pejir-lte-base/root/usr/libexec/pejir-lte-apn
++++ b/package/pejir-lte-base/root/usr/libexec/pejir-lte-apn
+@@ -9,6 +9,18 @@
+ #   Наш порт отправлял только AT+ZECMCALL=1,<apn>, поэтому приватные APN
+ #   с логином и паролем не поднимались.
+ #
++# ТИП PDP ПО УМОЛЧАНИЮ - IPv4v6 (pdp_num=3).
++#   Раньше здесь стоял только IPv4 (AT+CGDCONT=1,"IP",...). Из-за этого
++#   оператор не выдавал модему адрес IPv6 (в JSON состояния модема поле
++#   ext_ipv6 было "--"), а интерфейс network.lte6 с протоколом dhcpv6
++#   каждые две минуты перезапускал odhcp6c, и в журнал падало
++#       netifd: lte6 (3976): cat: write error: Broken pipe
++#   Сток Perenio тип PDP выбирал по умолчанию как IPv4v6, поэтому модем
++#   умеет и IPv4, и IPv6 одновременно - просить надо так же.
++#   Тип можно переопределить: network.lte.pdptype = ip | ipv6 | ipv4v6
++#   (или переменной PEJIR_LTE_PDPTYPE - ею пользуется откат на IPv4,
++#   если оператор не поддерживает двухстековый контекст).
++#
+ # Настройки берутся из UCI (те же имена, что и в стоке):
+ #   network.lte.apn       - имя APN;
+ #   network.lte.pdptype   - ip | ipv6 | ipv4v6;
+@@ -20,9 +32,7 @@
+ # ничего не выводится.
+ #
+ # ВАЖНО: логин и пароль передаются только ВМЕСТЕ. Иначе позиции
+-# параметров сдвинутся и модем примет пароль за логин. Без логина и
+-# пароля форма команды не меняется: AT+ZECMCALL=1,<apn> проверен на
+-# живом устройстве.
++# параметров сдвинутся и модем примет пароль за логин.
+ 
+ uci_get() {
+ 	uci -q get "network.lte.$1" 2>/dev/null
+@@ -31,10 +41,17 @@ uci_get() {
+ apn="$(uci_get apn)"
+ [ -n "$apn" ] || exit 0
+ 
+-case "$(uci_get pdptype)" in
++# Тип PDP: сначала настройка пользователя, потом переменная окружения
++# (ею передаётся откат на IPv4), потом умолчание IPv4v6.
++pdptype="$(uci_get pdptype)"
++[ -n "$pdptype" ] || pdptype="${PEJIR_LTE_PDPTYPE:-}"
++[ -n "$pdptype" ] || pdptype="ipv4v6"
++
++case "$pdptype" in
+ 	ipv6)   pdp="IPV6";  pdp_num=2 ;;
+ 	ipv4v6) pdp="IPV4V6"; pdp_num=3 ;;
+-	*)      pdp="IP";    pdp_num=1 ;;
++	ip)     pdp="IP";    pdp_num=1 ;;
++	*)      pdp="IPV4V6"; pdp_num=3 ;;
+ esac
+ 
+ user="$(uci_get username)"
+@@ -50,12 +67,13 @@ esac
+ # PDP-контекст: тип PDP и APN.
+ printf 'AT+CGDCONT=1,"%s","%s"\n' "$pdp" "$apn"
+ 
+-# ECM data call. Параметры авторизации - только вместе с логином и паролем.
+-zecm="AT+ZECMCALL=1,$apn"
++# ECM data call. Тип PDP идёт вторым параметром - так же, как в стоке.
++# Авторизация - только вместе с логином и паролем.
++zecm="AT+ZECMCALL=1,$apn,$pdp_num"
+ if [ -n "$user" ] && [ -n "$pass" ]; then
+-	zecm="$zecm,$pdp_num,$user,$pass"
++	zecm="$zecm,$user,$pass"
+ 	[ -n "$auth_num" ] && zecm="$zecm,$auth_num"
+ fi
+ printf '%s\n' "$zecm"
+ 
+-exit 0
++exit 0
+\ No newline at end of file
+diff --git a/package/pejir-lte-base/root/usr/libexec/pejir-lte-ipv6 b/package/pejir-lte-base/root/usr/libexec/pejir-lte-ipv6
+new file mode 100755
+index 00000000..e7443a91
+--- /dev/null
++++ b/package/pejir-lte-base/root/usr/libexec/pejir-lte-ipv6
+@@ -0,0 +1,123 @@
++#!/bin/sh
++# PEJIR01: интерфейс IPv6 над LTE (network.lte6) - только когда оператор
++# реально выдал модему IPv6.
++#
++# ЗАЧЕМ. Интерфейс network.lte6 с протоколом dhcpv6, когда у оператора
++# нет IPv6, даёт постоянный мусор в журнале:
++#   daemon.notice netifd: lte6 (3976): cat: write error: Broken pipe
++# netifd запускает odhcp6c, тот не получает адреса и через 120 секунд
++# завершается; при завершении закрывается канал netifd, а в
++# /lib/netifd/dhcpv6.script есть "cat /proc/sys/net/ipv6/conf/$device/
++# hop_limit" - cat пишет в закрытый канал и ругается. Сообщение
++# повторяется раз в несколько минут весь день, хотя ничего не сломано.
++#
++# ЧТО ДЕЛАЕТ ХЕЛПЕР.
++#   * читает из /tmp/pejir-modem.json поле ext_ipv6 (его собирает демон
++#     pejir-modem-cache из ответов модема AT+CGPADDR / AT+CGCONTRDP /
++#     AT+CGIPADDR?);
++#   * если IPv6 есть - создаёт network.lte6 (dhcpv6) либо возвращает
++#     секции протокол dhcpv6;
++#   * если IPv6 нет - удаляет секцию network.lte6, чтобы netifd не
++#     запускал odhcp6c впустую;
++#   * после правки конфигурации перечитывает её у netifd
++#     (ubus call network reload).
++#
++# Данные могут устареть (модем не ответил) - тогда helper ничего не
++# меняет: неизвестное состояние не повод ломать рабочий интерфейс.
++
++JSON="${PEJIR_MODEM_JSON:-/tmp/pejir-modem.json}"
++IFACE="lte6"
++DEV_IFACE="lte"
++
++log() {
++	logger -t pejir-lte-ipv6 "$*" 2>/dev/null
++}
++
++# Состояние IPv6 у оператора: yes | no | unknown
++ipv6_state() {
++	local v
++
++	[ -s "$JSON" ] || { echo unknown; return 0; }
++
++	v="$(tr '\n' ' ' < "$JSON" 2>/dev/null |
++		sed -n 's/.*"ext_ipv6"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
++
++	[ -n "$v" ] || { echo unknown; return 0; }
++
++	case "$v" in
++	--|null|none|NULL) echo no; return 0 ;;
++	esac
++
++	case "$v" in
++	*:*) echo yes; return 0 ;;
++	esac
++
++	echo no
++}
++
++have_section() {
++	uci -q get "network.$IFACE" >/dev/null 2>&1
++}
++
++cur_proto() {
++	uci -q get "network.$IFACE.proto" 2>/dev/null || true
++}
++
++reload_network() {
++	if command -v ubus >/dev/null 2>&1; then
++		ubus call network reload >/dev/null 2>&1 && return 0
++	fi
++
++	[ -x /etc/init.d/network ] && /etc/init.d/network reload >/dev/null 2>&1
++	return 0
++}
++
++enable_lte6() {
++	local dev
++
++	dev="$(uci -q get "network.$DEV_IFACE.device" 2>/dev/null || true)"
++	if [ -z "$dev" ]; then
++		log "интерфейс LTE неизвестен - network.$IFACE не создан"
++		return 1
++	fi
++
++	if have_section; then
++		[ "$(cur_proto)" = "dhcpv6" ] && return 0
++		uci set "network.$IFACE.proto=dhcpv6"
++		uci set "network.$IFACE.device=$dev"
++		log "оператор выдал IPv6 - network.$IFACE.proto: '$(cur_proto)' -> 'dhcpv6'"
++	else
++		uci set "network.$IFACE=interface"
++		uci set "network.$IFACE.proto=dhcpv6"
++		uci set "network.$IFACE.device=$dev"
++		uci set "network.$IFACE.metric=30"
++		uci set "network.$IFACE.reqprefix=auto"
++		uci set "network.$IFACE.norelease=1"
++		log "оператор выдал IPv6 - создан network.$IFACE (device=$dev)"
++	fi
++
++	uci commit network
++	reload_network
++	return 0
++}
++
++disable_lte6() {
++	have_section || return 0
++
++	uci delete "network.$IFACE"
++	uci commit network
++	log "оператор не выдал IPv6 - network.$IFACE удалён (odhcp6c больше не мутит журнал)"
++	reload_network
++	return 0
++}
++
++main() {
++	case "$(ipv6_state)" in
++	yes) enable_lte6 ;;
++	no) disable_lte6 ;;
++	*) log "состояние IPv6 неизвестно - ничего не меняю" ;;
++	esac
++	return 0
++}
++
++main
+\ No newline at end of file
+-- 
+2.39.5
+

@@ -1,0 +1,115 @@
+From 22262393573ab9e8b65ca2479a67c1ce0e9aa56a Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Fri, 01 Jan 2027 19:01:03 GMT
+Subject: =?utf-8?b?bHVjaTog0LTQsNC90L3Ri9C1INC80L7QtNC10LzQsCDQvdC1INC/0YDQvtC/0LDQ?=
+ =?utf-8?b?tNCw0Y7RgiAtINC/0YPRgdGC0L7QuSDRgdC90LjQvNC+0Log0L3QtSDQv9GD0LHQ?=
+ =?utf-8?b?u9C40LrRg9C10YLRgdGPLCDRgdGC0YDQsNC90LjRhtCwINC90LUg0LfQsNGC0LjR?=
+ =?utf-8?b?gNCw0LXRgiDQt9C90LDRh9C10L3QuNGPINC/0YDQvtGH0LXRgNC60LDQvNC4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/modem.js           | 19 ++++++---
+ .../root/etc/init.d/pejir-modem-cache         | 40 ++++++++++++++++++-
+ 2 files changed, 52 insertions(+), 7 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index 5eda1812..d668ce0c 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -979,8 +979,11 @@ function watchFresh(mtime, tries) {
+ 
+ 	return stateMtime().then(function(now) {
+ 		if (now && now !== mtime)
+-			return readState().then(function() {
+-				paintState();
++			return readState().then(function(m) {
++				/* Пустой снимок не перерисовываем: прежние значения
++				 * лучше, чем прочерки. */
++				if (m)
++					paintState();
+ 
+ 				return null;
+ 			});
+@@ -1592,10 +1595,16 @@ return view.extend({
+ 	doRefresh: function() {
+ 		var self = this;
+ 
+-		return readState().then(function() {
+-			paintState();
++		return readState().then(function(m) {
++			/* Файл не прочитан или в нём нет модема - перерисовывать
++			 * нечего: иначе вместо данных на экране появятся
++			 * прочерки (данные "пропадают"). */
++			if (m)
++				paintState();
++
++			return null;
+ 		}).catch(function() {
+-			paintState();
++			return null;
+ 		}).then(function() {
+ 			/* Пока открыта вкладка «Диагностика», обновляем и
+ 			 * состояние сервиса SMS - иначе данные в блоке
+diff --git a/package/modeminfo/root/etc/init.d/pejir-modem-cache b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+index caf6d956..c8ca456d 100644
+--- a/package/modeminfo/root/etc/init.d/pejir-modem-cache
++++ b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+@@ -86,6 +86,34 @@ sms_busy() {
+ 	[ -n "$(ls -1 "$SMS_OUTBOX" 2>/dev/null | head -1)" ]
+ }
+ 
++# Есть ли в снимке настоящие значения.
++#
++# Модем может не ответить: AT-порт держит smsd, или модем просто молчит.
++# Тогда modeminfo отдаёт секцию, где все поля "--". Такой снимок в файл
++# состояния класть нельзя: страница LuCI перерисовывается каждые 10
++# секунд, и на экране вместо данных на минуту появляются прочерки
++# (данные "пропадают", потом возвращаются, потом снова пропадают).
++#
++# У живого модема всегда есть оператор (cops) и уровень сигнала
++# (csq_per) - по ним и определяем, что снимок настоящий.
++snapshot_has_data() {
++	local out="$1" v
++
++	v="$(printf '%s\n' "$out" |
++		sed -n 's/.*"cops"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
++	if [ -n "$v" ] && [ "$v" != "--" ]; then
++		return 0
++	fi
++
++	v="$(printf '%s\n' "$out" |
++		sed -n 's/.*"csq_per"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
++	if [ -n "$v" ] && [ "$v" != "--" ]; then
++		return 0
++	fi
++
++	return 1
++}
++
+ do_collect() {
+ 	local out
+ 
+@@ -109,8 +137,16 @@ do_collect() {
+ 	# отбраковывается, а прежние данные остаются.
+ 	case "$out" in
+ 	*'"modem"'*)
+-		printf '%s\n' "$out" > "$STATE_FILE.tmp" 2>/dev/null &&
+-			mv -f "$STATE_FILE.tmp" "$STATE_FILE" 2>/dev/null
++		if snapshot_has_data "$out"; then
++			printf '%s\n' "$out" > "$STATE_FILE.tmp" 2>/dev/null &&
++				mv -f "$STATE_FILE.tmp" "$STATE_FILE" 2>/dev/null
++		elif [ ! -f "$STATE_FILE" ]; then
++			# Данных ещё нет совсем - кладём что есть, чтобы страница
++			# не ждала первой нормальной выборки.
++			printf '%s\n' "$out" > "$STATE_FILE.tmp" 2>/dev/null &&
++				mv -f "$STATE_FILE.tmp" "$STATE_FILE" 2>/dev/null
++			log "модем не ответил - в файле состояния пока пустые значения"
++		fi
+ 		# Свежие данные решают судьбу интерфейса IPv6 над LTE:
+ 		# если оператор IPv6 не выдал, секция lte6 удаляется, и netifd
+ 		# больше не перезапускает odhcp6c впустую (в журнале пропадает
+-- 
+2.39.5
+
