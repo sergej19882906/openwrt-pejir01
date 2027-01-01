@@ -264,6 +264,7 @@ jobs:
           sh tests/test-sms-chats.sh
           sh tests/test-awg-selftest.sh
           sh tests/test-awg-diagnostics.sh
+          sh tests/test-smartdns-doh.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

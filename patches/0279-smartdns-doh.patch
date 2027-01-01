@@ -1,0 +1,411 @@
+From 68378c423fdfe4020cbc1db80bee4de75d3e71b4 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Fri, 01 Jan 2027 19:31:16 GMT
+Subject: =?utf-8?b?bmV0OiDQt9Cw0YjQuNGE0YDQvtCy0LDQvdC90YvQuSBETlMgKERvVC9Eb0gpINGH?=
+ =?utf-8?b?0LXRgNC10LcgU21hcnRETlMgLSBDbG91ZGZsYXJlLCDQr9C90LTQtdC60YEg0YDQ?=
+ =?utf-8?b?tdC30LXRgNCy0L7QvA==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Резолверы: Cloudflare (DoT и DoH) основными, Яндекс - резервом.
+dnsmasq перенаправляется на локальный SmartDNS (127.0.0.1:6053).
+
+Почему не "просто включить smartdns": в пакете packages умолчание
+выключено (enabled 0), а init-скрипт smartdns при старте сам переводит
+dnsmasq на себя. Открытые DNS-серверы оператора SmartDNS берёт из
+resolv-файла dnsmasq, а они отвечают быстрее зашифрованных - тогда
+DoT/DoH не использовались бы вовсе. Поэтому dnsmasq смотрит в отдельный
+пустой resolv-файл, а исходные значения сохраняются на случай отката.
+
+Сторож (50-pejir-dns-watch) поднимает SmartDNS, если тот упал, и
+возвращает dnsmasq обычные серверы, если SmartDNS не поднялся или его
+выключил пользователь: DNS роутера не должен зависеть от одного процесса.
+---
+ package/pejir-dns/Makefile                    |  41 +++++
+ .../pejir-dns/root/etc/init.d/50-pejir-dns    |  30 ++++
+ .../root/etc/init.d/50-pejir-dns-watch        |  22 +++
+ .../pejir-dns/root/etc/pejir-dns/resolv.conf  |   0
+ .../root/usr/libexec/pejir-dns-setup          | 155 ++++++++++++++++++
+ .../root/usr/libexec/pejir-dns-watch          |  89 ++++++++++
+ 6 files changed, 337 insertions(+)
+ create mode 100644 package/pejir-dns/Makefile
+ create mode 100755 package/pejir-dns/root/etc/init.d/50-pejir-dns
+ create mode 100755 package/pejir-dns/root/etc/init.d/50-pejir-dns-watch
+ create mode 100644 package/pejir-dns/root/etc/pejir-dns/resolv.conf
+ create mode 100755 package/pejir-dns/root/usr/libexec/pejir-dns-setup
+ create mode 100755 package/pejir-dns/root/usr/libexec/pejir-dns-watch
+
+diff --git a/package/pejir-dns/Makefile b/package/pejir-dns/Makefile
+new file mode 100644
+index 00000000..2165ebb1
+--- /dev/null
++++ b/package/pejir-dns/Makefile
+@@ -0,0 +1,41 @@
++include $(TOPDIR)/rules.mk
++
++PKG_NAME:=pejir-dns
++PKG_VERSION:=1
++PKG_RELEASE:=1
++
++include $(INCLUDE_DIR)/package.mk
++
++define Package/pejir-dns
++  SECTION:=utils
++  CATEGORY:=Utilities
++  TITLE:=PEJIR01 encrypted DNS: SmartDNS (DoT/DoH) + dnsmasq forwarding
++  DEPENDS:=+smartdns
++endef
++
++define Package/pejir-dns/description
++  Configures the SmartDNS resolver shipped in the packages feed: Cloudflare
++  over DNS-over-TLS and DNS-over-HTTPS (Yandex as a fallback), dnsmasq is
++  pointed to the local SmartDNS (127.0.0.1:6053). A watchdog keeps DNS
++  alive: if SmartDNS cannot start, dnsmasq is returned to the plain
++  resolvers of the WAN.
++endef
++
++define Build/Prepare
++endef
++
++define Build/Compile
++endef
++
++define Package/pejir-dns/install
++	$(INSTALL_DIR) $(1)/etc/init.d
++	$(INSTALL_DIR) $(1)/etc/pejir-dns
++	$(INSTALL_DIR) $(1)/usr/libexec
++	$(INSTALL_BIN) ./root/etc/init.d/50-pejir-dns $(1)/etc/init.d/50-pejir-dns
++	$(INSTALL_BIN) ./root/etc/init.d/50-pejir-dns-watch $(1)/etc/init.d/50-pejir-dns-watch
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-dns-setup $(1)/usr/libexec/pejir-dns-setup
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-dns-watch $(1)/usr/libexec/pejir-dns-watch
++	$(INSTALL_DATA) ./root/etc/pejir-dns/resolv.conf $(1)/etc/pejir-dns/resolv.conf
++endef
++
++$(eval $(call BuildPackage,pejir-dns))
+diff --git a/package/pejir-dns/root/etc/init.d/50-pejir-dns b/package/pejir-dns/root/etc/init.d/50-pejir-dns
+new file mode 100755
+index 00000000..401da11c
+--- /dev/null
++++ b/package/pejir-dns/root/etc/init.d/50-pejir-dns
+@@ -0,0 +1,30 @@
++#!/bin/sh /etc/rc.common
++# Зашифрованный DNS (DoT/DoH) через SmartDNS - патч 0279.
++#
++# Скрипт выполняется до dnsmasq и smartdns (START=18 против 19), чтобы
++# конфигурация SmartDNS и перенаправление dnsmasq были готовы к моменту
++# старта резолвера.
++#
++# В /etc/rc.common вызывается функция start(), а start_service() - ТОЛЬКО
++# при USE_PROCD=1. Объявлять USE_PROCD=1 нельзя: скрипт не
++# регистрирует инстанс через procd_open_instance, и procd завёл бы
++# пустой "phantom"-сервис. Поэтому определяем start()/stop() сами.
++
++START=18
++STOP=89
++
++start_service() {
++	/usr/libexec/pejir-dns-setup
++}
++
++stop_service() {
++	return 0
++}
++
++start() {
++	start_service "$@"
++}
++
++stop() {
++	stop_service "$@"
++}
+diff --git a/package/pejir-dns/root/etc/init.d/50-pejir-dns-watch b/package/pejir-dns/root/etc/init.d/50-pejir-dns-watch
+new file mode 100755
+index 00000000..be901436
+--- /dev/null
++++ b/package/pejir-dns/root/etc/init.d/50-pejir-dns-watch
+@@ -0,0 +1,22 @@
++#!/bin/sh /etc/rc.common
++# Сторож SmartDNS: следит, чтобы шифрованный DNS не оставил роутер
++# без DNS (SmartDNS не поднялся или его выключили).
++#
++# Подробности - в /usr/libexec/pejir-dns-watch.
++
++START=97
++STOP=10
++USE_PROCD=1
++
++start_service() {
++	procd_open_instance
++	procd_set_param command /usr/libexec/pejir-dns-watch
++	procd_set_param stdout 1
++	procd_set_param stderr 1
++	procd_set_param respawn 3600 5 5
++	procd_close_instance
++}
++
++stop_service() {
++	return 0
++}
+diff --git a/package/pejir-dns/root/etc/pejir-dns/resolv.conf b/package/pejir-dns/root/etc/pejir-dns/resolv.conf
+new file mode 100644
+index 00000000..e69de29b
+diff --git a/package/pejir-dns/root/usr/libexec/pejir-dns-setup b/package/pejir-dns/root/usr/libexec/pejir-dns-setup
+new file mode 100755
+index 00000000..a0d12fc6
+--- /dev/null
++++ b/package/pejir-dns/root/usr/libexec/pejir-dns-setup
+@@ -0,0 +1,155 @@
++#!/bin/sh
++# Настройка зашифрованного DNS (DoT/DoH) через SmartDNS - патч 0279.
++#
++# ЧТО ДЕЛАЕТ:
++#   * задаёт умолчания в /etc/config/smartdns: DoT и DoH к Cloudflare
++#     (1.1.1.1), Яндекс (77.88.8.8) - резервом;
++#   * перенаправляет dnsmasq на локальный SmartDNS (127.0.0.1:6053);
++#   * убирает из SmartDNS открытые DNS-серверы оператора.
++#
++# ПОЧЕМУ ПОСЛЕДНЕЕ: SmartDNS берёт список апстрим-серверов из
++# resolv-файла dnsmasq (dhcp.@dnsmasq[0].resolvfile). Открытые
++# серверы оператора отвечают быстрее зашифрованных, поэтому SmartDNS
++# выбрал бы их - и DoT/DoH фактически не использовались бы. Поэтому
++# dnsmasq смотрит в отдельный пустой файл, а исходные значения
++# сохраняются, чтобы сторож мог вернуть обычный DNS, если SmartDNS
++# не поднялся или его выключил пользователь.
++#
++# Умолчания применяются ОДИН раз (метка /etc/pejir-dns/defaults.applied):
++# дальше пользователь свободно меняет настройки в LuCI (Службы ->
++# SmartDNS) - скрипт их не перезаписывает.
++
++# Каталог можно переопределить переменной окружения - так тест проверяет
++# поведение скрипта, не трогая настоящий /etc.
++DNS_DIR="${PEJIR_DNS_DIR:-/etc/pejir-dns}"
++DNS_MARK="$DNS_DIR/defaults.applied"
++EMPTY_RESOLV="$DNS_DIR/resolv.conf"
++SMARTDNS_PORT="6053"
++SMARTDNS_ADDR="127.0.0.1#$SMARTDNS_PORT"
++
++log() { logger -t pejir-dns "$*" 2>/dev/null; }
++
++# секция типа smartdns в /etc/config/smartdns
++smartdns_section() {
++	uci -q show smartdns 2>/dev/null | sed -n 's/^smartdns\.\([^.=]*\)=smartdns$/\1/p' | head -n1
++}
++
++save_dnsmasq_orig() {
++	[ -f "$DNS_DIR/orig-server" ] && return 0
++	uci -q get dhcp.@dnsmasq[0].server > "$DNS_DIR/orig-server" 2>/dev/null
++	uci -q get dhcp.@dnsmasq[0].noresolv > "$DNS_DIR/orig-noresolv" 2>/dev/null
++	uci -q get dhcp.@dnsmasq[0].resolvfile > "$DNS_DIR/orig-resolvfile" 2>/dev/null
++	return 0
++}
++
++# dnsmasq -> SmartDNS
++point_dnsmasq_to_smartdns() {
++	uci -q delete dhcp.@dnsmasq[0].server
++	uci -q add_list dhcp.@dnsmasq[0].server="$SMARTDNS_ADDR"
++	uci -q set dhcp.@dnsmasq[0].noresolv='1'
++	uci -q set dhcp.@dnsmasq[0].resolvfile="$EMPTY_RESOLV"
++	uci -q commit dhcp
++}
++
++# dnsmasq -> обычные серверы (как было до включения SmartDNS)
++restore_dnsmasq_plain() {
++	local s
++	uci -q delete dhcp.@dnsmasq[0].server
++	if [ -f "$DNS_DIR/orig-server" ]; then
++		while IFS= read -r s; do
++			[ -n "$s" ] && uci -q add_list dhcp.@dnsmasq[0].server="$s"
++		done < "$DNS_DIR/orig-server"
++	fi
++	if [ -s "$DNS_DIR/orig-noresolv" ]; then
++		uci -q set dhcp.@dnsmasq[0].noresolv="$(cat "$DNS_DIR/orig-noresolv")"
++	else
++		uci -q delete dhcp.@dnsmasq[0].noresolv
++	fi
++	if [ -s "$DNS_DIR/orig-resolvfile" ]; then
++		uci -q set dhcp.@dnsmasq[0].resolvfile="$(cat "$DNS_DIR/orig-resolvfile")"
++	else
++		uci -q delete dhcp.@dnsmasq[0].resolvfile
++	fi
++	uci -q commit dhcp
++}
++
++apply_smartdns_defaults() {
++	local sec
++	sec="$(smartdns_section)"
++	if [ -z "$sec" ]; then
++		uci -q set smartdns.main=smartdns
++		sec="main"
++	fi
++
++	uci -q set smartdns.$sec.enabled='1'
++	uci -q set smartdns.$sec.port="$SMARTDNS_PORT"
++	# dnsmasq сам переводится на SmartDNS (init-скрипт smartdns)
++	uci -q set smartdns.$sec.auto_set_dnsmasq='1'
++	uci -q set smartdns.$sec.log_level='error'
++
++	# --- Cloudflare: DoT ---
++	uci -q delete smartdns.pejir_cf_dot
++	uci -q set smartdns.pejir_cf_dot='server'
++	uci -q set smartdns.pejir_cf_dot.enabled='1'
++	uci -q set smartdns.pejir_cf_dot.type='tls'
++	uci -q set smartdns.pejir_cf_dot.ip='1.1.1.1'
++	uci -q set smartdns.pejir_cf_dot.port='853'
++	uci -q set smartdns.pejir_cf_dot.host_name='cloudflare-dns.com'
++	uci -q set smartdns.pejir_cf_dot.tls_host_verify='cloudflare-dns.com'
++
++	# --- Cloudflare: DoH ---
++	uci -q delete smartdns.pejir_cf_doh
++	uci -q set smartdns.pejir_cf_doh='server'
++	uci -q set smartdns.pejir_cf_doh.enabled='1'
++	uci -q set smartdns.pejir_cf_doh.type='https'
++	uci -q set smartdns.pejir_cf_doh.ip='https://1.1.1.1/dns-query'
++	uci -q set smartdns.pejir_cf_doh.host_name='cloudflare-dns.com'
++	uci -q set smartdns.pejir_cf_doh.tls_host_verify='cloudflare-dns.com'
++	uci -q set smartdns.pejir_cf_doh.http_host='cloudflare-dns.com'
++
++	# --- Яндекс: DoT (резерв) ---
++	uci -q delete smartdns.pejir_ya_dot
++	uci -q set smartdns.pejir_ya_dot='server'
++	uci -q set smartdns.pejir_ya_dot.enabled='1'
++	uci -q set smartdns.pejir_ya_dot.type='tls'
++	uci -q set smartdns.pejir_ya_dot.ip='77.88.8.8'
++	uci -q set smartdns.pejir_ya_dot.port='853'
++	uci -q set smartdns.pejir_ya_dot.host_name='common.dot.dns.yandex.net'
++	uci -q set smartdns.pejir_ya_dot.tls_host_verify='common.dot.dns.yandex.net'
++	uci -q set smartdns.pejir_ya_dot.fallback='1'
++
++	# --- Яндекс: DoH (резерв) ---
++	uci -q delete smartdns.pejir_ya_doh
++	uci -q set smartdns.pejir_ya_doh='server'
++	uci -q set smartdns.pejir_ya_doh.enabled='1'
++	uci -q set smartdns.pejir_ya_doh.type='https'
++	uci -q set smartdns.pejir_ya_doh.ip='https://77.88.8.8/dns-query'
++	uci -q set smartdns.pejir_ya_doh.host_name='common.dot.dns.yandex.net'
++	uci -q set smartdns.pejir_ya_doh.tls_host_verify='common.dot.dns.yandex.net'
++	uci -q set smartdns.pejir_ya_doh.http_host='common.dot.dns.yandex.net'
++	uci -q set smartdns.pejir_ya_doh.fallback='1'
++
++	uci -q commit smartdns
++}
++
++# SmartDNS должен быть включён в автозагрузку: без этого он не стартует
++# после sysupgrade (rc.d-симлинк ставит установка пакета, но пользователь
++# мог его снять).
++ensure_smartdns_enabled() {
++	[ -x /etc/init.d/smartdns ] || return 1
++	[ -e /etc/rc.d/S19smartdns ] || /etc/init.d/smartdns enable >/dev/null 2>&1
++	return 0
++}
++
++save_dnsmasq_orig
++
++if [ ! -f "$DNS_MARK" ]; then
++	apply_smartdns_defaults
++	touch "$DNS_MARK"
++	log "умолчания SmartDNS применены (DoT/DoH Cloudflare, резерв Яндекс)"
++fi
++
++ensure_smartdns_enabled
++point_dnsmasq_to_smartdns
++
++exit 0
+diff --git a/package/pejir-dns/root/usr/libexec/pejir-dns-watch b/package/pejir-dns/root/usr/libexec/pejir-dns-watch
+new file mode 100755
+index 00000000..aa5a0159
+--- /dev/null
++++ b/package/pejir-dns/root/usr/libexec/pejir-dns-watch
+@@ -0,0 +1,89 @@
++#!/bin/sh
++# Сторож SmartDNS (патч 0279).
++#
++# Следит за тем, чтобы шифрованный DNS не оставил роутер без DNS:
++#   * SmartDNS включён, но не запущен -> пробуем поднять;
++#   * SmartDNS не поднялся (нет сети, порт занят, битый бинарник) ->
++#     dnsmasq возвращается к обычным серверам, которые выдал WAN;
++#   * пользователь выключил SmartDNS в LuCI -> тоже обычные серверы;
++#   * SmartDNS работает, но dnsmasq смотрит не в него -> чиним.
++
++DNS_DIR="${PEJIR_DNS_DIR:-/etc/pejir-dns}"
++EMPTY_RESOLV="$DNS_DIR/resolv.conf"
++SMARTDNS_PORT="6053"
++SMARTDNS_ADDR="127.0.0.1#$SMARTDNS_PORT"
++
++log() { logger -t pejir-dns "$*" 2>/dev/null; }
++
++smartdns_section() {
++	uci -q show smartdns 2>/dev/null | sed -n 's/^smartdns\.\([^.=]*\)=smartdns$/\1/p' | head -n1
++}
++
++restore_dnsmasq_plain() {
++	local s
++	uci -q delete dhcp.@dnsmasq[0].server
++	if [ -f "$DNS_DIR/orig-server" ]; then
++		while IFS= read -r s; do
++			[ -n "$s" ] && uci -q add_list dhcp.@dnsmasq[0].server="$s"
++		done < "$DNS_DIR/orig-server"
++	fi
++	if [ -s "$DNS_DIR/orig-noresolv" ]; then
++		uci -q set dhcp.@dnsmasq[0].noresolv="$(cat "$DNS_DIR/orig-noresolv")"
++	else
++		uci -q delete dhcp.@dnsmasq[0].noresolv
++	fi
++	if [ -s "$DNS_DIR/orig-resolvfile" ]; then
++		uci -q set dhcp.@dnsmasq[0].resolvfile="$(cat "$DNS_DIR/orig-resolvfile")"
++	else
++		uci -q delete dhcp.@dnsmasq[0].resolvfile
++	fi
++	uci -q commit dhcp
++}
++
++dnsmasq_points_to_smartdns() {
++	uci -q get dhcp.@dnsmasq[0].server 2>/dev/null | grep -q "$SMARTDNS_ADDR"
++}
++
++dnsmasq_uses_empty_resolv() {
++	[ "$(uci -q get dhcp.@dnsmasq[0].resolvfile 2>/dev/null)" = "$EMPTY_RESOLV" ]
++}
++
++while true; do
++	sleep 30
++
++	sec="$(smartdns_section)"
++	enabled="$(uci -q get smartdns.$sec.enabled 2>/dev/null)"
++
++	if [ "$enabled" = "1" ]; then
++		if ! pidof smartdns >/dev/null 2>&1; then
++			log "SmartDNS не запущен - запускаю"
++			/etc/init.d/smartdns start >/dev/null 2>&1
++			sleep 5
++		fi
++		if ! pidof smartdns >/dev/null 2>&1; then
++			if dnsmasq_points_to_smartdns || dnsmasq_uses_empty_resolv; then
++				log "SmartDNS не поднялся - возвращаю обычные DNS-серверы"
++				restore_dnsmasq_plain
++				/etc/init.d/dnsmasq restart >/dev/null 2>&1
++			fi
++			continue
++		fi
++		# SmartDNS работает: dnsmasq должен смотреть в него
++		if ! dnsmasq_points_to_smartdns; then
++			log "dnsmasq смотрит не в SmartDNS - перенаправляю"
++			uci -q delete dhcp.@dnsmasq[0].server
++			uci -q add_list dhcp.@dnsmasq[0].server="$SMARTDNS_ADDR"
++			uci -q set dhcp.@dnsmasq[0].noresolv='1'
++			uci -q set dhcp.@dnsmasq[0].resolvfile="$EMPTY_RESOLV"
++			uci -q commit dhcp
++			/etc/init.d/dnsmasq restart >/dev/null 2>&1
++		fi
++	else
++		# SmartDNS выключен пользователем - обычные серверы
++		if dnsmasq_points_to_smartdns || dnsmasq_uses_empty_resolv; then
++			log "SmartDNS выключен - возвращаю обычные DNS-серверы"
++			restore_dnsmasq_plain
++			/etc/init.d/dnsmasq restart >/dev/null 2>&1
++		fi
++	fi
++done
+-- 
+2.39.5
+

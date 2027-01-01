@@ -398,6 +398,15 @@ CONFIG_PACKAGE_luci-proto-amneziawg=y
 CONFIG_PACKAGE_pejir-awg=y
 CONFIG_PACKAGE_pejir-lanhost=y
 CONFIG_PACKAGE_pejir-lte-base=y
+# Зашифрованный DNS (DoT и DoH) через SmartDNS из фида packages.
+#
+# SmartDNS умеет DNS-over-TLS и DNS-over-HTTPS и умеет переводить на
+# себя dnsmasq (127.0.0.1:6053). Умолчания (Cloudflare DoT+DoH,
+# Яндекс - резерв) ставит наш пакет pejir-dns, он же следит, чтобы
+# при падении smartdns DNS роутера не пропал.
+CONFIG_PACKAGE_smartdns=y
+CONFIG_PACKAGE_luci-app-smartdns=y
+CONFIG_PACKAGE_pejir-dns=y
 CONFIG_PACKAGE_smstools3=y
 CONFIG_PACKAGE_pejir-sms=y
 # Восстановление файлов пакетов из /rom при загрузке: верхний слой
@@ -1057,6 +1066,22 @@ if [ -n "$SU" ]; then
           exit 1
         fi
         echo "  модемные утилиты (qminfo/atinout/pingcontrol/xmm-modem/modeminfo+GOSUN): OK"
+
+        # Зашифрованный DNS (DoT/DoH): сам резолвер, его конфиг и наши
+        # скрипты настройки/сторожа. Без них в образе будет либо
+        # открытый DNS, либо DNS без резервного пути.
+        DNS_MISSING=""
+        for f in usr/sbin/smartdns etc/config/smartdns \
+                 etc/init.d/50-pejir-dns etc/init.d/50-pejir-dns-watch \
+                 usr/libexec/pejir-dns-setup usr/libexec/pejir-dns-watch; do
+          echo "$ROOTFS_LIST" | grep -q "squashfs-root/$f" || DNS_MISSING="$DNS_MISSING $f"
+        done
+        if [ -n "$DNS_MISSING" ]; then
+          ann error "build.sh: encrypted DNS" "В образе нет файлов шифрованного DNS:$DNS_MISSING"
+          echo "ОШИБКА: не всё для DoT/DoH попало в образ ($DNS_MISSING)"
+          exit 1
+        fi
+        echo "  smartdns + pejir-dns (DoT/DoH): OK"
 
         # Тема Argon и русские переводы LuCI.
         #
