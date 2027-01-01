@@ -187,7 +187,7 @@ MOCK
 
 cat > "$WORK/bin/ubus" <<'MOCK'
 #!/bin/sh
-echo '{"up":true,"l3_device":"awgtest-uci"}'
+echo '{"up":true,"l3_device":"awgtest_uci"}'
 MOCK
 
 cat > "$WORK/bin/ifup" <<'MOCK'
@@ -248,7 +248,7 @@ else
 	fail "интерфейс awgtest-cli не удалён"
 fi
 
-if grep -q "uci -q delete network.awgtest-uci" "$MOCK_LOG" 2>/dev/null; then
+if grep -q "uci -q delete network.awgtest_uci" "$MOCK_LOG" 2>/dev/null; then
 	ok "uci-секция тестового интерфейса удалена"
 else
 	fail "uci-секция тестового интерфейса не удалена"

@@ -1,0 +1,33 @@
+From a3e2b51165cc92d457861800ac7e3aeeacbe2d1c Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Fri, 01 Jan 2027 13:15:04 GMT
+Subject: =?utf-8?b?YXdnOiDQuNC80Y8g0YHQtdC60YbQuNC4IFVDSSDQsiDRgdCw0LzQvtC/0YDQvtCy?=
+ =?utf-8?b?0LXRgNC60LUg0LHQtdC3INC00LXRhNC40YHQsCAodWNpIHNldCDQvtGC0LLQtdGH?=
+ =?utf-8?b?0LDQuyBJbnZhbGlkIGFyZ3VtZW50KQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ package/pejir-awg/root/usr/libexec/pejir-awg-selftest | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/package/pejir-awg/root/usr/libexec/pejir-awg-selftest b/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
+index 131a4b09..73c0fab4 100755
+--- a/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
++++ b/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
+@@ -25,7 +25,10 @@ set -u
+ 
+ SRV_IFACE="${PEJIR_AWG_TEST_SRV:-awgtest-srv}"
+ CLI_IFACE="${PEJIR_AWG_TEST_CLI:-awgtest-cli}"
+-UCI_IFACE="${PEJIR_AWG_TEST_UCI:-awgtest-uci}"
++# Имя секции UCI - без дефиса: в именах секций uci допустимы только
++# буквы, цифры и подчёркивание, а с дефисом любая команда uci set
++# отвечает «Invalid argument».
++UCI_IFACE="${PEJIR_AWG_TEST_UCI:-awgtest_uci}"
+ SRV_PORT="${PEJIR_AWG_TEST_SRV_PORT:-51820}"
+ CLI_PORT="${PEJIR_AWG_TEST_CLI_PORT:-51821}"
+ UCI_PORT="${PEJIR_AWG_TEST_UCI_PORT:-51822}"
+-- 
+2.39.5
+

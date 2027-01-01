@@ -245,6 +245,7 @@ jobs:
           sh tests/test-modem-open-refresh.sh
           sh tests/test-awg-selftest-diag.sh
           sh tests/test-awg-selftest-key.sh
+          sh tests/test-awg-selftest-uci-name.sh
           sh tests/test-modem-page-render.sh
           sh tests/test-modem-page-dom-order.sh
           sh tests/test-modem-page-styles.sh
