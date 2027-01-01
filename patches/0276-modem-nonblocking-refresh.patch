@@ -1,0 +1,155 @@
+From 3a42447baaac27889701341ebe7e7de69baac8d2 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Fri, 01 Jan 2027 13:22:38 GMT
+Subject: =?utf-8?b?bHVjaTog0YHRgtGA0LDQvdC40YbQsCDCq9Cc0L7QtNC10LzCuyDQvtGC0LrRgNGL?=
+ =?utf-8?b?0LLQsNC10YLRgdGPINGB0YDQsNC30YMsINC00LDQvdC90YvQtSDQvNC+0LTQtdC8?=
+ =?utf-8?b?0LAg0L7QsdC90L7QstC70Y/RjtGC0YHRjyDQsiDRhNC+0L3QtQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/modem.js           | 78 ++++++++++++++-----
+ 1 file changed, 57 insertions(+), 21 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index ffc029e4..5eda1812 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -690,6 +690,8 @@ var HAS_LPAC = false;
+ var HAS_ESIM = false;
+ /* SMS-модуль подключается один раз за жизнь страницы. */
+ var SMS_DONE = false;
++/* Время изменения файла состояния модема до фоновой сборки. */
++var MTIME = 0;
+ 
+ /* Дерево страницы, собранное в render().
+  *
+@@ -944,13 +946,39 @@ function execRefresh() {
+ 	return (p && typeof p.then === 'function') ? p : Promise.resolve(null);
+ }
+ 
+-/* Дождаться свежих данных: модем опрашивается в фоне, ответ приходит
+- * через несколько секунд. Читаем файл, пока он не изменится. */
+-function waitFresh(before, tries) {
++/* Время изменения файла состояния: по нему видно, что фоновая
++ * сборка данных уже записала новый JSON. Сравнивать сами данные
++ * бесполезно - значения модема могут не измениться, а файл обновлён. */
++function stateMtime() {
++	var p = null;
++
++	try {
++		p = fs.stat(STATE_FILE);
++	} catch (e) {
++		p = null;
++	}
++
++	if (!p || typeof p.then !== 'function')
++		return Promise.resolve(0);
++
++	return p.then(function(s) {
++		return (s && s.mtime) ? s.mtime : 0;
++	}).catch(function() {
++		return 0;
++	});
++}
++
++/* Следить за файлом состояния и перерисовать страницу, как только
++ * фоновая сборка запишет новые данные.
++ *
++ * Страница при этом НЕ блокируется: она открывается сразу, а свежие
++ * значения появляются на ней через пару секунд. Раньше load() ждал
++ * обновления, и страница «висела» на загрузке. */
++function watchFresh(mtime, tries) {
+ 	tries = tries || 0;
+ 
+-	return readStateFile().then(function(text) {
+-		if (text && text !== before)
++	return stateMtime().then(function(now) {
++		if (now && now !== mtime)
+ 			return readState().then(function() {
+ 				paintState();
+ 
+@@ -961,12 +989,12 @@ function waitFresh(before, tries) {
+ 	}).catch(function() {
+ 		return null;
+ 	}).then(function() {
+-		if (tries >= 9)
++		if (tries >= 15)
+ 			return null;
+ 
+ 		return new Promise(function(resolve) {
+ 			setTimeout(function() {
+-				resolve(waitFresh(before, tries + 1));
++				resolve(watchFresh(mtime, tries + 1));
+ 			}, 2000);
+ 		});
+ 	});
+@@ -1113,7 +1141,11 @@ function paintState() {
+ 
+ return view.extend({
+ 	load: function() {
+-		return readStateFile().then(function(text) {
++		/* Время изменения файла состояния ДО фоновой сборки: по нему
++		 * потом поймём, что данные обновились. */
++		return stateMtime().then(function(mtime) {
++			MTIME = mtime;
++
+ 			return readState().then(function() {
+ 				/* Проверяем только наличие файла lpac - без обращения к модему.
+ 				 * Наличие eUICC проверяется при открытии вкладки eSIM: AT-порт
+@@ -1122,17 +1154,15 @@ return view.extend({
+ 				return hasLpac().then(function(ok) {
+ 					HAS_LPAC = ok;
+ 
+-					/* При открытии страницы показываем свежие данные: демон
+-					 * опрашивает модем раз в минуту, так что файл может быть
+-					 * минуту старше. Просим демон обновить его и подождём
+-					 * результата (несколько секунд) - пока ждём, LuCI показывает
+-					 * «загрузку». Если модем не ответил, страница всё равно
+-					 * откроется - со старыми данными. */
+-					return execRefresh().then(function() {
+-						return waitFresh(text, 6);
+-					}).catch(function() {
+-						return null;
+-					});
++					/* При открытии страницы данные могут быть минуту старше:
++					 * демон опрашивает модем раз в минуту. Просим его обновить
++					 * данные - но НЕ ждём: страница должна открыться сразу,
++					 * а свежие значения появятся через пару секунд (см.
++					 * watchFresh). Ждать здесь нельзя: страница висела бы на
++					 * «загрузке» до полутора минут. */
++					execRefresh();
++
++					return null;
+ 				});
+ 			});
+ 		});
+@@ -1478,6 +1508,12 @@ return view.extend({
+ 		if (ACTIVE != 'pm-state')
+ 			window.setTimeout(function() { self.showTab(ACTIVE); }, 0);
+ 
++		/* Фоновую сборку данных модема мы запустили в load(). Когда она
++		 * запишет новый файл - перерисуем страницу. Пока этого не
++		 * произошло, показываем те данные, что уже были. */
++		if (MTIME)
++			window.setTimeout(function() { watchFresh(MTIME); }, 0);
++
+ 		return root;
+ 	},
+ 
+@@ -1539,9 +1575,9 @@ return view.extend({
+ 		if (btn)
+ 			btn.setAttribute('disabled', 'disabled');
+ 
+-		return readStateFile().then(function(text) {
++		return stateMtime().then(function(mtime) {
+ 			return execRefresh().then(function() {
+-				return waitFresh(text);
++				return watchFresh(mtime);
+ 			});
+ 		}).catch(function() {
+ 			return null;
+-- 
+2.39.5
+

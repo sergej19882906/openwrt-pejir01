@@ -243,6 +243,7 @@ jobs:
           sh tests/test-modem-indicator-links.sh
           sh tests/test-modem-refresh.sh
           sh tests/test-modem-open-refresh.sh
+          sh tests/test-modem-nonblocking-refresh.sh
           sh tests/test-awg-selftest-diag.sh
           sh tests/test-awg-selftest-key.sh
           sh tests/test-awg-selftest-uci-name.sh
