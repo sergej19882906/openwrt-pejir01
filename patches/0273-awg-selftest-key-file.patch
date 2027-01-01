@@ -1,0 +1,73 @@
+From 42a67adb9dea8c4a203952dc6d303800d95e314d Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Fri, 01 Jan 2027 07:29:53 GMT
+Subject: =?utf-8?b?YXdnOiDQutC70Y7RhyDRgdCw0LzQvtC/0YDQvtCy0LXRgNC60Lgg0L/QtdGA0LXQ?=
+ =?utf-8?b?tNCw0ZHRgtGB0Y8g0YTQsNC50LvQvtC8ICjRh9C10YDQtdC3IC9kZXYvc3RkaW4p?=
+ =?utf-8?b?LCDQsCDQvdC1INGB0YLRgNC+0LrQvtC5?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../root/usr/libexec/pejir-awg-selftest       | 36 +++++++++++++++++--
+ 1 file changed, 33 insertions(+), 3 deletions(-)
+
+diff --git a/package/pejir-awg/root/usr/libexec/pejir-awg-selftest b/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
+index 01f30954..131a4b09 100755
+--- a/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
++++ b/package/pejir-awg/root/usr/libexec/pejir-awg-selftest
+@@ -214,6 +214,38 @@ step_keys() {
+ # «не удалось создать интерфейс»).
+ ERR=""
+ 
++# Ключ инструменту awg передаётся ФАЙЛОМ: «awg set <интерфейс> private-key
++# <файл>». Если передать сам ключ, инструмент пытается открыть его как
++# файл и ругается «fopen: No such file or directory».
++#
++# Поэтому ключ идёт через /dev/stdin - на диск он не попадает. Если вдруг
++# /dev/stdin не подошёл, ключ пишется во временный файл с правами 600 и
++# сразу удаляется.
++set_key() {
++	# $1 - интерфейс, $2 - приватный ключ, $3 - порт, $4 - публичный ключ
++	# пира, $5 - allowed-ips пира, $6 - endpoint пира
++	OUT="$(printf '%s\n' "$2" | awg set "$1" private-key /dev/stdin \
++		listen-port "$3" peer "$4" allowed-ips "$5" endpoint "$6" 2>&1)"
++
++	if [ $? -eq 0 ]; then
++		return 0
++	fi
++
++	KEYFILE="/tmp/pejir-awg-selftest.key"
++
++	(umask 077; printf '%s\n' "$2" > "$KEYFILE")
++	OUT="$(awg set "$1" private-key "$KEYFILE" listen-port "$3" \
++		peer "$4" allowed-ips "$5" endpoint "$6" 2>&1)"
++	rm -f "$KEYFILE" 2>/dev/null
++
++	if [ $? -ne 0 ]; then
++		ERR="awg set: $OUT"
++		return 1
++	fi
++
++	return 0
++}
++
+ make_iface() {
+ 	# $1 - имя интерфейса, $2 - свой приватный ключ, $3 - порт,
+ 	# $4 - публичный ключ пира, $5 - allowed-ips пира, $6 - endpoint
+@@ -234,11 +266,9 @@ make_iface() {
+ 		fi
+ 	fi
+ 
+-	OUT="$(awg set "$1" private-key "$2" listen-port "$3" \
+-		peer "$4" allowed-ips "$5" endpoint "$6" 2>&1)"
++	set_key "$1" "$2" "$3" "$4" "$5" "$6"
+ 
+ 	if [ $? -ne 0 ]; then
+-		ERR="awg set: $OUT"
+ 		return 1
+ 	fi
+ 
+-- 
+2.39.5
+
