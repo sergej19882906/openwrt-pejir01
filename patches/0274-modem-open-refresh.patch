@@ -1,0 +1,62 @@
+From 005362d870a490ef65457ec1c399638a9a1a6eb2 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Fri, 01 Jan 2027 07:35:54 GMT
+Subject: =?utf-8?b?bHVjaTog0YHRgtGA0LDQvdC40YbQsCDCq9Cc0L7QtNC10LzCuyDQttC00ZHRgiDR?=
+ =?utf-8?b?gdCy0LXQttC40YUg0LTQsNC90L3Ri9GFINC80L7QtNC10LzQsCDQv9GA0Lgg0L7R?=
+ =?utf-8?b?gtC60YDRi9GC0LjQuA==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/view/perenio/modem.js           | 34 ++++++++++++-------
+ 1 file changed, 21 insertions(+), 13 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index 22a5be2a..ffc029e4 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -1113,19 +1113,27 @@ function paintState() {
+ 
+ return view.extend({
+ 	load: function() {
+-		return readState().then(function() {
+-			/* Проверяем только наличие файла lpac - без обращения к модему.
+-			 * Наличие eUICC проверяется при открытии вкладки eSIM: AT-порт
+-			 * не дёргается при каждом открытии страницы, его делят
+-			 * фоновые потребители (SMS и LTE). */
+-			return hasLpac().then(function(ok) {
+-				HAS_LPAC = ok;
+-
+-				/* При открытии страницы данные могут быть минутой старше:
+-				 * просим демон обновить их (опрос идёт в фоне). */
+-				execRefresh();
+-
+-				return null;
++		return readStateFile().then(function(text) {
++			return readState().then(function() {
++				/* Проверяем только наличие файла lpac - без обращения к модему.
++				 * Наличие eUICC проверяется при открытии вкладки eSIM: AT-порт
++				 * не дёргается при каждом открытии страницы, его делят
++				 * фоновые потребители (SMS и LTE). */
++				return hasLpac().then(function(ok) {
++					HAS_LPAC = ok;
++
++					/* При открытии страницы показываем свежие данные: демон
++					 * опрашивает модем раз в минуту, так что файл может быть
++					 * минуту старше. Просим демон обновить его и подождём
++					 * результата (несколько секунд) - пока ждём, LuCI показывает
++					 * «загрузку». Если модем не ответил, страница всё равно
++					 * откроется - со старыми данными. */
++					return execRefresh().then(function() {
++						return waitFresh(text, 6);
++					}).catch(function() {
++						return null;
++					});
++				});
+ 			});
+ 		});
+ 	},
+-- 
+2.39.5
+
