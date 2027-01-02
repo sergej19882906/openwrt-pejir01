@@ -270,6 +270,8 @@ jobs:
           sh tests/test-samba.sh
           sh tests/test-warp.sh
           sh tests/test-lte-ca.sh
+          sh tests/test-modem-wait-state.sh
+          sh tests/test-warp-luci.sh
 
       # Порядок шагов важен: сначала отдаём образ артефактом, потом
       # проверяем его содержимое. Иначе при неудачной проверке готовый

@@ -1,0 +1,430 @@
+From 8e5afda407538627ee465c8f4d8380d4426d9719 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Sat, 02 Jan 2027 06:48:11 GMT
+Subject: =?utf-8?b?bHVjaTog0YHRgtGA0LDQvdC40YbQsCDCq0Nsb3VkZmxhcmUgV0FSUMK7INCyINC9?=
+ =?utf-8?b?0LDRgdGC0YDQvtC50LrQsNGFINGB0LXRgtC4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Пользователь спросил, можно ли управлять WARP из LuCI. Раньше туннель
+настраивался только через консоль (/usr/libexec/pejir-warp-control),
+что на телефоне неудобно.
+
+Добавлена страница «Сеть -> Cloudflare WARP» в luci-app-perenio:
+
+  * состояние туннеля: включён/выключен, зарегистрирован ли аккаунт,
+    имя интерфейса, время последнего handshake, endpoint, число
+    маршрутов и номер таблицы маршрутизации;
+  * переключатель вкл/выкл туннеля;
+  * кнопка «Обновить» - опрос состояния без перезапуска;
+  * кнопка «Зарегистрировать аккаунт» - регистрация WARP в фоне
+    (режим register-bg), с показом последних строк журнала;
+  * пояснения: нужен доступ к api.cloudflareclient.com, туннель не
+    меняет маршрут по умолчанию, трафик LAN-клиентов тоже идёт в туннель.
+
+В /usr/libexec/pejir-warp-control добавлены режимы register-bg
+(фоновая регистрация, журнал /tmp/pejir-warp-register.log) и log
+(хвост журнала), обновлена строка usage.
+
+В rpcd добавлены гранты exec на pejir-warp-control без аргументов,
+status, enable, disable, register-bg и log; пункт меню - в
+admin/network/perenio-warp.
+
+Переводы ru/be добавлены в po/ru и po/be.
+---
+ .../resources/view/perenio/warp.js            | 171 ++++++++++++++++++
+ .../po/be/luci-app-perenio.po                 |  47 +++++
+ .../po/ru/luci-app-perenio.po                 |  47 +++++
+ .../share/luci/menu.d/luci-app-perenio.json   |  13 ++
+ .../share/rpcd/acl.d/luci-app-perenio.json    |  18 ++
+ .../root/usr/libexec/pejir-warp-control       |  14 +-
+ 6 files changed, 309 insertions(+), 1 deletion(-)
+ create mode 100644 package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/warp.js
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/warp.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/warp.js
+new file mode 100644
+index 00000000..e242b1e5
+--- /dev/null
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/warp.js
+@@ -0,0 +1,171 @@
++'use strict';
++'require view';
++'require fs';
++
++/* Cloudflare WARP на PEJIR01.
++ *
++ * WARP - это туннель WireGuard до Cloudflare. Регистрация аккаунта и
++ * подъём туннеля делают скрипты пакета pejir-warp
++ * (/usr/libexec/pejir-warp-control), страница только показывает
++ * состояние и переключает туннель.
++ *
++ * Почему отдельный файл скрипта, а не "sh -c ...": rpcd требует грант
++ * по конкретному пути файла, а длина команды ограничена 1024 байтами.
++ *
++ * Важно: дефолтный маршрут роутера туннель не меняет. Трафик идёт
++ * через отдельную таблицу маршрутизации и правило ip rule, а если
++ * туннель не отвечает - сторож снимает правила и интернет возвращается.
++ */
++
++var CTRL = '/usr/libexec/pejir-warp-control';
++
++function run(args) {
++	return fs.exec(CTRL, args).then(function(r) {
++		return (r && r.stdout ? r.stdout : '') +
++			(r && r.stderr ? r.stderr : '');
++	}).catch(function(e) {
++		return _('Failed to run: ') + (e && e.message ? e.message : String(e || ''));
++	});
++}
++
++/* Разбор вывода "pejir-warp-control status" (строки вида ключ=значение). */
++function parseStatus(text) {
++	var st = {};
++
++	(text || '').split('\n').forEach(function(line) {
++		var m = line.match(/^([a-z_]+)=(.*)$/);
++
++		if (m)
++			st[m[1]] = m[2];
++	});
++
++	return st;
++}
++
++function setOut(text) {
++	var el = document.getElementById('warp-out');
++
++	if (el)
++		el.textContent = text || '';
++}
++
++return view.extend({
++	load: function() {
++		return Promise.all([ run([ 'status' ]), run([ 'log' ]) ]);
++	},
++
++	render: function(data) {
++		var self = this;
++		var raw = (data && data[0]) ? data[0] : '';
++		var log = (data && data[1]) ? data[1] : '';
++		var st = parseStatus(raw);
++		var registered = (st.registered == '1');
++		var enabled = (st.enabled == '1');
++
++		var rows = [
++			[ _('Enabled'), enabled ? _('Yes') : _('No') ],
++			[ _('Account registered'), registered ? _('Yes') : _('No') ],
++			[ _('Tunnel'), (st.interface == 'up') ? _('Up') : _('Down') ],
++			[ _('Last handshake'), st.handshake_age || '-' ],
++			[ _('Server'), st.endpoint || '-' ],
++			[ _('Routing rules'), (st.rules || '0') + ' / ' + (st.table || '-') ]
++		];
++
++		var table = E('table', { 'class': 'table' }, rows.map(function(r) {
++			return E('tr', { 'class': 'tr' }, [
++				E('td', { 'class': 'td', 'width': '32%' }, E('b', {}, r[0])),
++				E('td', { 'class': 'td' }, r[1])
++			]);
++		}));
++
++		var sw = E('input', {
++			'type': 'checkbox',
++			'id': 'warp-enabled',
++			'checked': enabled ? 'checked' : null
++		});
++
++		var btnRefresh = E('button', { 'class': 'cbi-button cbi-button-neutral', 'type': 'button',
++			'id': 'warp-refresh' }, _('Refresh'));
++		var btnRegister = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button',
++			'id': 'warp-register' }, _('Register account'));
++
++		sw.addEventListener('change', function() {
++			var on = sw.checked;
++
++			run([ on ? 'enable' : 'disable' ]).then(function(out) {
++				setOut(out);
++
++				return self.load().then(function(d) {
++					return self.render(d);
++				});
++			});
++		});
++
++		btnRefresh.addEventListener('click', function() {
++			self.load().then(function(d) {
++				return self.render(d);
++			});
++		});
++
++		/* Регистрация идёт в фоне: запрос к Cloudflare может занять
++		 * десятки секунд, а браузер столько ждать не должен. Хвост
++		 * журнала показываем по мере появления. */
++		btnRegister.addEventListener('click', function() {
++			btnRegister.setAttribute('disabled', 'disabled');
++
++			run([ 'register-bg' ]).then(function(out) {
++				setOut(out);
++
++				var tries = 0;
++
++				var pollLog = function() {
++					tries++;
++
++					run([ 'log' ]).then(function(txt) {
++						setOut(txt);
++
++						if (tries < 30)
++							window.setTimeout(pollLog, 2000);
++						else
++							btnRegister.removeAttribute('disabled');
++					});
++				};
++
++				window.setTimeout(pollLog, 2000);
++			});
++		});
++
++		var out = E('div', { 'class': 'cbi-value' }, [
++			E('label', {}, _('Last messages')),
++			E('div', { 'id': 'warp-out', 'style': 'white-space:pre-wrap;font-family:monospace' }, log)
++		]);
++
++		return E('div', { 'class': 'cbi-section' }, [
++			E('h3', {}, _('Cloudflare WARP')),
++			E('div', { 'class': 'cbi-value' }, [
++				E('label', {}, _('State')),
++				E('div', {}, table)
++			]),
++			E('div', { 'class': 'cbi-value' }, [
++				E('label', {}, _('Tunnel')),
++				E('div', {}, [
++					E('label', { 'style': 'margin-right:8px' }, _('Enabled')),
++					sw
++				])
++			]),
++			E('div', { 'class': 'cbi-value' }, [
++				E('label', {}, _('Actions')),
++				E('div', {}, [ btnRefresh, ' ', btnRegister ])
++			]),
++			out,
++			E('div', { 'class': 'cbi-value' }, [
++				E('label', {}, _('Notes')),
++				E('div', {}, [
++					E('div', {}, _('Registration needs access to api.cloudflareclient.com from the router network. If the operator blocks it, the account cannot be created.')),
++					E('div', {}, _('The tunnel does not change the default route: traffic goes through a separate routing table, and if the tunnel stops responding, the watchdog removes the rules and the Internet comes back.')),
++					E('div', {}, _('Traffic of LAN clients goes into the tunnel as well (a separate firewall zone with masquerading).'))
++				])
++			])
++		]);
++	}
++});
+\ No newline at end of file
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index e4085320..875cfc51 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -454,6 +454,53 @@ msgstr "Знешні IPv6"
+ msgid "Carrier aggregation (CA)"
+ msgstr "Аграгацыя частот (CA)"
+ 
++msgid "Account registered"
++msgstr "Акаунт зарэгістраваны"
++
++msgid "Tunnel"
++msgstr "Тунэль"
++
++msgid "Last handshake"
++msgstr "Апошні хэндшэйк"
++
++msgid "Server"
++msgstr "Сервер"
++
++msgid "Routing rules"
++msgstr "Правілы маршрытавання"
++
++msgid "Yes"
++msgstr "Так"
++
++msgid "No"
++msgstr "Не"
++
++msgid "Up"
++msgstr "Падняты"
++
++msgid "Down"
++msgstr "Апушчаны"
++
++msgid "Register account"
++msgstr "Зарэгістраваць акаунт"
++
++msgid "Last messages"
++msgstr "Апошнія паведамленні"
++
++msgid "Cloudflare WARP"
++msgstr "Cloudflare WARP"
++
++msgid "Notes"
++msgstr "Заўвагі"
++
++msgid "Registration needs access to api.cloudflareclient.com from the router network. If the operator blocks it, the account cannot be created."
++msgstr "Для рэгістрацыі патрэбны доступ да api.cloudflareclient.com з сеткі маршрутызатара. Калі апаратар яго блокуе, акаунт стварыць не ўдасцца."
++
++msgid "The tunnel does not change the default route: traffic goes through a separate routing table, and if the tunnel stops responding, the watchdog removes the rules and the Internet comes back."
++msgstr "Тунэль не змяняе маршрут па змаўчанні: трафік ідзе праз асобную табліцу маршрутызацыі, а калі тунэль перастае адказваць, сторож здымае правілы і інтэрнэт вяртаецца."
++
++msgid "Traffic of LAN clients goes into the tunnel as well (a separate firewall zone with masquerading)."
++msgstr "Трафік кліентаў лакальнай сеткі таксама ідзе ў тунэль (асобная зона firewall з маскарынгом)."
+ msgid "Waiting for the first data sample from the modem"
+ msgstr "Чаканне першай выбаркі даных мадема"
+ 
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 86c6457b..bd3b0460 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -324,6 +324,53 @@ msgstr "Внешний IPv6"
+ msgid "Carrier aggregation (CA)"
+ msgstr "Агрегация частот (CA)"
+ 
++msgid "Account registered"
++msgstr "Аккаунт зарегистрирован"
++
++msgid "Tunnel"
++msgstr "Туннель"
++
++msgid "Last handshake"
++msgstr "Последний хендшейк"
++
++msgid "Server"
++msgstr "Сервер"
++
++msgid "Routing rules"
++msgstr "Правила маршрутизации"
++
++msgid "Yes"
++msgstr "Да"
++
++msgid "No"
++msgstr "Нет"
++
++msgid "Up"
++msgstr "Поднят"
++
++msgid "Down"
++msgstr "Опущен"
++
++msgid "Register account"
++msgstr "Зарегистрировать аккаунт"
++
++msgid "Last messages"
++msgstr "Последние сообщения"
++
++msgid "Cloudflare WARP"
++msgstr "Cloudflare WARP"
++
++msgid "Notes"
++msgstr "Примечания"
++
++msgid "Registration needs access to api.cloudflareclient.com from the router network. If the operator blocks it, the account cannot be created."
++msgstr "Для регистрации нужен доступ к api.cloudflareclient.com из сети роутера. Если оператор его блокирует, аккаунт создать не получится."
++
++msgid "The tunnel does not change the default route: traffic goes through a separate routing table, and if the tunnel stops responding, the watchdog removes the rules and the Internet comes back."
++msgstr "Туннель не меняет маршрут по умолчанию: трафик идёт через отдельную таблицу маршрутизации, а если туннель перестаёт отвечать, сторож снимает правила и интернет возвращается."
++
++msgid "Traffic of LAN clients goes into the tunnel as well (a separate firewall zone with masquerading)."
++msgstr "Трафик клиентов локальной сети тоже идёт в туннель (отдельная зона firewall с маскарадингом)."
+ msgid "Waiting for the first data sample from the modem"
+ msgstr "Ожидание первой выборки данных модема"
+ 
+diff --git a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+index 37573239..c0cbbb52 100644
+--- a/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/luci/menu.d/luci-app-perenio.json
+@@ -109,6 +109,19 @@
+ 			"path": "perenio/diag"
+ 		}
+ 	},
++	"admin/network/perenio-warp": {
++		"title": "Cloudflare WARP",
++		"order": 47,
++		"action": {
++			"type": "view",
++			"path": "perenio/warp"
++		},
++		"depends": {
++			"acl": [
++				"luci-app-perenio"
++			]
++		}
++	},
+ 	"admin/network/perenio-mwan": {
+ 		"title": "Multi-WAN",
+ 		"order": 46,
+diff --git a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+index 11ec133d..ed87a687 100644
+--- a/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
++++ b/package/luci-app-perenio/root/usr/share/rpcd/acl.d/luci-app-perenio.json
+@@ -250,6 +250,24 @@
+ 				"/usr/libexec/perenio-diag": [
+ 					"exec"
+ 				],
++				"/usr/libexec/pejir-warp-control": [
++					"exec"
++				],
++				"/usr/libexec/pejir-warp-control disable": [
++					"exec"
++				],
++				"/usr/libexec/pejir-warp-control enable": [
++					"exec"
++				],
++				"/usr/libexec/pejir-warp-control log": [
++					"exec"
++				],
++				"/usr/libexec/pejir-warp-control register-bg": [
++					"exec"
++				],
++				"/usr/libexec/pejir-warp-control status": [
++					"exec"
++				],
+ 				"/usr/sbin/idata_load --force": [
+ 					"exec"
+ 				]
+diff --git a/package/pejir-warp/root/usr/libexec/pejir-warp-control b/package/pejir-warp/root/usr/libexec/pejir-warp-control
+index e8df5bc0..d02b48f5 100755
+--- a/package/pejir-warp/root/usr/libexec/pejir-warp-control
++++ b/package/pejir-warp/root/usr/libexec/pejir-warp-control
+@@ -20,10 +20,22 @@ u() {
+ 	uci -c "$NET_DIR" "$@"
+ }
+ 
++REG_LOG="/tmp/pejir-warp-register.log"
++
+ case "${1:-status}" in
+ 	register)
+ 		"$REG"
+ 		;;
++	register-bg)
++		# Регистрация идёт в фоне: запрос к Cloudflare может занять
++		# десятки секунд, а браузер столько ждать не должен.
++		rm -f "$REG_LOG"
++		( "$REG" > "$REG_LOG" 2>&1 & )
++		echo "регистрация запущена, журнал: $REG_LOG"
++		;;
++	log)
++		tail -n 20 "$REG_LOG" 2>/dev/null || echo "(журнала регистрации нет)"
++		;;
+ 	enable)
+ 		u set pejir-warp.warp.enabled='1'
+ 		u commit pejir-warp
+@@ -44,7 +56,7 @@ case "${1:-status}" in
+ 		"$UP" status
+ 		;;
+ 	*)
+-		echo "Использование: $0 {register|enable|disable|up|down|status}"
++		echo "Использование: $0 {register|register-bg|log|enable|disable|up|down|status}"
+ 		exit 1
+ 		;;
+ esac
+-- 
+2.39.5
+

@@ -1,0 +1,256 @@
+From e6b13717b7318f1e82bb5b7137aceeab821ecf84 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Sat, 02 Jan 2027 06:45:21 GMT
+Subject: =?utf-8?b?bHVjaTog0YHRgtGA0LDQvdC40YbQsCDCq9Cc0L7QtNC10LzCuyDQvtCx0YrRj9GB?=
+ =?utf-8?b?0L3Rj9C10YIsINC/0L7Rh9C10LzRgyDQtNCw0L3QvdGL0YUg0LXRidGRINC90LXR?=
+ =?utf-8?b?gg==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Пользователь пожаловался: на вкладке «Статус» данные не грузятся и
+кнопка «Обновить» не помогает. Данные появлялись только через 15 минут
+после включения модема.
+
+Причина в двух местах:
+
+  * пока модем не зарегистрирован в сети оператора, он не знает ни
+    оператора, ни уровня сигнала (оба поля "--"), и демон pejir-modem-cache
+    такой снимок не публиковал - файл состояния оставался пустым до
+    регистрации;
+  * страница молчала: на экране были прочерки без всякого объяснения, а
+    кнопка «Обновить» ничего не писала.
+
+Теперь:
+
+  * демон считает настоящими данными и IMEI/ICCID - они у модема есть
+    всегда, поэтому снимок публикуется сразу, как модем отвечает на AT
+    (если модем не отвечает совсем, в снимке и они "--", и он по-прежнему
+    не публикуется - прежние данные не портятся);
+  * страница показывает подсказку «модем ещё не зарегистрирован в сети
+    оператора, данные появятся после регистрации (обычно 1-15 минут)» и
+    возраст данных в минутах;
+  * кнопка «Обновить» пишет в блок под вкладкой, что модем не ответил,
+    - раньше она выглядела как нерабочая.
+
+Переводы добавлены в po/ru и po/be.
+---
+ .../resources/view/perenio/modem.js           | 76 +++++++++++++++++--
+ .../po/be/luci-app-perenio.po                 | 11 +++
+ .../po/ru/luci-app-perenio.po                 | 11 +++
+ .../root/etc/init.d/pejir-modem-cache         | 19 +++++
+ 4 files changed, 111 insertions(+), 6 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index c3fcd272..84f9c78f 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -733,6 +733,33 @@ function dash(v) {
+ 	return v;
+ }
+ 
++/* Есть ли настоящие данные модема.
++ *
++ * Пока модем не зарегистрирован в сети оператора, он не знает ни
++ * оператора, ни уровня сигнала: и cops, и csq_per у него "--". В
++ * снимке остаются только IMEI/ICCID. Если ждать этих данных, страница
++ * молчит минутами - а модем при этом жив. */
++function hasModemData(m) {
++	if (!m)
++		return false;
++
++	var cops = dash(m.cops);
++	var csq = dash(m.csq_per);
++
++	return (cops !== '-') || (csq !== '-');
++}
++
++/* Возраст данных модема в минутах (-1 - данных ещё не было). */
++function dataAgeMinutes() {
++	if (!MTIME)
++		return -1;
++
++	var now = Math.floor(Date.now() / 1000);
++	var diff = now - MTIME;
++
++	return (diff < 0) ? 0 : Math.floor(diff / 60);
++}
++
+ /* Состояние регистрации модема.
+  *
+  * В JSON модема поле reg - код регистрации из AT+CREG/+CGREG/+CEREG:
+@@ -836,6 +863,11 @@ function log(id, text) {
+ 	setText(id, text);
+ }
+ 
++/* Сообщение в блок под вкладкой «Статус». */
++function setStateLog(text) {
++	setText('pm-state-log', text);
++}
++
+ function tile(id, label) {
+ 	return E('div', { 'class': 'pm-tile' }, [
+ 		E('div', { 'class': 'pm-tile-label' }, label),
+@@ -985,15 +1017,18 @@ function watchFresh(mtime, tries) {
+ 				if (m)
+ 					paintState();
+ 
+-				return null;
++				return true;
+ 			});
+ 
+-		return null;
++		return false;
+ 	}).catch(function() {
+-		return null;
+-	}).then(function() {
++		return false;
++	}).then(function(updated) {
++		if (updated)
++			return true;
++
+ 		if (tries >= 15)
+-			return null;
++			return false;
+ 
+ 		return new Promise(function(resolve) {
+ 			setTimeout(function() {
+@@ -1174,6 +1209,26 @@ function paintState() {
+ 
+ 	setText('pm-ca', caText);
+ 
++	/* Пока модем не зарегистрирован в сети оператора, ни оператора, ни
++	 * уровня сигнала у него нет: в снимке остаются только IMEI/ICCID.
++	 * Молчащие прочерки выглядят как поломка страницы, поэтому говорим
++	 * прямо: модем отвечает, но ещё не в сети, и данные появятся после
++	 * регистрации (это занимает до 15 минут). */
++	var hint = byId('pm-state-hint');
++	var age = byId('pm-state-age');
++
++	if (hint)
++		hint.style.display = hasModemData(m) ? 'none' : '';
++
++	if (age) {
++		var mins = dataAgeMinutes();
++
++		if (mins < 0)
++			age.textContent = _('Waiting for the first data sample from the modem');
++		else
++			age.textContent = _('Modem data age (min)') + ': ' + mins;
++	}
++
+ 	paintModems();
+ }
+ 
+@@ -1301,6 +1356,9 @@ return view.extend({
+ 			E('div', { 'class': 'pm-actions' }, [
+ 				btnRefresh
+ 			]),
++			E('div', { 'class': 'pm-hint', 'id': 'pm-state-hint', 'style': 'display:none' },
++				_('The modem is not registered in the operator network yet. Its data (operator, signal level, address) appears after registration - usually 1-15 minutes after the modem is powered up. Press Refresh to poll again.')),
++			E('div', { 'class': 'pm-hint', 'id': 'pm-state-age' }, ''),
+ 			E('div', { 'class': 'pm-log', 'id': 'pm-state-log' }, '')
+ 		]);
+ 
+@@ -1629,10 +1687,16 @@ return view.extend({
+ 			});
+ 		}).catch(function() {
+ 			return null;
+-		}).then(function() {
++		}).then(function(updated) {
+ 			if (btn)
+ 				btn.removeAttribute('disabled');
+ 
++			/* Модем не ответил (или ещё не зарегистрирован в сети) -
++			 * говорим об этом прямо: иначе кнопка «Обновить» выглядит
++			 * как нерабочая. */
++			if (updated !== true)
++				setStateLog(_('The modem did not answer yet. Data will appear as soon as the modem is registered in the network'));
++
+ 			return null;
+ 		});
+ 	},
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index 715ed903..e4085320 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -454,6 +454,17 @@ msgstr "Знешні IPv6"
+ msgid "Carrier aggregation (CA)"
+ msgstr "Аграгацыя частот (CA)"
+ 
++msgid "Waiting for the first data sample from the modem"
++msgstr "Чаканне першай выбаркі даных мадема"
++
++msgid "Modem data age (min)"
++msgstr "Узрост даных мадема (хв)"
++
++msgid "The modem is not registered in the operator network yet. Its data (operator, signal level, address) appears after registration - usually 1-15 minutes after the modem is powered up. Press Refresh to poll again."
++msgstr "Мадем яшчэ не зарэгістраваны ў сетцы апаратара. Яго даныя (аператар, узровень сігналу, адрас) з'явяцца пасля рэгістрацыі - звычайна 1-15 хвілін пасля ўключэння мадема. Націсніце «Абнавіць», каб запытаць зноў."
++
++msgid "The modem did not answer yet. Data will appear as soon as the modem is registered in the network"
++msgstr "Мадем пакуль не адказаў. Даныя з'явяцца, як толькі мадем зарэгіструецца ў сетцы"
+ msgid "Local IP"
+ msgstr "Лакальны IP"
+ 
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 5f3c4906..86c6457b 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -324,6 +324,17 @@ msgstr "Внешний IPv6"
+ msgid "Carrier aggregation (CA)"
+ msgstr "Агрегация частот (CA)"
+ 
++msgid "Waiting for the first data sample from the modem"
++msgstr "Ожидание первой выборки данных модема"
++
++msgid "Modem data age (min)"
++msgstr "Возраст данных модема (мин)"
++
++msgid "The modem is not registered in the operator network yet. Its data (operator, signal level, address) appears after registration - usually 1-15 minutes after the modem is powered up. Press Refresh to poll again."
++msgstr "Модем ещё не зарегистрирован в сети оператора. Его данные (оператор, уровень сигнала, адрес) появятся после регистрации - обычно 1-15 минут после включения модема. Нажмите «Обновить», чтобы опросить ещё раз."
++
++msgid "The modem did not answer yet. Data will appear as soon as the modem is registered in the network"
++msgstr "Модем пока не ответил. Данные появятся, как только модем зарегистрируется в сети"
+ msgid "Local IP"
+ msgstr "Локальный IP"
+ 
+diff --git a/package/modeminfo/root/etc/init.d/pejir-modem-cache b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+index c8ca456d..826e6452 100644
+--- a/package/modeminfo/root/etc/init.d/pejir-modem-cache
++++ b/package/modeminfo/root/etc/init.d/pejir-modem-cache
+@@ -96,6 +96,13 @@ sms_busy() {
+ #
+ # У живого модема всегда есть оператор (cops) и уровень сигнала
+ # (csq_per) - по ним и определяем, что снимок настоящий.
++#
++# НО: пока модем не зарегистрирован в сети оператора, он не знает ни
++# оператора, ни уровня сигнала (оба поля "--"), и снимок с такими
++# значениями не публиковался - страница «Модем» молчала до
++# регистрации (до 15 минут), хотя модем начинал отвечать сразу. Поэтому
++# настоящими считаем и IMEI/ICCID: они у модема есть всегда, а если
++# модем не отвечает совсем, то в снимке и они "--" и он не публикуется.
+ snapshot_has_data() {
+ 	local out="$1" v
+ 
+@@ -111,6 +118,18 @@ snapshot_has_data() {
+ 		return 0
+ 	fi
+ 
++	v="$(printf '%s\n' "$out" |
++		sed -n 's/.*"imei"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
++	if [ -n "$v" ] && [ "$v" != "--" ]; then
++		return 0
++	fi
++
++	v="$(printf '%s\n' "$out" |
++		sed -n 's/.*"iccid"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
++	if [ -n "$v" ] && [ "$v" != "--" ]; then
++		return 0
++	fi
++
+ 	return 1
+ }
+ 
+-- 
+2.39.5
+
