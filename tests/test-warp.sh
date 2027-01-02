@@ -112,6 +112,9 @@ check_up "allowed_ips=0.0.0.0/0" "пиру разрешён весь IPv4"
 check_up "table \"\$TABLE\"" "маршрут кладётся в отдельную таблицу (main не трогаем)"
 check_up "rule add pref \"\$PREF_HOST\"" "есть исключение для трафика к серверу WARP"
 check_up "rule add pref \"\$PREF\"" "есть правило, отправляющее трафик в туннель"
+check_up "firewall.pejirwarp='zone'" "туннелю выделена зона firewall (иначе трафик LAN-клиентов режется)"
+check_up "firewall.pejirwarp.masq='1'" "зона туннеля с маскарадингом"
+check_up "firewall.pejirwarp_lan='forwarding'" "из lan разрешён переход в туннель"
 
 # Дефолтный маршрут main-таблицы меняться не должен.
 bad_routes="$(grep -E 'ipc route (add|replace) default dev "\$IFACE"' "$UP" | grep -vc 'table' || true)"
@@ -340,6 +343,9 @@ if [ -f "$UP" ] && [ -f "$WORK/etc/warp.conf" ]; then
 	check_ulog "network.warp.private_key=" "передан приватный ключ"
 	check_ulog "network.warp.addresses=172.16.0.2/32" "задан адрес интерфейса"
 	check_ulog "network.warppeer=peer" "создана секция пира"
+	check_ulog "firewall.pejirwarp=zone" "создана зона firewall для туннеля"
+	check_ulog "firewall.pejirwarp.masq=1" "зона туннеля с маскарадингом"
+	check_ulog "firewall.pejirwarp_lan=forwarding" "из lan разрешён переход в туннель"
 
 	ILOG="$WORK/ip.log"
 	if [ -f "$ILOG" ]; then
