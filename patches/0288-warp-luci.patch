@@ -1,4 +1,4 @@
-From 8e5afda407538627ee465c8f4d8380d4426d9719 Mon Sep 17 00:00:00 2001
+From 7f90ce04b96ddc165cc281bdda830529e1d9756a Mon Sep 17 00:00:00 2001
 From: openwrt-pejir01-build <build@localhost>
 Date: Sat, 02 Jan 2027 06:48:11 GMT
 Subject: =?utf-8?b?bHVjaTog0YHRgtGA0LDQvdC40YbQsCDCq0Nsb3VkZmxhcmUgV0FSUMK7INCyINC9?=
@@ -44,7 +44,7 @@ admin/network/perenio-warp.
 
 diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/warp.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/warp.js
 new file mode 100644
-index 00000000..e242b1e5
+index 00000000..0172483f
 --- /dev/null
 +++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/warp.js
 @@ -0,0 +1,171 @@
@@ -115,7 +115,7 @@ index 00000000..e242b1e5
 +		var rows = [
 +			[ _('Enabled'), enabled ? _('Yes') : _('No') ],
 +			[ _('Account registered'), registered ? _('Yes') : _('No') ],
-+			[ _('Tunnel'), (st.interface == 'up') ? _('Up') : _('Down') ],
++			[ _('Tunnel'), (st.interface == 'up') ? _('Tunnel up') : _('Tunnel down') ],
 +			[ _('Last handshake'), st.handshake_age || '-' ],
 +			[ _('Server'), st.endpoint || '-' ],
 +			[ _('Routing rules'), (st.rules || '0') + ' / ' + (st.table || '-') ]
@@ -221,7 +221,7 @@ index 00000000..e242b1e5
 +});
 \ No newline at end of file
 diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
-index e4085320..875cfc51 100644
+index e4085320..623e80dc 100644
 --- a/package/luci-app-perenio/po/be/luci-app-perenio.po
 +++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
 @@ -454,6 +454,53 @@ msgstr "Знешні IPv6"
@@ -230,6 +230,12 @@ index e4085320..875cfc51 100644
  
 +msgid "Account registered"
 +msgstr "Акаунт зарэгістраваны"
++
++msgid "Tunnel up"
++msgstr "Тунэль падняты"
++
++msgid "Tunnel down"
++msgstr "Тунэль апушчаны"
 +
 +msgid "Tunnel"
 +msgstr "Тунэль"
@@ -248,12 +254,6 @@ index e4085320..875cfc51 100644
 +
 +msgid "No"
 +msgstr "Не"
-+
-+msgid "Up"
-+msgstr "Падняты"
-+
-+msgid "Down"
-+msgstr "Апушчаны"
 +
 +msgid "Register account"
 +msgstr "Зарэгістраваць акаунт"
@@ -279,7 +279,7 @@ index e4085320..875cfc51 100644
  msgstr "Чаканне першай выбаркі даных мадема"
  
 diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
-index 86c6457b..bd3b0460 100644
+index 86c6457b..404d8cd2 100644
 --- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
 +++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
 @@ -324,6 +324,53 @@ msgstr "Внешний IPv6"
@@ -288,6 +288,12 @@ index 86c6457b..bd3b0460 100644
  
 +msgid "Account registered"
 +msgstr "Аккаунт зарегистрирован"
++
++msgid "Tunnel up"
++msgstr "Туннель поднят"
++
++msgid "Tunnel down"
++msgstr "Туннель опущен"
 +
 +msgid "Tunnel"
 +msgstr "Туннель"
@@ -306,12 +312,6 @@ index 86c6457b..bd3b0460 100644
 +
 +msgid "No"
 +msgstr "Нет"
-+
-+msgid "Up"
-+msgstr "Поднят"
-+
-+msgid "Down"
-+msgstr "Опущен"
 +
 +msgid "Register account"
 +msgstr "Зарегистрировать аккаунт"
