@@ -174,7 +174,7 @@ if [ -f "$BUILD_SH" ]; then
 			fail "build.sh НЕ включает $pkg - пакета не будет в образе"
 		fi
 	done
-	for f in usr/bin/wg lib/netifd/proto/wireguard.uc \
+	for f in usr/bin/wg lib/netifd/proto/wireguard.sh \
 			 usr/libexec/pejir-warp-register usr/libexec/pejir-warp-up \
 			 usr/libexec/pejir-warp-watch usr/libexec/pejir-warp-control \
 			 etc/init.d/60-pejir-warp etc/init.d/60-pejir-warp-watch \

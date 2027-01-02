@@ -1122,7 +1122,7 @@ if [ -n "$SU" ]; then
         # в образе не настроить.
         WARP_MISSING=""
         for f in usr/bin/wg \
-                 lib/netifd/proto/wireguard.uc \
+                 lib/netifd/proto/wireguard.sh \
                  usr/libexec/pejir-warp-register \
                  usr/libexec/pejir-warp-up \
                  usr/libexec/pejir-warp-watch \
