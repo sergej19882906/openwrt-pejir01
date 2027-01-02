@@ -1,0 +1,46 @@
+From 05493b7341a88cc0f1a49015882637422d8639e0 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Sat, 02 Jan 2027 00:37:53 GMT
+Subject: =?utf-8?b?bmV0OiBvZGhjcDZjIC0g0YPQsdGA0LDRgtGMICJjYXQ6IHdyaXRlIGVycm9yOiBC?=
+ =?utf-8?b?cm9rZW4gcGlwZSIg0LjQtyDQttGD0YDQvdCw0LvQsA==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+/lib/netifd/dhcpv6.script читает hop_limit командой cat, и её вывод
+уходит в канал netifd. Когда odhcp6c завершается (интерфейс LTE перепод-
+ключился или сеть пропала), netifd закрывает канал, и cat пишет в закрытый
+канал: в журнале появляется
+
+    daemon.notice netifd: lte6 (4825): cat: write error: Broken pipe
+
+Сообщение повторяется при каждом переподключении LTE весь день, хотя LTE
+полностью рабочий - это известный шум odhcp6c/netifd в OpenWrt 25.12.
+
+Правка точечная: stderr этой команды закрыт. Значение hop_limit при этом
+не теряется - когда канал закрыт, вывод всё равно никому не нужен, а
+соседние команды (proto_send_update) отработают как обычно.
+---
+ package/network/ipv6/odhcp6c/files/dhcpv6.script | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/package/network/ipv6/odhcp6c/files/dhcpv6.script b/package/network/ipv6/odhcp6c/files/dhcpv6.script
+index 189bd4fe..0ca80018 100755
+--- a/package/network/ipv6/odhcp6c/files/dhcpv6.script
++++ b/package/network/ipv6/odhcp6c/files/dhcpv6.script
+@@ -11,7 +11,11 @@ setup_interface () {
+ 	local addrsig=""
+ 
+ 	# Apply IPv6 / ND configuration
+-	HOPLIMIT=$(cat /proc/sys/net/ipv6/conf/$device/hop_limit)
++	# stderr закрыт: когда netifd уже закрыл канал (odhcp6c завершается),
++	# cat пишет в закрытый канал и ругается "cat: write error: Broken pipe"
++	# в журнал - сообщение повторяется при каждом переподключении LTE,
++	# хотя ничего не сломано.
++	HOPLIMIT=$(cat /proc/sys/net/ipv6/conf/$device/hop_limit 2>/dev/null)
+ 	[ -n "$RA_HOPLIMIT" -a -n "$HOPLIMIT" ] && [ "$RA_HOPLIMIT" -gt "$HOPLIMIT" ] && echo "$RA_HOPLIMIT" > /proc/sys/net/ipv6/conf/$device/hop_limit
+ 	[ -n "$RA_MTU" ] && [ "$RA_MTU" -ge 1280 ] && echo "$RA_MTU" > /proc/sys/net/ipv6/conf/$device/mtu 2>/dev/null
+ 	[ -n "$RA_REACHABLE" ] && [ "$RA_REACHABLE" -gt 0 ] && echo "$RA_REACHABLE" > /proc/sys/net/ipv6/neigh/$device/base_reachable_time_ms
+-- 
+2.39.5
+

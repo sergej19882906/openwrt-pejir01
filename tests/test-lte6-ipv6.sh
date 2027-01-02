@@ -1,20 +1,23 @@
 #!/bin/sh
-# Тест: интерфейс IPv6 над LTE (network.lte6) живёт только когда оператор
-# реально выдал модему IPv6.
+# Тест: интерфейс IPv6 над LTE (network.lte6).
 #
-# ЧТО ЛОВИТ.
-#   Интерфейс network.lte6 с протоколом dhcpv6 без IPv6 у оператора даёт
-#   постоянный мусор в журнале:
-#       daemon.notice netifd: lte6 (3976): cat: write error: Broken pipe
-#   netifd запускает odhcp6c, тот не получает адреса и через 120 секунд
-#   завершается; при завершении закрывается канал netifd, а в
-#   /lib/netifd/dhcpv6.script есть "cat /proc/.../hop_limit" - cat пишет
-#   в закрытый канал. Сообщение повторяется раз в несколько минут весь
-#   день, хотя LTE полностью рабочий.
+# ЧТО ЛОВИТ (релиз .127).
+#   В .125/.126 helper pejir-lte-ipv6 определял наличие IPv6 у оператора
+#   по полю ext_ipv6 в данных модема. Так нельзя: не все операторы отдают
+#   IPv6 в AT-ответах. У A1 BY модем по AT отдаёт только IPv4
+#   (AT+CGPADDR / AT+CGCONTRDP), а глобальный адрес приходит по DHCPv6
+#   прямо на интерфейс LTE (префикс 2a00:1760::/64). Helper видел
+#   ext_ipv6 = "--", удалял network.lte6 - и LTE оставался без IPv6,
+#   хотя оператор его выдаёт (в журнале: odhcp6c получил
+#   2a00:1760:1:ec17::/64, а через секунду секция была удалена).
 #
-# На старом дереве тест падает: helper'а pejir-lte-ipv6 нет, init-скрипт
-# и uci-defaults сами создают network.lte6 с протоколом dhcpv6, а демон
-# pejir-modem-cache никто не дёргает после сбора данных.
+#   Теперь IPv6 определяется по трём источникам: глобальный адрес на
+#   устройстве LTE, адрес, известный netifd, и ext_ipv6 из AT-отчёта.
+#   Секция lte6 создаётся при подъёме LTE (иначе DHCPv6 некуда слать),
+#   живёт, пока IPv6 есть, и удаляется, если адрес не пришёл за окно
+#   проверки или LTE упал.
+#
+# На старом дереве тест падает: helper'а с новой логикой нет.
 
 set -u
 
@@ -46,12 +49,12 @@ done
 if [ -x "$HELPER" ]; then
 	ok "helper pejir-lte-ipv6 на месте и исполняемый"
 else
-	fail "helper pejir-lte-ipv6 отсутствует или не исполняемый - интерфейс lte6 будет мутить журнал"
+	fail "helper pejir-lte-ipv6 отсутствует или не исполняемый"
 fi
 
-# --- 2) init-скрипт и uci-defaults больше не создают lte6 ----------------
+# --- 2) init-скрипт и uci-defaults не создают lte6 сами --------------------
 if grep -q 'uci set network\.lte6=' "$INIT"; then
-	fail "init-скрипт всё ещё создаёт network.lte6 - odhcp6c будет перезапускаться впустую"
+	fail "init-скрипт всё ещё создаёт network.lte6 - секцией владеет helper"
 else
 	ok "init-скрипт не создаёт network.lte6 (секцией владеет helper)"
 fi
@@ -69,7 +72,16 @@ else
 	fail "демон pejir-modem-cache не вызывает helper - состояние lte6 не обновляется"
 fi
 
-# --- 4) поведение helper'а (заглушки uci/ubus) ----------------------------
+# --- 4) helper смотрит не только в отчёт модема ----------------------------
+for pat in 'ip -6 -o addr show' 'network.interface.$IFACE' 'ext_ipv6'; do
+	if grep -qF "$pat" "$HELPER"; then
+		ok "helper использует источник IPv6: $pat"
+	else
+		fail "helper не использует источник IPv6: $pat"
+	fi
+done
+
+# --- 5) поведение helper'а (заглушки uci/ubus/ip) --------------------------
 TMP="$(mktemp -d 2>/dev/null || echo /tmp/lte6test.$$)"
 mkdir -p "$TMP/bin"
 trap 'rm -rf "$TMP"' EXIT INT TERM
@@ -113,18 +125,52 @@ STUB
 
 cat > "$TMP/bin/ubus" <<'STUB'
 #!/bin/sh
+# Заглушка ubus: lte поднят (STUB_LTE_UP), у lte6 есть адрес (STUB_LTE6_IPV6).
 echo "ubus $*" >> "$STUB_LOG"
+case "$*" in
+	*"network.interface.lte status"*)
+		if [ -f "$STUB_LTE_UP" ]; then
+			echo '{"up":true,"uptime":10,"ipv4-address":[]}'
+		else
+			echo '{"up":false}'
+		fi
+		;;
+	*"network.interface.lte6 status"*)
+		[ -f "$STUB_LTE6_IPV6" ] && echo '{"up":true,"ipv6-address":[{"address":"2a00:1760:1:ec17::1","mask":64}]}'
+		;;
+esac
 exit 0
 STUB
 
-chmod +x "$TMP/bin/uci" "$TMP/bin/ubus"
+cat > "$TMP/bin/ip" <<'STUB'
+#!/bin/sh
+# Заглушка ip: глобальный IPv6 на устройстве LTE (STUB_DEV_IPV6),
+# IPv4 на устройстве LTE (STUB_DEV_IPV4).
+case "$*" in
+	*-6*scope*global*)
+		[ -f "$STUB_DEV_IPV6" ] && echo "2: eth1    inet6 2a00:1760:1:ec17::20c:29ff:fea3:9b6d/64 scope global"
+		;;
+	*-4*)
+		[ -f "$STUB_DEV_IPV4" ] && echo "2: eth1    inet 192.168.0.100/24 brd 192.168.0.255 scope global eth1"
+		;;
+esac
+exit 0
+STUB
 
-# Запуск helper'а с заглушками.
+chmod +x "$TMP/bin/uci" "$TMP/bin/ubus" "$TMP/bin/ip"
+
 run_helper() {
 	PATH="$TMP/bin:$PATH" \
 	STUB_LOG="$TMP/log" \
 	STUB_CFG="$TMP/cfg" \
+	STUB_LTE_UP="$TMP/lte_up" \
+	STUB_LTE6_IPV6="$TMP/lte6_ipv6" \
+	STUB_DEV_IPV6="$TMP/dev_ipv6" \
+	STUB_DEV_IPV4="$TMP/dev_ipv4" \
 	PEJIR_MODEM_JSON="$TMP/modem.json" \
+	PEJIR_LTE6_STATE="$TMP/state" \
+	PEJIR_LTE6_PROBE_WINDOW=180 \
+	PEJIR_LTE6_RETRY=1800 \
 	"$HELPER" >/dev/null 2>&1
 }
 
@@ -134,28 +180,66 @@ reloads() {
 	echo "$c"
 }
 
-# Случай A: данных модема нет - ничего не меняем.
-: > "$TMP/cfg"
-: > "$TMP/log"
-echo 'network.lte6=interface' >> "$TMP/cfg"
-echo 'network.lte6.proto=dhcpv6' >> "$TMP/cfg"
-echo 'network.lte.device=eth1' >> "$TMP/cfg"
-rm -f "$TMP/modem.json"
-run_helper
-if grep -q '^network\.lte6' "$TMP/cfg" && [ "$(reloads)" = "0" ]; then
-	ok "без данных модема helper ничего не меняет"
-else
-	fail "без данных модема helper полез менять конфигурацию"
-fi
+reset_env() {
+	: > "$TMP/cfg"
+	: > "$TMP/log"
+	rm -f "$TMP/lte_up" "$TMP/lte6_ipv6" "$TMP/dev_ipv6" "$TMP/dev_ipv4" "$TMP/state"
+}
 
-# Случай B: оператор IPv6 не выдал - секция lte6 удаляется.
-: > "$TMP/log"
+# --- Сценарий A: IPv6 есть на интерфейсе - секция создаётся ----------------
+reset_env
+echo 'network.lte.device=eth1' >> "$TMP/cfg"
+touch "$TMP/lte_up" "$TMP/dev_ipv6" "$TMP/dev_ipv4"
 printf '{ "modem" : [ { "ext_ipv6" : "--" } ] }\n' > "$TMP/modem.json"
 run_helper
-if ! grep -q '^network\.lte6' "$TMP/cfg"; then
-	ok "IPv6 у оператора нет - секция network.lte6 удалена"
+if grep -q '^network\.lte6=interface$' "$TMP/cfg" &&
+   grep -q '^network\.lte6\.proto=dhcpv6$' "$TMP/cfg" &&
+   grep -q '^network\.lte6\.device=eth1$' "$TMP/cfg"; then
+	ok "IPv6 на интерфейсе LTE - network.lte6 создан с протоколом dhcpv6"
 else
-	fail "IPv6 у оператора нет, а секция network.lte6 осталась - odhcp6c продолжит мутить журнал"
+	fail "IPv6 на интерфейсе LTE, а network.lte6 не создан как надо"
+fi
+
+# --- Сценарий B: AT-отчёт модема без IPv6, но есть глобальный адрес -------
+# Ровно случай A1 BY: ext_ipv6 = "--", адрес пришёл по DHCPv6.
+reset_env
+echo 'network.lte.device=eth1' >> "$TMP/cfg"
+touch "$TMP/lte_up" "$TMP/dev_ipv4"
+printf '{ "modem" : [ { "ext_ipv6" : "--" } ] }\n' > "$TMP/modem.json"
+run_helper
+if grep -q '^network\.lte6=interface$' "$TMP/cfg"; then
+	ok "ext_ipv6 = \"--\", но LTE поднят: секция lte6 запрошена (IPv6 могут дать по DHCPv6)"
+else
+	fail "секция lte6 не создана - операторский IPv6 по DHCPv6 достанется только если его попросить"
+fi
+
+# --- Сценарий C: IPv6 нет нигде - секция НЕ удаляется сразу -----------------
+reset_env
+echo 'network.lte.device=eth1' >> "$TMP/cfg"
+echo 'network.lte6=interface' >> "$TMP/cfg"
+echo 'network.lte6.proto=dhcpv6' >> "$TMP/cfg"
+touch "$TMP/lte_up" "$TMP/dev_ipv4"
+printf '{ "modem" : [ { "ext_ipv6" : "--" } ] }\n' > "$TMP/modem.json"
+run_helper
+if grep -q '^network\.lte6' "$TMP/cfg"; then
+	ok "IPv6 пока не видно - секция lte6 не удаляется мгновенно (ждём окно проверки)"
+else
+	fail "секция lte6 удалена сразу - IPv6 от оператора ещё может прийти по DHCPv6"
+fi
+
+# --- Сценарий D: окно проверки истекло - секция удаляется -------------------
+reset_env
+echo 'network.lte.device=eth1' >> "$TMP/cfg"
+echo 'network.lte6=interface' >> "$TMP/cfg"
+echo 'network.lte6.proto=dhcpv6' >> "$TMP/cfg"
+touch "$TMP/lte_up" "$TMP/dev_ipv4"
+printf '{ "modem" : [ { "ext_ipv6" : "--" } ] }\n' > "$TMP/modem.json"
+printf 'lte_up=1\nprobe_since=%s\n' "$(( $(date +%s) - 1000 ))" > "$TMP/state"
+run_helper
+if ! grep -q '^network\.lte6' "$TMP/cfg"; then
+	ok "IPv6 не пришёл за окно проверки - секция lte6 удалена (odhcp6c не мутит журнал)"
+else
+	fail "IPv6 не пришёл, а секция lte6 осталась - odhcp6c продолжит мутить журнал"
 fi
 
 if [ "$(reloads)" -ge 1 ]; then
@@ -164,21 +248,34 @@ else
 	fail "после правки конфигурации netifd не перечитал её - интерфейс не переключится"
 fi
 
-# Случай C: оператор выдал IPv6 - секция lte6 создаётся с dhcpv6.
-: > "$TMP/cfg"
-: > "$TMP/log"
+# --- Сценарий E: LTE упал - секция убирается --------------------------------
+reset_env
 echo 'network.lte.device=eth1' >> "$TMP/cfg"
+echo 'network.lte6=interface' >> "$TMP/cfg"
+echo 'network.lte6.proto=dhcpv6' >> "$TMP/cfg"
+touch "$TMP/dev_ipv4"
+printf 'lte_up=1\nprobe_since=0\n' > "$TMP/state"
+run_helper
+if ! grep -q '^network\.lte6' "$TMP/cfg"; then
+	ok "LTE упал - секция lte6 удалена (odhcp6c не должен работать без интерфейса)"
+else
+	fail "LTE упал, а секция lte6 осталась - odhcp6c будет мутить журнал"
+fi
+
+# --- Сценарий F: IPv6 в отчёте модема (оператор отдаёт в AT) ---------------
+reset_env
+echo 'network.lte.device=eth1' >> "$TMP/cfg"
+touch "$TMP/lte_up" "$TMP/dev_ipv4"
 printf '{ "modem" : [ { "ext_ipv6" : "2a00:1450:4001:80f::200e" } ] }\n' > "$TMP/modem.json"
 run_helper
 if grep -q '^network\.lte6=interface$' "$TMP/cfg" &&
-   grep -q '^network\.lte6\.proto=dhcpv6$' "$TMP/cfg" &&
-   grep -q '^network\.lte6\.device=eth1$' "$TMP/cfg"; then
-	ok "IPv6 у оператора есть - network.lte6 создан с протоколом dhcpv6"
+   grep -q '^network\.lte6\.proto=dhcpv6$' "$TMP/cfg"; then
+	ok "IPv6 в отчёте модема - network.lte6 создан с протоколом dhcpv6"
 else
-	fail "IPv6 у оператора есть, а network.lte6 не создан как надо"
+	fail "IPv6 в отчёте модема, а network.lte6 не создан как надо"
 fi
 
-# Случай D: повторный запуск ничего не меняет (нет второй перезагрузки).
+# --- Сценарий G: повторный запуск ничего не меняет -------------------------
 before="$(reloads)"
 run_helper
 after="$(reloads)"
