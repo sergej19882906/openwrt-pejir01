@@ -1,0 +1,610 @@
+From f19400ccb2b6b996c889e6859417fa2bd88e7d71 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Sat, 02 Jan 2027 00:59:22 GMT
+Subject: =?utf-8?b?Q2xvdWRmbGFyZSBXQVJQOiDRgtGD0L3QvdC10LvRjCBXaXJlR3VhcmQg0YHQviDR?=
+ =?utf-8?b?gdCy0L7QtdC5INGA0LXQs9C40YHRgtGA0LDRhtC40LXQuQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Пользователь попросил WARP в образе, вариант "WireGuard + своя регистрация".
+
+В OpenWrt 25.12 нет ни warp-cli, ни wgcf, но есть wireguard-tools
+(команда wg и протокол netifd wireguard) и kmod-wireguard. Регистрацию
+делаем тем же протоколом, что у wgcf: POST /v0a2158/warp/reg, затем
+POST /v0a2158/warp/reg/5 - в ответе публичный ключ пира и адрес сервера.
+Ключи генерируются локально (wg genkey / wg pubkey).
+
+Пакет pejir-warp:
+  * pejir-warp-register - регистрация аккаунта, пишет
+    /etc/wireguard/warp.conf;
+  * pejir-warp-up - подъём/отключение/статус. Туннель создаёт netifd
+    (busybox ip не умеет "ip link add ... type wireguard"), секция
+    network.warp в /etc/config/network;
+  * pejir-warp-watch - сторож: если туннель упал или рукопожатий давно
+    нет, маршрутизация WARP снимается и интернет возвращается;
+  * pejir-warp-control - единая точка управления (register/enable/
+    disable/up/down/status);
+  * init-скрипты 60-pejir-warp и 60-pejir-warp-watch.
+
+Маршрутизация: дефолтный маршрут в main-таблице НЕ меняется. Туннель
+работает через отдельную таблицу 51820 и правило ip rule с приоритетом
+10000; правило с приоритетом 9999 отправляет трафик к серверу WARP в
+main-таблицу, иначе туннель не поднимется (замкнутый маршрут). Если
+WARP умер - правило снимается, и интернет продолжает работать.
+---
+ package/pejir-warp/Makefile                   |  42 ++++
+ package/pejir-warp/root/etc/config/pejir-warp |   5 +
+ .../pejir-warp/root/etc/init.d/60-pejir-warp  |  30 +++
+ .../root/etc/init.d/60-pejir-warp-watch       |  22 ++
+ .../root/usr/libexec/pejir-warp-control       |  50 +++++
+ .../root/usr/libexec/pejir-warp-register      | 106 +++++++++
+ .../pejir-warp/root/usr/libexec/pejir-warp-up | 201 ++++++++++++++++++
+ .../root/usr/libexec/pejir-warp-watch         |  50 +++++
+ 8 files changed, 506 insertions(+)
+ create mode 100644 package/pejir-warp/Makefile
+ create mode 100644 package/pejir-warp/root/etc/config/pejir-warp
+ create mode 100755 package/pejir-warp/root/etc/init.d/60-pejir-warp
+ create mode 100755 package/pejir-warp/root/etc/init.d/60-pejir-warp-watch
+ create mode 100755 package/pejir-warp/root/usr/libexec/pejir-warp-control
+ create mode 100755 package/pejir-warp/root/usr/libexec/pejir-warp-register
+ create mode 100755 package/pejir-warp/root/usr/libexec/pejir-warp-up
+ create mode 100755 package/pejir-warp/root/usr/libexec/pejir-warp-watch
+
+diff --git a/package/pejir-warp/Makefile b/package/pejir-warp/Makefile
+new file mode 100644
+index 00000000..9978f8fb
+--- /dev/null
++++ b/package/pejir-warp/Makefile
+@@ -0,0 +1,42 @@
++include $(TOPDIR)/rules.mk
++
++PKG_NAME:=pejir-warp
++PKG_VERSION:=1
++PKG_RELEASE:=1
++
++include $(INCLUDE_DIR)/package.mk
++
++define Package/pejir-warp
++  SECTION:=net
++  CATEGORY:=Network
++  TITLE:=PEJIR01 Cloudflare WARP (WireGuard) с собственной регистрацией
++  DEPENDS:=+wireguard-tools +wget-ssl
++endef
++
++define Package/pejir-warp/description
++  Cloudflare WARP для PEJIR01: регистрация аккаунта у Cloudflare
++  (тот же протокол, что у wgcf), туннель WireGuard через netifd,
++  отдельная таблица маршрутизации (дефолтный маршрут не ломается) и
++  сторож, который возвращает интернет, если туннель не отвечает.
++endef
++
++define Build/Prepare
++endef
++
++define Build/Compile
++endef
++
++define Package/pejir-warp/install
++	$(INSTALL_DIR) $(1)/usr/libexec
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-warp-register $(1)/usr/libexec/pejir-warp-register
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-warp-control $(1)/usr/libexec/pejir-warp-control
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-warp-up $(1)/usr/libexec/pejir-warp-up
++	$(INSTALL_BIN) ./root/usr/libexec/pejir-warp-watch $(1)/usr/libexec/pejir-warp-watch
++	$(INSTALL_DIR) $(1)/etc/init.d
++	$(INSTALL_BIN) ./root/etc/init.d/60-pejir-warp $(1)/etc/init.d/60-pejir-warp
++	$(INSTALL_BIN) ./root/etc/init.d/60-pejir-warp-watch $(1)/etc/init.d/60-pejir-warp-watch
++	$(INSTALL_DIR) $(1)/etc/config
++	$(INSTALL_CONF) ./root/etc/config/pejir-warp $(1)/etc/config/pejir-warp
++endef
++
++$(eval $(call BuildPackage,pejir-warp))
+diff --git a/package/pejir-warp/root/etc/config/pejir-warp b/package/pejir-warp/root/etc/config/pejir-warp
+new file mode 100644
+index 00000000..ceb203d1
+--- /dev/null
++++ b/package/pejir-warp/root/etc/config/pejir-warp
+@@ -0,0 +1,5 @@
++config warp 'warp'
++	# Включён ли туннель WARP. По умолчанию выключен: сначала нужно
++	# зарегистрировать аккаунт (pejir-warp-control register), иначе
++	# туннелю не с чем работать.
++	option enabled '0'
+diff --git a/package/pejir-warp/root/etc/init.d/60-pejir-warp b/package/pejir-warp/root/etc/init.d/60-pejir-warp
+new file mode 100755
+index 00000000..da843b98
+--- /dev/null
++++ b/package/pejir-warp/root/etc/init.d/60-pejir-warp
+@@ -0,0 +1,30 @@
++#!/bin/sh /etc/rc.common
++# Cloudflare WARP - патч 0284.
++#
++# Поднимает туннель при загрузке (если он включён) и снимает
++# маршрутизацию WARP при остановке.
++#
++# В /etc/rc.common вызывается функция start(), а start_service() - ТОЛЬКО
++# при USE_PROCD=1. Объявлять USE_PROCD=1 нельзя: скрипт не
++# регистрирует инстанс через procd_open_instance, и procd завёл бы
++# пустой "phantom"-сервис. Поэтому определяем start()/stop() сами.
++
++START=95
++STOP=10
++
++start_service() {
++	/usr/libexec/pejir-warp-up up
++}
++
++stop_service() {
++	/usr/libexec/pejir-warp-up down
++	return 0
++}
++
++start() {
++	start_service "$@"
++}
++
++stop() {
++	stop_service "$@"
++}
+diff --git a/package/pejir-warp/root/etc/init.d/60-pejir-warp-watch b/package/pejir-warp/root/etc/init.d/60-pejir-warp-watch
+new file mode 100755
+index 00000000..61129bb7
+--- /dev/null
++++ b/package/pejir-warp/root/etc/init.d/60-pejir-warp-watch
+@@ -0,0 +1,22 @@
++#!/bin/sh /etc/rc.common
++# Сторож Cloudflare WARP: следит, чтобы включённый туннель не оставил
++# роутер без интернета.
++#
++# Подробности - в /usr/libexec/pejir-warp-watch.
++
++START=96
++STOP=10
++USE_PROCD=1
++
++start_service() {
++	procd_open_instance
++	procd_set_param command /usr/libexec/pejir-warp-watch
++	procd_set_param stdout 1
++	procd_set_param stderr 1
++	procd_set_param respawn 3600 5 5
++	procd_close_instance
++}
++
++stop_service() {
++	return 0
++}
+diff --git a/package/pejir-warp/root/usr/libexec/pejir-warp-control b/package/pejir-warp/root/usr/libexec/pejir-warp-control
+new file mode 100755
+index 00000000..e8df5bc0
+--- /dev/null
++++ b/package/pejir-warp/root/usr/libexec/pejir-warp-control
+@@ -0,0 +1,50 @@
++#!/bin/sh
++# Управление Cloudflare WARP - патч 0284.
++#
++# Команды:
++#   register - зарегистрировать аккаунт WARP (нужна связь с интернетом);
++#   enable   - включить туннель (пишет enabled=1 и поднимает туннель);
++#   disable  - выключить туннель (возвращает обычную маршрутизацию);
++#   up/down - поднять/опустить туннель без смены enabled;
++#   status   - состояние: зарегистрирован ли аккаунт, поднят ли туннель,
++#              когда было последнее рукопожатие.
++
++set -u
++
++BASE="/usr/libexec"
++REG="$BASE/pejir-warp-register"
++UP="$BASE/pejir-warp-up"
++NET_DIR="${PEJIR_WARP_NETDIR:-/etc/config}"
++
++u() {
++	uci -c "$NET_DIR" "$@"
++}
++
++case "${1:-status}" in
++	register)
++		"$REG"
++		;;
++	enable)
++		u set pejir-warp.warp.enabled='1'
++		u commit pejir-warp
++		"$UP" up
++		;;
++	disable)
++		u set pejir-warp.warp.enabled='0'
++		u commit pejir-warp
++		"$UP" down
++		;;
++	up)
++		"$UP" up
++		;;
++	down)
++		"$UP" down
++		;;
++	status)
++		"$UP" status
++		;;
++	*)
++		echo "Использование: $0 {register|enable|disable|up|down|status}"
++		exit 1
++		;;
++esac
+diff --git a/package/pejir-warp/root/usr/libexec/pejir-warp-register b/package/pejir-warp/root/usr/libexec/pejir-warp-register
+new file mode 100755
+index 00000000..9af6ff6b
+--- /dev/null
++++ b/package/pejir-warp/root/usr/libexec/pejir-warp-register
+@@ -0,0 +1,106 @@
++#!/bin/sh
++# Регистрация аккаунта Cloudflare WARP - патч 0284.
++#
++# Официального клиента WARP (warp-cli) и wgcf в OpenWrt нет, поэтому
++# регистрацию делаем сами - тем же протоколом, что у wgcf:
++#
++#   1) генерируем пару ключей X25519 (wg genkey / wg pubkey);
++#   2) POST /v0a2158/warp/reg  - сервер выдаёт токен и конфиг;
++#   3) POST /v0a2158/warp/reg/5 - подтверждение; в ответе готовый peer
++#      (публичный ключ и адрес сервера WARP).
++#
++# Результат пишется в /etc/wireguard/warp.conf, его читает
++# pejir-warp-up (поднимает туннель).
++
++set -u
++
++WARP_DIR="${PEJIR_WARP_DIR:-/etc/wireguard}"
++API="${PEJIR_WARP_API:-https://api.cloudflareclient.com/v0a2158/warp/reg}"
++CFVER="${PEJIR_WARP_CFVER:-a-6.30-1}"
++UA="${PEJIR_WARP_UA:-pejir-warp/1.0}"
++
++log() {
++	logger -t pejir-warp "$*" 2>/dev/null
++	echo "$*"
++}
++
++fail() {
++	log "ОШИБКА: $*"
++	exit 1
++}
++
++command -v wg >/dev/null 2>&1 || fail "нет команды wg (нужен пакет wireguard-tools)"
++
++WGET=""
++for c in wget-ssl wget uclient-fetch; do
++	if command -v "$c" >/dev/null 2>&1; then
++		WGET="$c"
++		break
++	fi
++done
++[ -n "$WGET" ] || fail " нет wget/uclient-fetch для HTTPS-запроса к Cloudflare"
++
++mkdir -p "$WARP_DIR" || fail "не удалось создать $WARP_DIR"
++chmod 700 "$WARP_DIR" 2>/dev/null
++
++priv="$(wg genkey 2>/dev/null)"
++[ -n "$priv" ] || fail "wg genkey не вернул ключ"
++pub="$(printf '%s' "$priv" | wg pubkey 2>/dev/null)"
++[ -n "$pub" ] || fail "wg pubkey не вернул ключ"
++
++tos="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
++body="{\"install_id\":\"\",\"fcm_token\":\"\",\"key\":\"$pub\",\"tos\":\"$tos\",\"type\":\"a\",\"locale\":\"en_US\"}"
++
++post() {
++	# $1 - адрес, $2 - тело запроса
++	"$WGET" -q -O - --tries=2 --timeout=30 \
++		--header="CF-Client-Version: $CFVER" \
++		--header="Content-Type: application/json" \
++		--header="User-Agent: $UA" \
++		--post-data="$2" "$1" 2>/dev/null
++}
++
++resp="$(post "$API" "$body")"
++[ -n "$resp" ] || fail "пустой ответ сервера WARP (нет связи с api.cloudflareclient.com?)"
++
++tok="$(printf '%s' "$resp" | sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
++[ -n "$tok" ] || fail "сервер не вернул токен: $(printf '%s' "$resp" | head -c 300)"
++
++resp2="$(post "$API/5" "{\"token\":\"$tok\"}")"
++[ -n "$resp2" ] || fail "пустой ответ на подтверждение регистрации"
++
++# Публичный ключ и адрес сервера могут быть и в первом ответе.
++json="$resp2"
++peer="$(printf '%s' "$json" | grep -oE '"public_key"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n1 | sed 's/.*"public_key"[[:space:]]*:[[:space:]]*"//; s/"$//')"
++if [ -z "$peer" ]; then
++	peer="$(printf '%s' "$resp" | grep -oE '"public_key"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n1 | sed 's/.*"public_key"[[:space:]]*:[[:space:]]*"//; s/"$//')"
++	json="$resp"
++fi
++[ -n "$peer" ] || fail "в ответе нет публичного ключа пира"
++
++# endpoint - это "ip:порт" (v4), адрес интерфейса - просто "ip" (v4).
++ep4="$(printf '%s' "$json" | grep -oE '"v4"[[:space:]]*:[[:space:]]*"[0-9.]+:[0-9]+"' | head -n1 | sed 's/.*"v4"[[:space:]]*:[[:space:]]*"//; s/"$//')"
++addr4="$(printf '%s' "$json" | grep -oE '"v4"[[:space:]]*:[[:space:]]*"[0-9.]+"' | head -n1 | sed 's/.*"v4"[[:space:]]*:[[:space:]]*"//; s/"$//')"
++[ -n "$ep4" ] || ep4="162.159.192.1:2408"
++[ -n "$addr4" ] || addr4="172.16.0.2"
++
++cat > "$WARP_DIR/warp.conf" <<EOF
++# Cloudflare WARP. Создано pejir-warp-register $(date -u +%Y-%m-%dT%H:%M:%SZ).
++[Interface]
++PrivateKey = $priv
++Address = $addr4/32
++MTU = 1420
++
++[Peer]
++PublicKey = $peer
++Endpoint = $ep4
++AllowedIPs = 0.0.0.0/0
++PersistentKeepalive = 25
++EOF
++chmod 600 "$WARP_DIR/warp.conf"
++
++printf '%s' "$json" > "$WARP_DIR/warp.json"
++chmod 600 "$WARP_DIR/warp.json"
++
++log "Аккаунт WARP создан: сервер $ep4, адрес $addr4"
++exit 0
+diff --git a/package/pejir-warp/root/usr/libexec/pejir-warp-up b/package/pejir-warp/root/usr/libexec/pejir-warp-up
+new file mode 100755
+index 00000000..0d850079
+--- /dev/null
++++ b/package/pejir-warp/root/usr/libexec/pejir-warp-up
+@@ -0,0 +1,201 @@
++#!/bin/sh
++# Подъём, отключение и проверка туннеля Cloudflare WARP - патч 0284.
++#
++# ПОЧЕМУ НЕ wg-quick: в OpenWrt нет wg-quick, а busybox ip не умеет
++# "ip link add ... type wireguard". Туннель создаёт netifd (в OpenWrt
++# 25.12 есть протокол wireguard - /lib/netifd/proto/wireguard.uc,
++# его ставит пакет wireguard-tools), то есть туннель живёт как обычный
++# сетевой интерфейс в /etc/config/network.
++#
++# ПОЧЕМУ ОТДЕЛЬНАЯ ТАБЛИЦА МАРШРУТИЗАЦИИ: если заменить дефолтный
++# маршрут в main-таблице на маршрут в туннель, то при падении WARP
++# (нет сети, сервер не отвечает) у роутера пропадёт интернет вообще,
++# и чинить придётся только по SSH. Поэтому дефолтный маршрут не трогаем:
++# туннель работает через отдельную таблицу 51820 и правило ip rule.
++#
++# Правило с приоритетом 9999 ("to <адрес сервера WARP> lookup main")
++# обязательно: без него трафик к самому серверу WARP попал бы в туннель,
++# и туннель не поднялся бы (замкнутый маршрут).
++#
++# Правило с приоритетом 10000 ("lookup 51820") отправляет весь остальной
++# интернет-трафик (и трафик LAN-клиентов) в WARP. Локальные адреса
++# остаются в таблице local (приоритет 0), поэтому веб-интерфейс роутера
++# доступен всегда.
++
++set -u
++
++WARP_DIR="${PEJIR_WARP_DIR:-/etc/wireguard}"
++CONF="$WARP_DIR/warp.conf"
++NET_DIR="${PEJIR_WARP_NETDIR:-/etc/config}"
++IFACE="warp"
++PEER_SEC="warppeer"
++TABLE="${PEJIR_WARP_TABLE:-51820}"
++PREF_HOST="${PEJIR_WARP_PREF_HOST:-9999}"
++PREF="${PEJIR_WARP_PREF:-10000}"
++
++log() {
++	logger -t pejir-warp "$*" 2>/dev/null
++}
++
++# iproute2 из пакета ip-full умеет таблицы и правила, busybox ip - нет.
++# В образе ip-full есть, но проверяем: если нет - работаем тем, что есть.
++# PEJIR_WARP_IP позволяет указать другой путь к ip (в тестах - подмену).
++IP_BIN="${PEJIR_WARP_IP:-}"
++ipc() {
++	if [ -n "$IP_BIN" ]; then
++		"$IP_BIN" "$@"
++	elif [ -x /usr/sbin/ip ]; then
++		/usr/sbin/ip "$@"
++	else
++		ip "$@"
++	fi
++}
++
++u() {
++	uci -c "$NET_DIR" "$@"
++}
++
++conf_get() {
++	sed -n "s/^$1[[:space:]]*=[[:space:]]*//p" "$CONF" 2>/dev/null | head -n1
++}
++
++enabled() {
++	[ "$(u -q get pejir-warp.warp.enabled 2>/dev/null)" = "1" ]
++}
++
++interface_up() {
++	ipc link show "$IFACE" 2>/dev/null | grep -q "state UP"
++}
++
++handshake_age() {
++	# возраст последнего рукопожатия в секундах (0 - рукопожатий не было)
++	local ts now
++	ts="$(wg show "$IFACE" latest-handshakes 2>/dev/null | awk 'NR==1{print $2}')"
++	[ -n "$ts" ] || { echo 0; return; }
++	[ "$ts" = "0" ] && { echo 0; return; }
++	now="$(date +%s)"
++	echo $((now - ts))
++}
++
++write_network() {
++	local priv addr ep peer
++	priv="$(conf_get PrivateKey)"
++	addr="$(conf_get Address)"
++	ep="$(conf_get Endpoint)"
++	peer="$(conf_get PublicKey)"
++
++	[ -n "$priv" ] || return 1
++	[ -n "$addr" ] || return 1
++	[ -n "$ep" ] || return 1
++	[ -n "$peer" ] || return 1
++	addr="${addr%%/*}"
++
++	u -q delete "network.$IFACE"
++	u -q delete "network.$PEER_SEC"
++	u set "network.$IFACE=interface"
++	u set "network.$IFACE.proto=wireguard"
++	u set "network.$IFACE.private_key=$priv"
++	u set "network.$IFACE.mtu=1420"
++	u add_list "network.$IFACE.addresses=$addr/32"
++	u set "network.$PEER_SEC=peer"
++	u set "network.$PEER_SEC.endpoint=$ep"
++	u set "network.$PEER_SEC.allowed_ips=0.0.0.0/0"
++	u set "network.$PEER_SEC.persistent_keepalive=25"
++	u add_list "network.$IFACE.peers=$PEER_SEC"
++	u commit network
++	return 0
++}
++
++add_routes() {
++	local ep epip
++	ep="$(conf_get Endpoint)"
++	epip="${ep%%:*}"
++
++	ipc route replace default dev "$IFACE" table "$TABLE" 2>/dev/null || \
++		ipc route add default dev "$IFACE" table "$TABLE" 2>/dev/null
++
++	# Трафик к серверу WARP - в основную таблицу (иначе замкнутый маршрут).
++	ipc rule add pref "$PREF_HOST" to "$epip/32" lookup main 2>/dev/null
++	ipc rule add pref "$PREF" lookup "$TABLE" 2>/dev/null
++}
++
++del_routes() {
++	ipc rule del pref "$PREF" 2>/dev/null
++	ipc rule del pref "$PREF_HOST" 2>/dev/null
++	ipc route flush table "$TABLE" 2>/dev/null
++}
++
++cmd_up() {
++	[ -f "$CONF" ] || { log "нет $CONF - сначала выполните pejir-warp-control register"; return 1; }
++
++	if ! write_network; then
++		log "не удалось записать секцию network.$IFACE"
++		return 1
++	fi
++
++	ubus call "network.interface.$IFACE" up >/dev/null 2>&1 || ifup "$IFACE" >/dev/null 2>&1
++
++	# Ждём, пока интерфейс поднимется (обычно 1-3 секунды).
++	local i
++	i=0
++	while [ "$i" -lt 20 ]; do
++		interface_up && break
++		sleep 1
++		i=$((i + 1))
++	done
++
++	if ! interface_up; then
++		log "интерфейс $IFACE не поднялся"
++		return 1
++	fi
++
++	add_routes
++	log "туннель WARP поднят (таблица $TABLE, правило $PREF)"
++	return 0
++}
++
++cmd_down() {
++	del_routes
++	ubus call "network.interface.$IFACE" down >/dev/null 2>&1 || ifdown "$IFACE" >/dev/null 2>&1
++	log "туннель WARP остановлен, интернет вернулся в основную маршрутизацию"
++	return 0
++}
++
++cmd_status() {
++	local hs rules
++	echo "enabled=$(enabled && echo 1 || echo 0)"
++	if [ -f "$CONF" ]; then
++		echo "registered=1"
++		echo "endpoint=$(conf_get Endpoint)"
++	else
++		echo "registered=0"
++	fi
++	if interface_up; then
++		echo "interface=up"
++		hs="$(handshake_age)"
++		echo "handshake_age=${hs}s"
++	else
++		echo "interface=down"
++		echo "handshake_age=0s"
++	fi
++	rules="$(ipc rule show 2>/dev/null | grep -c "lookup $TABLE" || true)"
++	echo "rules=$rules"
++	echo "table=$TABLE"
++	return 0
++}
++
++case "${1:-status}" in
++	up)
++		cmd_up
++		;;
++	down)
++		cmd_down
++		;;
++	status)
++		cmd_status
++		;;
++	*)
++		echo "Использование: $0 {up|down|status}"
++		exit 1
++		;;
++esac
+diff --git a/package/pejir-warp/root/usr/libexec/pejir-warp-watch b/package/pejir-warp/root/usr/libexec/pejir-warp-watch
+new file mode 100755
+index 00000000..f3f57a02
+--- /dev/null
++++ b/package/pejir-warp/root/usr/libexec/pejir-warp-watch
+@@ -0,0 +1,50 @@
++#!/bin/sh
++# Сторож Cloudflare WARP - патч 0284.
++#
++# Следит за тем, чтобы включённый WARP не оставил роутер без интернета:
++#   * туннель не поднялся (нет сети, сервер не отвечает) -> интернет
++#     остаётся обычным, трафик идёт по дефолтному маршруту;
++#   * туннель поднялся, но рукопожатий давно не было -> WARP мёртв,
++#     снимаем правила маршрутизации и пробуем поднять заново;
++#   * пользователь выключил WARP -> правила снимаются, трафик идёт
++#     обычным путём.
++#
++# Правило ip rule с приоритетом 10000 снимается, а значит интернет
++# возвращается дефолтному маршруту (main-таблица) - он не трогается.
++
++set -u
++
++UP="/usr/libexec/pejir-warp-up"
++NET_DIR="${PEJIR_WARP_NETDIR:-/etc/config}"
++MAX_AGE="${PEJIR_WARP_MAX_AGE:-300}"
++
++log() {
++	logger -t pejir-warp "$*" 2>/dev/null
++}
++
++enabled() {
++	[ "$(uci -c "$NET_DIR" -q get pejir-warp.warp.enabled 2>/dev/null)" = "1" ]
++}
++
++while true; do
++	sleep 60
++
++	enabled || continue
++
++	# Нет аккаунта - поднять нечего.
++	[ -f "${PEJIR_WARP_DIR:-/etc/wireguard}/warp.conf" ] || continue
++
++	if ! "$UP" status | grep -q "^interface=up"; then
++		log "туннель WARP не поднят - пробую поднять"
++		"$UP" up >/dev/null 2>&1
++		continue
++	fi
++
++	age="$("$UP" status | sed -n 's/^handshake_age=\([0-9]*\)s$/\1/p')"
++	[ -n "$age" ] || age=0
++	if [ "$age" -gt "$MAX_AGE" ]; then
++		log "рукопожатий нет $age с - снимаю маршрутизацию WARP и переподнимаю туннель"
++		"$UP" down >/dev/null 2>&1
++		"$UP" up >/dev/null 2>&1
++	fi
++done
+-- 
+2.39.5
+

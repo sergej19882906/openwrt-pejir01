@@ -225,7 +225,12 @@ const ctx = {
 	fs: { readfile: noop, exec: noop, list: noop, stat: noop, read: noop },
 	uci: { load: noop, set: noop, get: noop, unset: noop, commit: noop },
 	ui: { showModal: function() {}, addNotification: function() {}, addNotificationOverlay: function() {}, createHandlerFn: function(fn) { return fn; } },
-	poll: { add: function() {}, remove: function() {} },
+	// В LuCI 25.12 у poll есть add/remove/start/stop: страница «Модем»
+	// добавляет функцию опроса (poll.add) и запускает таймер (poll.start).
+	// Без start() в харнессе страница падала бы с "poll.start is not a
+	// function" - и тесты проверки страницы были бы красными.
+	poll: { add: function() {}, remove: function() {},
+		start: function() {}, stop: function() {} },
 	dom: { content: function() {} },
 	/* Глобальной require() в LuCI 25.12 нет - если страница её зовёт,
 	 * ошибка ReferenceError и есть тот самый баг с вкладкой «Переписка». */

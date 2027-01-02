@@ -1,0 +1,130 @@
+From 125ec9d3d823b8ac80b578675a8e16c3e0395b8a Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Sat, 02 Jan 2027 00:50:53 GMT
+Subject: =?utf-8?b?U2FtYmE6INC+0LHRidC40Lkg0LTQvtGB0YLRg9C/INC6INC00LjRgdC60LDQvCDR?=
+ =?utf-8?b?gNC+0YPRgtC10YDQsCAoU01CL0NJRlMp?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Пользователь попросил Samba в образе - и сервер, и веб-интерфейс.
+
+В OpenWrt 25.12 в фиде packages есть net/samba4 (Samba 4.22), а в luci -
+applications/luci-app-samba4 (страница "Network Shares"). Но без настроек
+Samba бесполезна: пакет ставит /etc/config/samba4 с одним примером в
+комментариях, и наружу не видно ни одной шары.
+
+Пакет pejir-samba:
+  * uci-defaults 50-pejir-samba создаёт гостевую шару "storage" на /mnt
+    (там extroot и подключённые накопители), маски 0666/0777 и
+    force_root - иначе Samba не может писать в каталог, принадлежащий
+    root, а гостю тем более;
+  * глобальная секция samba получает interface=lan, чтобы шара
+    объявлялась только в локальной сети, а не во всех интерфейсах;
+  * служба samba4 включается на автозапуск.
+
+Пароля по умолчанию нет - доступ гостевой. Если нужен свой, его задают
+командой smbpasswd (см. docs/SAMBA.md).
+---
+ package/pejir-samba/Makefile                  | 34 ++++++++++++++
+ .../root/etc/uci-defaults/50-pejir-samba      | 47 +++++++++++++++++++
+ 2 files changed, 81 insertions(+)
+ create mode 100644 package/pejir-samba/Makefile
+ create mode 100755 package/pejir-samba/root/etc/uci-defaults/50-pejir-samba
+
+diff --git a/package/pejir-samba/Makefile b/package/pejir-samba/Makefile
+new file mode 100644
+index 00000000..3d5ab8a7
+--- /dev/null
++++ b/package/pejir-samba/Makefile
+@@ -0,0 +1,34 @@
++include $(TOPDIR)/rules.mk
++
++PKG_NAME:=pejir-samba
++PKG_VERSION:=1
++PKG_RELEASE:=1
++
++include $(INCLUDE_DIR)/package.mk
++
++define Package/pejir-samba
++  SECTION:=net
++  CATEGORY:=Network
++  TITLE:=PEJIR01 Samba: общий доступ к дискам роутера (SMB/CIFS)
++  DEPENDS:=+samba4-server +samba4-utils +luci-app-samba4
++endef
++
++define Package/pejir-samba/description
++  Настройка Samba для PEJIR01: готовая шара на /mnt (extroot и
++  подключённые накопители) с гостевым доступом и включение службы
++  samba4 при загрузке. Сама Samba и её веб-интерфейс - из фидов
++  (packages/samba4 и luci/luci-app-samba4).
++endef
++
++define Build/Prepare
++endef
++
++define Build/Compile
++endef
++
++define Package/pejir-samba/install
++	$(INSTALL_DIR) $(1)/etc/uci-defaults
++	$(INSTALL_BIN) ./root/etc/uci-defaults/50-pejir-samba $(1)/etc/uci-defaults/50-pejir-samba
++endef
++
++$(eval $(call BuildPackage,pejir-samba))
+diff --git a/package/pejir-samba/root/etc/uci-defaults/50-pejir-samba b/package/pejir-samba/root/etc/uci-defaults/50-pejir-samba
+new file mode 100755
+index 00000000..dfee9d82
+--- /dev/null
++++ b/package/pejir-samba/root/etc/uci-defaults/50-pejir-samba
+@@ -0,0 +1,47 @@
++#!/bin/sh
++# Samba: общий доступ к дискам роутера (патч 0283).
++#
++# Пакет samba4 ставит конфиг /etc/config/samba4, но без шар наружу ничего
++# не видно: клиенты не находят ни одного ресурса. Делаем готовую шары на
++# /mnt - там extroot (флешка) и подключённые накопители. Поправить её
++# можно в LuCI: Службы -> Samba (Samba4 -> Network Shares).
++#
++# Доступ гостевой (без пароля) - как обычно на домашнем роутере. Если
++# нужен пароль, его задают через smbpasswd (см. docs/SAMBA.md).
++#
++# Скрипт выполняется один раз при первой загрузке; если шара уже есть
++# (пользователь её настроил сам), ничего не меняем.
++#
++# Пути overridable'ятся переменными окружения - так скрипт можно
++# проверить в тестах, не трогая настоящий /etc.
++
++CONF="${PEJIR_SAMBA_CONF:-/etc/config/samba4}"
++INITD="${PEJIR_SAMBA_INITD:-/etc/init.d/samba4}"
++
++[ -f "$CONF" ] || exit 0
++
++# Глобальная секция: интерфейс, на котором объявлять шары.
++if ! uci -q get samba4.@samba[0].interface >/dev/null 2>&1; then
++	uci set samba4.@samba[0].interface='lan'
++fi
++
++if ! uci -q get samba4.@sambashare[0].path >/dev/null 2>&1; then
++	uci add samba4 sambashare
++	uci set samba4.@sambashare[0].name='storage'
++	uci set samba4.@sambashare[0].path='/mnt'
++	uci set samba4.@sambashare[0].guest_ok='yes'
++	uci set samba4.@sambashare[0].guest_only='yes'
++	uci set samba4.@sambashare[0].read_only='no'
++	uci set samba4.@sambashare[0].create_mask='0666'
++	uci set samba4.@sambashare[0].dir_mask='0777'
++	uci set samba4.@sambashare[0].force_root='1'
++fi
++
++uci commit samba4
++
++# Служба samba4 должна стартовать при загрузке.
++if [ -x "$INITD" ]; then
++	"$INITD" enable >/dev/null 2>&1
++fi
++
++exit 0
+-- 
+2.39.5
+

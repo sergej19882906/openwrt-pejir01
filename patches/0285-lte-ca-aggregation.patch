@@ -1,0 +1,306 @@
+From 722c3fb57a6d49815a2ff698a95de2d8e90ec3c9 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Sat, 02 Jan 2027 03:06:54 GMT
+Subject: =?utf-8?b?TFRFOiDRgNCw0LfQsdC+0YAg0LDQs9GA0LXQs9Cw0YbQuNC4INC90LXRgdGD0YnQ?=
+ =?utf-8?b?uNGFIChDQSkg0LIg0L7QsdGJ0LXQvCDQstC40LTQtQ==?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Пользователь попросил видеть агрегацию частот - две полосы сразу.
+
+Поля LTE_CA/SCC/BWCA в JSON модема были и раньше, но заполняли их
+только два семейства модемов (MEIGLINK и DELL). У GOSUN/GM510 полей
+CA в AT-ответе нет, и на странице «Модем» было пусто.
+
+Новый скрипт usr/share/modeminfo/scripts/ca_info разбирает ответ
+модема в общем виде - он ищет известные форматы:
+
+  * "+EEMLTESVC:" (GOSUN): одна строка - одна несущая; полоса берётся
+    из EARFCN через таблицу ch_to_band, ширина - из 9-го поля;
+  * "^CELLINFO:" (Quectel/MEIGLINK): полоса - поле 7, ширина - поле 6
+    (в пятых МГц), как в разборе MEIGLINK;
+  * "SCC<n> info:" (DELL): полосы - токены LTE_B<n>, ширина - поле 8;
+  * явные "LTE_CA=N".
+
+Разбор вызывается из modeminfo (get_ca_info) только если семейство
+модема ничего не заполнило. Если модем ничего не сообщает, поля
+остаются пустыми - страница покажет прочерк, а не выдуманные данные.
+
+Заодно GOSUN спрашивает AT^CELLINFO=1 и AT^CELLINFO=3: эту команду
+умеют модемы на базе Quectel, и в её ответе есть полосы и данные о
+агрегации. Модем, который команду не знает, отвечает ERROR - такой
+ответ при разборе отбрасывается.
+
+Страница «Модем»: новая строка «Агрегация частот (CA)» - например
+«2 × B3+B7 (30 МГц)». Переводы добавлены в po/ru и po/be.
+---
+ .../resources/view/perenio/modem.js           | 29 ++++++
+ .../po/be/luci-app-perenio.po                 |  3 +
+ .../po/ru/luci-app-perenio.po                 |  3 +
+ package/modeminfo/Makefile                    |  2 +
+ .../root/usr/share/modeminfo/modeminfo        | 32 ++++++
+ .../root/usr/share/modeminfo/scripts/GOSUN.at |  5 +
+ .../root/usr/share/modeminfo/scripts/ca_info  | 97 +++++++++++++++++++
+ 7 files changed, 171 insertions(+)
+ create mode 100755 package/modeminfo/root/usr/share/modeminfo/scripts/ca_info
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index 80774107..c3fcd272 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -1150,6 +1150,30 @@ function paintState() {
+ 
+ 	setText('pm-ext-ipv6', ext6);
+ 
++	/* Агрегация несущих (CA): сколько полос работает одновременно, какие
++	 * это полосы и какова их суммарная ширина. Модем может не сообщать
++	 * эти данные (GM510 в AT-ответе полей CA не отдаёт) - тогда показываем
++	 * прочерк, а не пустоту. */
++	var ca = dash(m.lteca);
++	var caText = '--';
++
++	if (ca !== '--' && parseInt(ca, 10) > 0) {
++		var bands = String(m.scc || '').replace(/[^0-9+]/g, '');
++		var bandList = bands.split('+').filter(function(b) {
++			return b !== '';
++		}).map(function(b) {
++			return 'B' + b;
++		}).join('+');
++		var caBw = dash(m.bwca);
++
++		caText = ca + (bandList ? ' × ' + bandList : '');
++
++		if (caBw !== '--' && parseInt(caBw, 10) > 0)
++			caText += ' (' + caBw + ' МГц)';
++	}
++
++	setText('pm-ca', caText);
++
+ 	paintModems();
+ }
+ 
+@@ -1256,6 +1280,11 @@ return view.extend({
+ 						E('span', {}, ' '),
+ 						E('span', { 'id': 'pm-ext-ipv6' }, '-')
+ 					]),
++					E('div', { 'class': 'pm-info-line' }, [
++						E('span', { 'class': 'pm-info-tech' }, _('Carrier aggregation (CA)')),
++						E('span', {}, ' '),
++						E('span', { 'id': 'pm-ca' }, '-')
++					]),
+ 					E('div', { 'class': 'pm-info-line' }, [
+ 						E('span', { 'class': 'pm-info-tech' }, _('Local IP')),
+ 						E('span', {}, ' '),
+diff --git a/package/luci-app-perenio/po/be/luci-app-perenio.po b/package/luci-app-perenio/po/be/luci-app-perenio.po
+index 4f442453..715ed903 100644
+--- a/package/luci-app-perenio/po/be/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/be/luci-app-perenio.po
+@@ -451,6 +451,9 @@ msgstr "Знешні IPv4"
+ msgid "External IPv6"
+ msgstr "Знешні IPv6"
+ 
++msgid "Carrier aggregation (CA)"
++msgstr "Аграгацыя частот (CA)"
++
+ msgid "Local IP"
+ msgstr "Лакальны IP"
+ 
+diff --git a/package/luci-app-perenio/po/ru/luci-app-perenio.po b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+index 4f2f7ede..5f3c4906 100644
+--- a/package/luci-app-perenio/po/ru/luci-app-perenio.po
++++ b/package/luci-app-perenio/po/ru/luci-app-perenio.po
+@@ -321,6 +321,9 @@ msgstr "Внешний IPv4"
+ msgid "External IPv6"
+ msgstr "Внешний IPv6"
+ 
++msgid "Carrier aggregation (CA)"
++msgstr "Агрегация частот (CA)"
++
+ msgid "Local IP"
+ msgstr "Локальный IP"
+ 
+diff --git a/package/modeminfo/Makefile b/package/modeminfo/Makefile
+index af0991da..25f0260d 100644
+--- a/package/modeminfo/Makefile
++++ b/package/modeminfo/Makefile
+@@ -66,6 +66,8 @@ define Package/$(PKG_NAME)/install
+ 	$(CP) ./root/usr/share/modeminfo/modeminfo $(1)/usr/share/modeminfo/
+ 	$(CP) ./root/usr/share/modeminfo/scripts/*.gcom  $(1)/usr/share/modeminfo/scripts/
+ 	$(CP) ./root/usr/share/modeminfo/scripts/ch_to_band  $(1)/usr/share/modeminfo/scripts/
++	$(INSTALL_BIN) ./root/usr/share/modeminfo/scripts/ca_info \
++		$(1)/usr/share/modeminfo/scripts/ca_info
+ 	$(CP) ./root/usr/share/modeminfo/modem.list  $(1)/usr/share/modeminfo/
+ 	$(CP) ./root/usr/share/modeminfo/scripts/modeminfo  $(1)/usr/share/modeminfo/scripts/
+ 	$(CP) ./root/usr/share/modeminfo/scripts/GENERIC* $(1)/usr/share/modeminfo/scripts/
+diff --git a/package/modeminfo/root/usr/share/modeminfo/modeminfo b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+index 4037b3ae..b13a7b2d 100755
+--- a/package/modeminfo/root/usr/share/modeminfo/modeminfo
++++ b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+@@ -69,6 +69,37 @@ get_ext_ips(){
+ # и на странице «Модем» IPv6 не видно, хотя он есть и работает. Поэтому
+ # собираем адрес интерфейса отдельно: страница покажет его, если модем
+ # своего не сообщил.
++# Агрегация несущих LTE (CA).
++#
++# Поля LTE_CA/SCC/BWCA заполняют семейства модемов (MEIGLINK, DELL), но
++# у GOSUN/GM510 в AT-ответе полей CA нет, и на странице «Модем» было
++# пусто. Общий разбор (скрипт ca_info) ищет в ответе модема известные
++# форматы и заполняет поля, если семейство этого не сделало.
++get_ca_info(){
++	[ -n "$O" ] || return 0
++	# Семейство модема уже разобрало - не трогаем.
++	[ -n "$LTE_CA$SCC$BWCA" ] && return 0
++
++	CA_SCRIPT="/usr/share/modeminfo/scripts/ca_info"
++	if [ ! -x "$CA_SCRIPT" ]; then
++		CA_SCRIPT="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/scripts/ca_info"
++	fi
++	[ -x "$CA_SCRIPT" ] || return 0
++
++	CA_RAW="$(printf '%s\n' "$O" | "$CA_SCRIPT" 2>/dev/null)"
++	[ -n "$CA_RAW" ] || return 0
++
++	LTE_CA="$(printf '%s' "$CA_RAW" | cut -d'|' -f1)"
++	SCC="$(printf '%s' "$CA_RAW" | cut -d'|' -f2)"
++	BWCA="$(printf '%s' "$CA_RAW" | cut -d'|' -f3)"
++
++	# Ничего не нашли - оставляем пустым, страница покажет прочерк.
++	[ "$LTE_CA" = "0" ] && LTE_CA=""
++	[ "$SCC" = "" ] && SCC=""
++	[ "$BWCA" = "0" ] && BWCA=""
++	return 0
++}
++
+ get_iface_ipv6(){
+ 	LTE_IF_IPV6=""
+ 	dev="$(uci -q get network.lte.device 2>/dev/null)"
+@@ -173,6 +204,7 @@ for s in $SECTIONS; do
+ 			get_conn_ip
+ 			get_ext_ips
+ 			get_iface_ipv6
++			get_ca_info
+ 			if_null
+ 			json_status
+ 		fi
+diff --git a/package/modeminfo/root/usr/share/modeminfo/scripts/GOSUN.at b/package/modeminfo/root/usr/share/modeminfo/scripts/GOSUN.at
+index 9edb7c4e..d51825a6 100644
+--- a/package/modeminfo/root/usr/share/modeminfo/scripts/GOSUN.at
++++ b/package/modeminfo/root/usr/share/modeminfo/scripts/GOSUN.at
+@@ -8,5 +8,10 @@ AT+CGMI; +CGMM; +CGMR; +ZGETICCID; +CIMI ;+CGSN
+ # контекста, CGIPADDR - адреса IPv6 (модемы без него отвечают ERROR).
+ AT+CGPADDR=1
+ AT+CGPADDR=2
++# Данные о полосах и агрегации несущих (CA). Часть модемов на базе
++# Quectel отдаёт их через AT^CELLINFO; модем, который команду не знает,
++# отвечает ERROR - такой ответ при разборе отбрасывается.
++AT^CELLINFO=1
++AT^CELLINFO=3
+ AT+CGCONTRDP
+ AT+CGIPADDR?
+diff --git a/package/modeminfo/root/usr/share/modeminfo/scripts/ca_info b/package/modeminfo/root/usr/share/modeminfo/scripts/ca_info
+new file mode 100755
+index 00000000..b480ab66
+--- /dev/null
++++ b/package/modeminfo/root/usr/share/modeminfo/scripts/ca_info
+@@ -0,0 +1,97 @@
++#!/bin/sh
++# Разбор агрегации несущих LTE (Carrier Aggregation) из ответа модема.
++#
++# Печатает одну строку: <число несущих>|<список полос>|<суммарная полоса, МГц>
++#
++# Зачем отдельный скрипт: формат ответа зависит от модема, а в коде это
++# было описано только для двух семейств (MEIGLINK и DELL). У GOSUN/GM510
++# в AT-ответе полей CA нет, и на странице «Модем» агрегация не
++# показывалась вообще. Здесь разбор общий - он ищет в ответе модема
++# известные форматы и заполняет поля:
++#
++#   * "+EEMLTESVC:" (GOSUN): одна строка - одна несущая; полоса берётся
++#     из EARFCN через таблицу ch_to_band, ширина полосы - из 9-го поля;
++#   * "^CELLINFO:" (Quectel/MEIGLINK): полоса - поле 7, ширина - поле 6
++#     (в пятых МГц), как в разборе MEIGLINK;
++#   * "SCC<n> info:" (DELL): полосы - токены LTE_B<n>, ширина - поле 8;
++#   * явные "LTE_CA=..." / "LTE_CA: ..." - число несущих.
++#
++# Если модем ничего не сообщает - поля пустые, страница покажет прочерк.
++
++SCRIPT_DIR="$(dirname "$0")"
++CH2BAND="$SCRIPT_DIR/ch_to_band"
++
++O="$(cat)"
++[ -n "$O" ] || { echo "0||"; exit 0; }
++
++printf '%s\n' "$O" | awk -v ch2band="$CH2BAND" '
++function band_of(earfcn,   cmd, res) {
++	if (earfcn == "" || earfcn + 0 <= 0)
++		return ""
++	cmd = ch2band " LTE " earfcn
++	cmd | getline res
++	close(cmd)
++	gsub(/[^0-9]/, "", res)
++	return res
++}
++function add_band(b) {
++	if (b == "")
++		return
++	bands = bands "+" b
++}
++BEGIN {
++	ca = 0
++	bwsum = 0
++	bands = ""
++	explicit = 0
++}
++/^\+EEMLTESVC:/ {
++	ca++
++	split($0, a, /[:,]/)
++	earfcn = a[7]
++	bw = a[10] + 0
++	add_band(band_of(earfcn))
++	if (bw > 0)
++		bwsum += bw
++	next
++}
++/\^CELLINFO:/ {
++	ca++
++	if ($0 ~ /"SCC"/) {
++		split($0, b, /[,]/)
++		bw = b[6] / 5
++		bd = b[7]
++		gsub(/[^0-9]/, "", bd)
++		add_band(bd)
++		if (bw > 0)
++			bwsum += bw
++	}
++	next
++}
++/^SCC[0-9]+ info:/ {
++	ca++
++	for (i = 1; i <= NF; i++) {
++		if ($i ~ /LTE_B[0-9]+/) {
++			t = $i
++			gsub(/[^0-9]/, "", t)
++			add_band(t)
++		}
++	}
++	bw = $8 + 0
++	if (bw > 0)
++		bwsum += bw
++	next
++}
++/LTE_CA[=: ]+[0-9]+/ {
++	t = $0
++	sub(/.*LTE_CA[=: ]+/, "", t)
++	gsub(/[^0-9].*/, "", t)
++	if (t + 0 > explicit)
++		explicit = t + 0
++}
++END {
++	if (explicit > ca)
++		ca = explicit
++	printf "%d|%s|%.0f\n", ca, bands, bwsum
++}
++'
+-- 
+2.39.5
+

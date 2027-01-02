@@ -407,6 +407,22 @@ CONFIG_PACKAGE_pejir-lte-base=y
 CONFIG_PACKAGE_smartdns=y
 CONFIG_PACKAGE_luci-app-smartdns=y
 CONFIG_PACKAGE_pejir-dns=y
+# Samba: общий доступ к дискам роутера (SMB/CIFS) и веб-интерфейс.
+#
+# В фиде packages есть net/samba4 (Samba 4.22), в luci - приложение
+# luci-app-samba4 (страница "Network Shares"). Сама настройка - наш
+# пакет pejir-samba: гостевая шара на /mnt и автозапуск службы.
+CONFIG_PACKAGE_samba4-server=y
+CONFIG_PACKAGE_samba4-utils=y
+CONFIG_PACKAGE_luci-app-samba4=y
+CONFIG_PACKAGE_pejir-samba=y
+# Cloudflare WARP (WireGuard) со своей регистрацией аккаунта.
+#
+# В OpenWrt 25.12 нет ни warp-cli, ни wgcf, зато есть wireguard-tools
+# (команда wg и протокол netifd для туннеля) и kmod-wireguard.
+# Регистрацию делает наш пакет pejir-warp (тем же протоколом, что wgcf).
+CONFIG_PACKAGE_wireguard-tools=y
+CONFIG_PACKAGE_pejir-warp=y
 CONFIG_PACKAGE_smstools3=y
 CONFIG_PACKAGE_pejir-sms=y
 # Восстановление файлов пакетов из /rom при загрузке: верхний слой
@@ -1082,6 +1098,46 @@ if [ -n "$SU" ]; then
           exit 1
         fi
         echo "  smartdns + pejir-dns (DoT/DoH): OK"
+
+        # Samba: сервер SMB/CIFS, его конфиг, наш uci-defaults и
+        # веб-интерфейс LuCI. Без них шара не создаётся и в меню LuCI
+        # нет пункта "Samba".
+        SAMBA_MISSING=""
+        for f in usr/sbin/smbd usr/bin/smbpasswd usr/bin/testparm \
+                 usr/bin/smbstatus \
+                 etc/config/samba4 etc/init.d/samba4 \
+                 etc/uci-defaults/50-pejir-samba \
+                 www/luci-static/resources/view/samba4.js; do
+          echo "$ROOTFS_LIST" | grep -q "squashfs-root/$f" || SAMBA_MISSING="$SAMBA_MISSING $f"
+        done
+        if [ -n "$SAMBA_MISSING" ]; then
+          ann error "build.sh: Samba" "В образе нет файлов Samba:$SAMBA_MISSING"
+          echo "ОШИБКА: не всё для Samba попало в образ ($SAMBA_MISSING)"
+          exit 1
+        fi
+        echo "  samba4 + luci-app-samba4 + pejir-samba: OK"
+
+        # Cloudflare WARP: утилиты WireGuard, протокол netifd и наши
+        # скрипты (регистрация, подъём туннеля, сторож). Без них WARP
+        # в образе не настроить.
+        WARP_MISSING=""
+        for f in usr/bin/wg \
+                 lib/netifd/proto/wireguard.uc \
+                 usr/libexec/pejir-warp-register \
+                 usr/libexec/pejir-warp-up \
+                 usr/libexec/pejir-warp-watch \
+                 usr/libexec/pejir-warp-control \
+                 etc/init.d/60-pejir-warp \
+                 etc/init.d/60-pejir-warp-watch \
+                 etc/config/pejir-warp; do
+          echo "$ROOTFS_LIST" | grep -q "squashfs-root/$f" || WARP_MISSING="$WARP_MISSING $f"
+        done
+        if [ -n "$WARP_MISSING" ]; then
+          ann error "build.sh: Cloudflare WARP" "В образе нет файлов WARP:$WARP_MISSING"
+          echo "ОШИБКА: не всё для WARP попало в образ ($WARP_MISSING)"
+          exit 1
+        fi
+        echo "  wireguard-tools + pejir-warp: OK"
 
         # Тема Argon и русские переводы LuCI.
         #

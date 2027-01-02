@@ -1,0 +1,120 @@
+From cae3aa9fa1f2122212a4fb0641b46cda718cf924 Mon Sep 17 00:00:00 2001
+From: openwrt-pejir01-build <build@localhost>
+Date: Sat, 02 Jan 2027 00:46:38 GMT
+Subject: =?utf-8?b?bHVjaTog0LLQutC70LDQtNC60LAgwqvQodGC0LDRgtGD0YHCuyDQvtCx0L3QvtCy?=
+ =?utf-8?b?0LvRj9C10YLRgdGPINGB0LDQvNCwLCBJUHY2IExURS3QuNC90YLQtdGA0YTQtdC5?=
+ =?utf-8?b?0YHQsCDQstC40LTQtdC9?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Два дефекта, из-за которых страница «Модем» выглядела сломанной.
+
+1) Данные появлялись только после кнопки «Обновить». На странице стоял
+   poll.add(doRefresh, 10), но poll.start() не вызывался никогда. В LuCI
+   poll.add только РЕГИСТРИРУЕТ функцию, а сам опрос начинается с
+   poll.start() - без него таймер молча не работал.
+
+2) IPv6 не было видно, хотя оператор его выдаёт. Страница показывала
+   только ext_ipv6 из AT-ответа модема, а операторы, выдающие IPv6 по
+   DHCPv6 (A1 BY), в AT-ответах его не отдают: там "--". Сборщик
+   состояния теперь берёт ещё и глобальный адрес интерфейса LTE
+   (lte_ipv6), и страница показывает его, если модем своего не сообщил.
+---
+ .../resources/view/perenio/modem.js           | 18 ++++++++++++++-
+ .../root/usr/share/modeminfo/modeminfo        | 22 +++++++++++++++++--
+ 2 files changed, 37 insertions(+), 3 deletions(-)
+
+diff --git a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+index d668ce0c..80774107 100644
+--- a/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
++++ b/package/luci-app-perenio/htdocs/luci-static/resources/view/perenio/modem.js
+@@ -1137,7 +1137,18 @@ function paintState() {
+ 	/* Адреса, выданные модему оператором: IPv4 (публичный или CGNAT) и
+ 	 * IPv6. Без них по странице нельзя понять, какой адрес открыт наружу. */
+ 	setText('pm-ext-ipv4', dash(m.ext_ipv4));
+-	setText('pm-ext-ipv6', dash(m.ext_ipv6));
++
++	/* IPv6 у оператора бывает двух видов: модем отдаёт его в AT-ответах
++	 * (ext_ipv6), а некоторые операторы (A1 BY) выдают адрес только по
++	 * DHCPv6 прямо на интерфейсе LTE - тогда в AT-ответах IPv6 нет
++	 * ("--"), а на странице показывать нечего. В этом случае показываем
++	 * адрес, который реально есть на интерфейсе. */
++	var ext6 = dash(m.ext_ipv6);
++
++	if (ext6 === '--' && m.lte_ipv6 && m.lte_ipv6 !== '--')
++		ext6 = m.lte_ipv6;
++
++	setText('pm-ext-ipv6', ext6);
+ 
+ 	paintModems();
+ }
+@@ -1505,6 +1516,11 @@ return view.extend({
+ 
+ 		TIMER = poll.add(L.bind(self.doRefresh, self), 10);
+ 
++		/* poll.add только РЕГИСТРИРУЕТ функцию, а сам опрос начинается
++		 * с poll.start(). Без него страница не обновлялась сама: данные
++		 * появлялись только после нажатия кнопки «Обновить». */
++		poll.start();
++
+ 		/* Вкладку из ссылки показываем после того, как LuCI вставит дерево
+ 		 * в документ: до вставки getElementById() ничего не находит, а
+ 		 * showTab() и loadSms() работают с DOM. */
+diff --git a/package/modeminfo/root/usr/share/modeminfo/modeminfo b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+index 8bcfed2c..4037b3ae 100755
+--- a/package/modeminfo/root/usr/share/modeminfo/modeminfo
++++ b/package/modeminfo/root/usr/share/modeminfo/modeminfo
+@@ -62,6 +62,22 @@ get_ext_ips(){
+ 		}')
+ }
+ 
++# IPv6 на интерфейсе LTE.
++#
++# Операторы, которые не отдают IPv6 в AT-ответах (A1 BY), выдают глобальный
++# адрес по DHCPv6 прямо на интерфейс LTE. В JSON модема тогда ext_ipv6 = "--",
++# и на странице «Модем» IPv6 не видно, хотя он есть и работает. Поэтому
++# собираем адрес интерфейса отдельно: страница покажет его, если модем
++# своего не сообщил.
++get_iface_ipv6(){
++	LTE_IF_IPV6=""
++	dev="$(uci -q get network.lte.device 2>/dev/null)"
++	[ -n "$dev" ] || return 0
++	LTE_IF_IPV6="$(ip -6 -o addr show dev "$dev" scope global 2>/dev/null |
++		awk '{print $4}' | head -1)"
++	return 0
++}
++
+ function json_status() {
+ 	cat << EOF
+ 	{
+@@ -94,7 +110,8 @@ function json_status() {
+ 		"pci": "$PCI",
+ 		"ip": "$IP",
+ 		"ext_ipv4": "$EXT_IPV4",
+-		"ext_ipv6": "$EXT_IPV6"
++		"ext_ipv6": "$EXT_IPV6",
++		"lte_ipv6": "$LTE_IF_IPV6"
+ EOF
+ }
+ 
+@@ -103,7 +120,7 @@ EOF
+ function if_null() {
+         for var in DEVICE COPS MODE CSQ_PER LAC CSQ_RSSI SINR RSRP \
+                         RSRQ IMEI REGST EARFCN CHIPTEMP FW BWDL ICCID IMSI \
+-                        EXT_IPV4 EXT_IPV6; do
++                        EXT_IPV4 EXT_IPV6 LTE_IF_IPV6; do
+                 if [ "x$(eval echo \${$var})" = "x" ]; then
+                         eval $var='--'
+                 fi
+@@ -155,6 +172,7 @@ for s in $SECTIONS; do
+ 			get_data_in >/dev/null 2>&1
+ 			get_conn_ip
+ 			get_ext_ips
++			get_iface_ipv6
+ 			if_null
+ 			json_status
+ 		fi
+-- 
+2.39.5
+

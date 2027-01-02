@@ -330,7 +330,10 @@ var uiStub = {
 		return fn;
 	}
 };
-var pollStub = { 'add': function() {}, 'remove': function() {} };
+// В LuCI 25.12 у poll есть add/remove/start/stop: страница «Модем»
+// добавляет функцию опроса (poll.add) и запускает таймер (poll.start).
+var pollStub = { 'add': function() {}, 'remove': function() {},
+	'start': function() {}, 'stop': function() {} };
 
 var L = {
 	'bind': function(fn, self) {
